@@ -1,0 +1,27 @@
+{
+  "name": "kboard",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@12.21.0",
+  "scripts": {
+    "typecheck": "tsc --noEmit && pnpm --filter @kboard/web exec vue-tsc --noEmit",
+    "test": "vitest run && pnpm --filter @kboard/web test",
+    "dev": "pnpm --parallel --filter @kboard/server --filter @kboard/web dev",
+    "mcp": "pnpm --filter @kboard/server exec tsx src/mcp/stdio.ts",
+    "build": "pnpm --filter @kboard/web build"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@types/better-sqlite3": "9.6.0",
+    "@types/node": "24.19.4",
+    "prettier": "3.10.1",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  },
+  "version": "1.0.0",
+  "license": "Apache-2.0"
+}

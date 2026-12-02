@@ -1,0 +1,49 @@
+export const EVENT_KINDS = [
+  "item.created",
+  "item.updated",
+  "item.moved",
+  "item.archived",
+  "comment.created",
+  "comment.updated",
+  "comment.deleted",
+  "label.attached",
+  "label.detached",
+  "checklist.added",
+  "checklist.toggled",
+  "checklist.removed",
+] as const;
+
+export type DomainEventKind = (typeof EVENT_KINDS)[number];
+
+export interface DomainEvent {
+  projectId: string;
+  kind: DomainEventKind;
+  entityId: string;
+  data: Record<string, unknown>;
+}
+
+type EventHandler = (event: DomainEvent) => void;
+
+/** 进程内的同步事件分发器。 */
+export class EventBus {
+  private readonly handlers = new Set<EventHandler>();
+
+  public constructor(
+    private readonly onError?: (error: unknown, event: DomainEvent) => void,
+  ) {}
+
+  public publish(event: DomainEvent): void {
+    for (const handler of this.handlers) {
+      try {
+        handler(event);
+      } catch (error: unknown) {
+        this.onError?.(error, event);
+      }
+    }
+  }
+
+  public subscribe(handler: EventHandler): () => void {
+    this.handlers.add(handler);
+    return () => this.handlers.delete(handler);
+  }
+}

@@ -1,0 +1,13 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true
+minimumReleaseAgeExclude:
+  - "@fastify/websocket@11.3.8"
+  - "@vitejs/plugin-vue@6.1.1"
+  - vite@8.4.1
+  - "@playwright/test@1.65.2"
+  - playwright-core@1.65.2
+  - playwright@1.65.2

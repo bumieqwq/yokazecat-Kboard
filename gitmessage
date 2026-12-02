@@ -1,0 +1,14 @@
+# <type>(<scope>): <中文描述，<=50 字符>
+
+# 为什么要做这个改动？（写"为什么"，不写"改了哪些文件"）
+#
+
+# 影响与取舍：
+#
+
+# --- 可选脚注 ---
+# Refs: stage/m2
+# BREAKING CHANGE:
+#
+# type: feat | fix | refactor | test | docs | chore | perf | style
+# scope: ui | api | ws | mcp | db | service | repo | git | backup | docs | test | infra

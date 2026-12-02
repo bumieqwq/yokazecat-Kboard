@@ -1,0 +1,241 @@
+import type { ItemKind, Priority } from "@kboard/shared";
+import type { Clock } from "../infra/clock.js";
+import { ActivityRepo } from "../repos/activity-repo.js";
+import { EventBus } from "../infra/event-bus.js";
+import type {
+  ItemFilters,
+  ItemRecord,
+  ItemRepo,
+  MoveItemInput,
+  PatchItemInput,
+} from "../repos/item-repo.js";
+import type { SlaRepo } from "../repos/sla-repo.js";
+import { calculateDueDates, projectSla } from "./sla-service.js";
+import { activityActor, type Actor } from "../types/actor.js";
+import type { FieldRepo } from "../repos/field-repo.js";
+import type { AutomationRepo } from "../repos/automation-repo.js";
+
+export interface CreateItemCommand {
+  title: string;
+  kind: ItemKind;
+  statusId?: string | undefined;
+  priority?: Priority | undefined;
+  body?: string | undefined;
+  severity?: number | undefined;
+  sprintId?: string | null | undefined;
+  releaseId?: string | null | undefined;
+  estimatePts?: number | null | undefined;
+}
+
+/**
+ * 条目服务：只做编排与时间注入。
+ * 状态存在性、排序位置、版本锁等与库强相关的规则在仓储的事务内完成。
+ */
+export class ItemService {
+  public constructor(
+    private readonly items: ItemRepo,
+    private readonly clock: Clock,
+    private readonly activities: ActivityRepo,
+    private readonly bus: EventBus = new EventBus(),
+    private readonly sla?: SlaRepo,
+    private readonly fields?: FieldRepo,
+    private readonly automation?: AutomationRepo,
+  ) {}
+
+  public list(projectId: string, filters: ItemFilters = {}): ItemRecord[] {
+    return this.items.list(projectId, filters);
+  }
+
+  public get(projectId: string, key: string): ItemRecord {
+    return this.items.get(projectId, key);
+  }
+
+  public getDetail(projectId: string, key: string) {
+    const item = this.items.getDetail(projectId, key);
+    const sla = projectSla(
+      {
+        severity: item.kind === "bug" ? item.severity : null,
+        createdAt: item.createdAt,
+        closedAt: item.closedAt,
+        firstResponseAt: item.firstResponseAt,
+        responseDue: item.slaResponseDue,
+        resolveDue: item.slaResolveDue,
+      },
+      this.clock,
+    );
+    return { ...item, fields: this.fields?.itemFields(projectId,item.id) ?? [], sla };
+  }
+
+  public create(projectId: string, input: CreateItemCommand, actor: Actor = { type: "user" }): ItemRecord {
+    const severity = input.kind === "bug" ? input.severity ?? null : null;
+    const record = this.items.create(
+      projectId,
+      {
+        title: input.title.trim(),
+        kind: input.kind,
+        statusId: input.statusId ?? "backlog",
+        priority: input.priority ?? 0,
+        body: input.body ?? "",
+        severity: severity ?? undefined,
+        sprintId: input.sprintId,
+        releaseId: input.releaseId,
+        estimatePts: input.estimatePts,
+      },
+      this.clock.now().toISOString(),
+      (database, record) => {
+        if (severity !== null && this.sla) {
+          const policy = this.sla.policies(database).find((entry) => entry.severity === severity);
+          if (policy) {
+            const due = calculateDueDates(record.createdAt, policy);
+            record.slaResponseDue = due.responseDue;
+            record.slaResolveDue = due.resolveDue;
+          }
+        }
+        this.activities.append(database, {
+          projectId,
+          itemId: record.id,
+          ...activityActor(actor),
+          verb: "item.created",
+          data: { key: record.key },
+          createdAt: record.createdAt,
+        });
+        this.automation?.run(database,projectId,record,"item.created",[],record.createdAt);
+      },
+    );
+    this.bus.publish({
+      projectId,
+      kind: "item.created",
+      entityId: record.id,
+      data: { id: record.id, key: record.key, title: record.title },
+    });
+    return record;
+  }
+
+  public patch(
+    projectId: string,
+    key: string,
+    input: PatchItemInput & { version: number; fields?: Record<string, unknown> | undefined },
+    actor: Actor = { type: "user" },
+  ): ItemRecord {
+    const { version, fields, ...changes } = input;
+    const existing =
+      changes.severity !== undefined ? this.items.get(projectId, key) : undefined;
+    const normalized =
+      existing && existing.kind !== "bug" && changes.severity !== undefined
+        ? { ...changes, severity: null, slaResponseDue: null, slaResolveDue: null }
+        : changes;
+    const record = this.items.patch(
+      projectId,
+      key,
+      version,
+      {
+        ...normalized,
+        ...(normalized.severity !== undefined
+          ? this.computeDue(projectId, key, normalized.severity)
+          : {}),
+      },
+      this.clock.now().toISOString(),
+      (database, record) => {
+        const changedFields = fields && this.fields ? this.fields.saveValues(database,record.id,fields,record.updatedAt) : [];
+        this.activities.append(database, {
+          projectId,
+          itemId: record.id,
+          ...activityActor(actor),
+          verb: "item.updated",
+          data: changes,
+          createdAt: record.updatedAt,
+        });
+        if(changedFields.length) this.automation?.run(database,projectId,record,"item.field_changed",changedFields,record.updatedAt);
+      },
+    );
+    this.bus.publish({
+      projectId,
+      kind: "item.updated",
+      entityId: record.id,
+      data: {
+        id: record.id,
+        key: record.key,
+        changed: Object.keys(changes),
+        version: record.version,
+      },
+    });
+    return record;
+  }
+
+  private computeDue(
+    projectId: string,
+    key: string,
+    severity: number | null,
+  ): { slaResponseDue: string | null; slaResolveDue: string | null } {
+    if (severity === null || !this.sla) return { slaResponseDue: null, slaResolveDue: null };
+    const item = this.items.get(projectId, key);
+    if (item.kind !== "bug") return { slaResponseDue: null, slaResolveDue: null };
+    const policy = this.sla.listPolicies(projectId).find((entry) => entry.severity === severity);
+    if (!policy) return { slaResponseDue: null, slaResolveDue: null };
+    const due = calculateDueDates(item.createdAt, policy);
+    return { slaResponseDue: due.responseDue, slaResolveDue: due.resolveDue };
+  }
+
+  public move(
+    projectId: string,
+    key: string,
+    input: MoveItemInput,
+    actor: Actor = { type: "user" },
+  ): ItemRecord {
+    const record = this.items.move(
+      projectId,
+      key,
+      input,
+      this.clock.now().toISOString(),
+      (database, record, previous) => {
+        this.activities.append(database, {
+          projectId,
+          itemId: record.id,
+          ...activityActor(actor),
+          verb: "item.moved",
+          data: { from: previous.status_id, to: record.statusId },
+          createdAt: record.updatedAt,
+        });
+        if(previous.status_id!==record.statusId) this.automation?.run(database,projectId,record,"item.status_changed",[],record.updatedAt);
+      },
+    );
+    this.bus.publish({
+      projectId,
+      kind: "item.moved",
+      entityId: record.id,
+      data: {
+        id: record.id,
+        key: record.key,
+        statusId: record.statusId,
+        version: record.version,
+      },
+    });
+    return record;
+  }
+
+  public archive(projectId: string, key: string, actor: Actor = { type: "user" }): void {
+    let archivedId = key;
+    this.items.archive(
+      projectId,
+      key,
+      this.clock.now().toISOString(),
+      (database, itemId) => {
+        archivedId = itemId;
+        this.activities.append(database, {
+          projectId,
+          itemId,
+          ...activityActor(actor),
+          verb: "item.archived",
+          data: { key },
+          createdAt: this.clock.now().toISOString(),
+        });
+      },
+    );
+    this.bus.publish({
+      projectId,
+      kind: "item.archived",
+      entityId: archivedId,
+      data: { key },
+    });
+  }
+}

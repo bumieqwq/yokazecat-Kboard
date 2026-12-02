@@ -1,0 +1,436 @@
+import { z } from "zod";
+
+/** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
+export const APP_VERSION = "1.0.0";
+
+/**
+ * 条目类型。与数据模型 `items.kind` 的取值保持一致。
+ */
+export const ITEM_KINDS = [
+  "bug",
+  "task",
+  "feature",
+  "story",
+  "chore",
+  "spike",
+  "doc",
+] as const;
+
+export type ItemKind = (typeof ITEM_KINDS)[number];
+
+/**
+ * 状态分类。统计只认分类，不认用户自定义的列名。
+ */
+export const STATUS_CATEGORIES = [
+  "backlog",
+  "unstarted",
+  "started",
+  "completed",
+  "canceled",
+] as const;
+
+export type StatusCategory = (typeof STATUS_CATEGORIES)[number];
+
+/**
+ * 优先级：0 无、1 紧急、2 高、3 中、4 低。数值越小越急。
+ */
+export const PRIORITY_VALUES = [0, 1, 2, 3, 4] as const;
+
+export type Priority = (typeof PRIORITY_VALUES)[number];
+
+export const SPRINT_STATUSES = ["planned", "active", "completed"] as const;
+export const RELEASE_STATUSES = ["planned", "released"] as const;
+
+export const SearchQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  statusId: z.string().min(1).optional(),
+  kind: z.enum(ITEM_KINDS).optional(),
+  priority: z.coerce.number().int().min(0).max(4).optional(),
+  labelId: z.string().min(1).optional(),
+  sprintId: z.string().min(1).optional(),
+  releaseId: z.string().min(1).optional(),
+  includeArchived: z.enum(["true", "false"]).optional(),
+  limit: z.coerce.number().int().min(1).default(50),
+  field: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/).optional(),
+  fieldValue: z.string().optional(),
+}).strict();
+
+export const ViewQuerySchema = z.object({
+  q: z.string().trim().max(200).optional(),
+  statusId: z.string().min(1).optional(),
+  kind: z.enum(ITEM_KINDS).optional(),
+  priority: z.number().int().min(0).max(4).optional(),
+  labelId: z.string().min(1).optional(),
+  sprintId: z.string().min(1).optional(),
+  releaseId: z.string().min(1).optional(),
+  includeArchived: z.boolean().optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+}).strict();
+export const ViewCreateSchema = z.object({
+  name: z.string().trim().min(1).max(64),
+  query: ViewQuerySchema.default({}),
+}).strict();
+export const ViewPatchSchema = z.object({
+  name: z.string().trim().min(1).max(64).optional(),
+  query: ViewQuerySchema.optional(),
+  position: z.number().int().min(0).optional(),
+}).strict().refine((value) => Object.keys(value).length > 0);
+
+export const SprintCreateSchema = z.object({
+  name: z.string().trim().min(1).max(64),
+  startDate: z.string().date().nullable().optional(),
+  endDate: z.string().date().nullable().optional(),
+  goal: z.string().max(2000).nullable().optional(),
+}).strict();
+
+export const SprintPatchSchema = z.object({
+  name: z.string().trim().min(1).max(64).optional(),
+  status: z.enum(SPRINT_STATUSES).optional(),
+  startDate: z.string().date().nullable().optional(),
+  endDate: z.string().date().nullable().optional(),
+  goal: z.string().max(2000).nullable().optional(),
+}).strict().refine((value) => Object.keys(value).length > 0);
+
+export const ReleaseCreateSchema = z.object({
+  name: z.string().trim().min(1).max(64),
+  targetDate: z.string().date().nullable().optional(),
+}).strict();
+
+export const ReleasePatchSchema = z.object({
+  name: z.string().trim().min(1).max(64).optional(),
+  status: z.enum(RELEASE_STATUSES).optional(),
+  targetDate: z.string().date().nullable().optional(),
+  releasedAt: z.string().datetime().nullable().optional(),
+}).strict().refine((value) => Object.keys(value).length > 0);
+
+export const PRIORITY_LABELS: Readonly<Record<Priority, string>> = {
+  0: "无",
+  1: "紧急",
+  2: "高",
+  3: "中",
+  4: "低",
+};
+
+/**
+ * 稳定的领域错误码。前端、MCP 与日志都依赖它做判断，不允许改字符串。
+ */
+export const DOMAIN_ERROR_CODES = {
+  ITEM_NOT_FOUND: "ITEM_NOT_FOUND",
+  PROJECT_NOT_FOUND: "PROJECT_NOT_FOUND",
+  PROJECT_SLUG_TAKEN: "PROJECT_SLUG_TAKEN",
+  ITEM_VERSION_CONFLICT: "ITEM_VERSION_CONFLICT",
+  VALIDATION_FAILED: "VALIDATION_FAILED",
+  MIGRATION_SEQUENCE_GAP: "MIGRATION_SEQUENCE_GAP",
+  INTERNAL_ERROR: "INTERNAL_ERROR",
+  COMMENT_NOT_FOUND: "COMMENT_NOT_FOUND",
+  LABEL_NOT_FOUND: "LABEL_NOT_FOUND",
+  LABEL_NAME_TAKEN: "LABEL_NAME_TAKEN",
+  CHECKLIST_ITEM_NOT_FOUND: "CHECKLIST_ITEM_NOT_FOUND",
+  BACKUP_NOT_FOUND: "BACKUP_NOT_FOUND",
+  BACKUP_INVALID: "BACKUP_INVALID",
+  BACKUP_HASH_MISMATCH: "BACKUP_HASH_MISMATCH",
+  RESTORE_TOKEN_INVALID: "RESTORE_TOKEN_INVALID",
+  PROJECT_BUSY: "PROJECT_BUSY",
+  BACKUP_VERSION_UNSUPPORTED: "BACKUP_VERSION_UNSUPPORTED",
+  VAULT_BACKUP_NOT_FOUND: "VAULT_BACKUP_NOT_FOUND",
+  SLA_POLICY_INVALID: "SLA_POLICY_INVALID",
+  GIT_NOT_CONFIGURED: "GIT_NOT_CONFIGURED",
+  GIT_REPO_INVALID: "GIT_REPO_INVALID",
+  GIT_COMMAND_FAILED: "GIT_COMMAND_FAILED",
+  SPRINT_NOT_FOUND: "SPRINT_NOT_FOUND",
+  RELEASE_NOT_FOUND: "RELEASE_NOT_FOUND",
+  SPRINT_NAME_TAKEN: "SPRINT_NAME_TAKEN",
+  RELEASE_NAME_TAKEN: "RELEASE_NAME_TAKEN",
+  SPRINT_ALREADY_ACTIVE: "SPRINT_ALREADY_ACTIVE",
+  SPRINT_NOT_PLANNED: "SPRINT_NOT_PLANNED",
+  SPRINT_NOT_ACTIVE: "SPRINT_NOT_ACTIVE",
+  RELEASE_ALREADY_RELEASED: "RELEASE_ALREADY_RELEASED",
+  MILESTONE_NAME_TAKEN: "MILESTONE_NAME_TAKEN",
+  MILESTONE_NOT_FOUND: "MILESTONE_NOT_FOUND",
+  VIEW_NOT_FOUND: "VIEW_NOT_FOUND",
+  VIEW_NAME_TAKEN: "VIEW_NAME_TAKEN",
+  TOKEN_INVALID: "TOKEN_INVALID",
+  TOKEN_NAME_TAKEN: "TOKEN_NAME_TAKEN",
+  FORBIDDEN_SCOPE: "FORBIDDEN_SCOPE",
+  FORBIDDEN_PROJECT: "FORBIDDEN_PROJECT",
+  NOT_IMPLEMENTED: "NOT_IMPLEMENTED",
+  FIELD_KEY_TAKEN: "FIELD_KEY_TAKEN",
+  FIELD_NOT_FOUND: "FIELD_NOT_FOUND",
+  FIELD_VALUE_INVALID: "FIELD_VALUE_INVALID",
+  RULE_NOT_FOUND: "RULE_NOT_FOUND",
+  TEMPLATE_NOT_FOUND: "TEMPLATE_NOT_FOUND",
+  TEMPLATE_NAME_TAKEN: "TEMPLATE_NAME_TAKEN",
+} as const;
+
+export type DomainErrorCode =
+  (typeof DOMAIN_ERROR_CODES)[keyof typeof DOMAIN_ERROR_CODES];
+
+export interface ProjectRecord {
+  id: string;
+  path: string;
+  name: string;
+  state: "active" | "missing" | "archived";
+  createdAt: string;
+  lastOpenedAt: string | null;
+}
+
+export interface ProjectManifest {
+  id: string;
+  name: string;
+  slug: string;
+  icon: string;
+  color: string;
+  createdAt: string;
+  schemaVersion: number;
+  keyPrefix?: string | undefined;
+  git: { enabled: boolean; repoPath: string | null };
+  restoredFrom?: { projectId: string; backupName: string; at: string } | undefined;
+}
+
+export const ItemCreateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    kind: z.enum(ITEM_KINDS),
+    statusId: z.string().min(1).optional(),
+    priority: z
+      .union([
+        z.literal(0),
+        z.literal(1),
+        z.literal(2),
+        z.literal(3),
+        z.literal(4),
+      ])
+      .optional(),
+    body: z.string().max(100000).optional(),
+    severity: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+    estimatePts: z.number().min(0).max(1000).nullable().optional(),
+    sprintId: z.string().min(1).nullable().optional(),
+    releaseId: z.string().min(1).nullable().optional(),
+  })
+  .strict();
+
+export const ItemPatchSchema = z
+  .object({
+    version: z.number().int().positive().optional(),
+    title: z.string().trim().min(1).max(200).optional(),
+    body: z.string().max(100000).optional(),
+    priority: z
+      .union([
+        z.literal(0),
+        z.literal(1),
+        z.literal(2),
+        z.literal(3),
+        z.literal(4),
+      ])
+      .optional(),
+    dueDate: z.string().date().nullable().optional(),
+    severity: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).nullable().optional(),
+    estimatePts: z.number().min(0).max(1000).nullable().optional(),
+    sprintId: z.string().min(1).nullable().optional(),
+    releaseId: z.string().min(1).nullable().optional(),
+    fields: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+export const ItemMoveSchema = z
+  .object({
+    statusId: z.string().min(1),
+    beforeKey: z.string().min(1).optional(),
+    afterKey: z.string().min(1).optional(),
+  })
+  .strict()
+  .refine((value) => !(value.beforeKey && value.afterKey), {
+    message: "beforeKey 与 afterKey 不能同时提供",
+  });
+
+export const ItemListQuerySchema = z
+  .object({
+    statusId: z.string().min(1).optional(),
+    kind: z.enum(ITEM_KINDS).optional(),
+    includeArchived: z.enum(["true", "false"]).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(100),
+    labelId: z.string().min(1).optional(),
+    sprintId: z.string().min(1).optional(),
+    releaseId: z.string().min(1).optional(),
+  })
+  .strict();
+
+export const CommentCreateSchema = z
+  .object({ body: z.string().trim().min(1).max(10000) })
+  .strict();
+export const CommentPatchSchema = CommentCreateSchema;
+export const CommentListQuerySchema = z
+  .object({ includeDeleted: z.enum(["true", "false"]).optional() })
+  .strict();
+export const LabelCreateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(64),
+    color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  })
+  .strict();
+export const LabelPatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(64).optional(),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .optional(),
+  })
+  .strict()
+  .refine((value) => value.name !== undefined || value.color !== undefined);
+export const LabelAttachSchema = z
+  .object({ labelId: z.string().min(1), action: z.enum(["attach", "detach"]) })
+  .strict();
+export const ChecklistCreateSchema = z
+  .object({ content: z.string().trim().min(1).max(500) })
+  .strict();
+export const ChecklistPatchSchema = z
+  .object({
+    done: z.boolean().optional(),
+    content: z.string().trim().min(1).max(500).optional(),
+    position: z.number().finite().optional(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.done !== undefined ||
+      value.content !== undefined ||
+      value.position !== undefined,
+  );
+export const ActivityQuerySchema = z
+  .object({ limit: z.coerce.number().int().min(1).max(200).default(50) })
+  .strict();
+
+export const ProjectCreateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100),
+    slug: z
+      .string()
+      .regex(/^[a-z0-9-]{1,64}$/)
+      .optional(),
+    icon: z.string().startsWith("ic:").default("ic:round-folder-open"),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .default("#5B5BD6"),
+    keyPrefix: z
+      .string()
+      .regex(/^[A-Z]{1,6}$/)
+      .optional(),
+    templateProjectId: z.string().min(1).optional(),
+    git: z
+      .object({ enabled: z.boolean(), repoPath: z.string().nullable() })
+      .default({ enabled: false, repoPath: null }),
+  })
+  .strict();
+
+export const ProjectPatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(100).optional(),
+    icon: z.string().startsWith("ic:").optional(),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .optional(),
+    keyPrefix: z
+      .string()
+      .regex(/^[A-Z]{1,6}$/)
+      .optional(),
+    git: z
+      .object({ enabled: z.boolean(), repoPath: z.string().nullable() })
+      .optional(),
+  })
+  .strict();
+
+export const VaultPreviewSchema = z
+  .object({
+    projectId: z.string().min(1),
+    backupName: z.string().min(1),
+  })
+  .strict();
+
+export const VaultRestoreSchema = z
+  .object({
+    projectId: z.string().min(1),
+    backupName: z.string().min(1),
+    token: z.string(),
+    newName: z.string().optional(),
+    slug: z.string().optional(),
+  })
+  .strict();
+
+export const ProjectQuerySchema = z.object({
+  state: z.enum(["active", "missing", "archived"]).optional(),
+});
+
+export const SlaPolicySchema = z.object({
+  severity: z.number().int().min(1).max(4),
+  responseMinutes: z.number().int().min(1).max(525600),
+  resolveMinutes: z.number().int().min(1).max(525600),
+}).strict();
+export type SlaPolicy = z.infer<typeof SlaPolicySchema>;
+
+export const InboxQuerySchema = z.object({
+  state: z.enum(["open", "overdue", "all"]).default("open"),
+  projectId: z.string().min(1).optional(),
+  severity: z.coerce.number().int().min(1).max(4).optional(),
+  limit: z.coerce.number().int().min(1).default(100),
+  refresh: z.enum(["1"]).optional(),
+}).strict();
+export type InboxQuery = z.infer<typeof InboxQuerySchema>;
+
+export const SlaReportQuerySchema = z.object({
+  from: z.string().date().optional(),
+  to: z.string().date().optional(),
+  projectId: z.string().min(1).optional(),
+}).strict();
+export type SlaReportQuery = z.infer<typeof SlaReportQuerySchema>;
+export interface GitSyncResult { scanned: number; linked: number; skipped: number; }
+
+export interface DomainErrorOptions {
+  field?: string;
+  suggestion?: string;
+  availableActions?: string[];
+}
+
+/**
+ * 领域错误：带稳定 code，可选字段定位与建议。
+ * 禁止用裸 Error 表达可被处理的业务失败。
+ */
+export class DomainError extends Error {
+  public readonly code: DomainErrorCode;
+
+  public readonly field: string | undefined;
+
+  public readonly suggestion: string | undefined;
+
+  public readonly availableActions: string[] | undefined;
+
+  public constructor(
+    code: DomainErrorCode,
+    message: string,
+    options: DomainErrorOptions = {},
+  ) {
+    super(message);
+    this.name = "DomainError";
+    this.code = code;
+    this.field = options.field;
+    this.suggestion = options.suggestion;
+    this.availableActions = options.availableActions;
+  }
+}
+
+/** 条目 KEY 形态：项目标识 + 序号，例如 KB-1421。 */
+export const ITEM_KEY_PATTERN = /^[A-Z][A-Z0-9]*-\d+$/;
+
+export const ItemSchema = z.object({
+  id: z.string().min(1),
+  key: z.string().regex(ITEM_KEY_PATTERN, "key 必须形如 KB-1421"),
+  kind: z.enum(ITEM_KINDS),
+  title: z.string().min(1).max(200),
+  body: z.string().default(""),
+  statusId: z.string().min(1),
+  priority: z.number().int().min(0).max(4).default(0),
+});
+
+export type Item = z.infer<typeof ItemSchema>;

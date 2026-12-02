@@ -1,0 +1,47 @@
+# 构建产物与本地数据
+node_modules/
+dist/
+build/
+out/
+coverage/
+*.tsbuildinfo
+.turbo/
+.cache/
+
+# 本地运行时数据（每个项目的库与附件属于用户资产，不入库）
+workspace/
+data/
+*.db
+*.db-wal
+*.db-shm
+backups/
+exports/
+
+# 环境与密钥
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 日志与临时文件
+*.log
+tmp/
+temp/
+*.tmp
+
+# 编辑器与系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python 缓存（文档生成器用）
+__pycache__/
+*.pyc
+.tmp-*/
+.tmp*/
+e2e/.tmp/
+e2e/artifacts/
+test-results/

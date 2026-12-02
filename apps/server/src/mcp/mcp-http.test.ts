@@ -1,0 +1,121 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import WebSocket from "ws";
+import { afterEach, describe, expect, it } from "vitest";
+import { createApp } from "../app.js";
+import { openDatabase } from "../infra/database.js";
+
+interface Fixture { app: ReturnType<typeof createApp>; db: Database.Database; dir: string; projectId: string; origin: string }
+const fixtures: Fixture[] = [];
+const sockets: WebSocket[] = [];
+afterEach(async () => {
+  sockets.splice(0).forEach((socket) => socket.close());
+  await Promise.all(fixtures.splice(0).map(async (fixture) => { await fixture.app.close(); fixture.db.close(); await rm(fixture.dir, { recursive: true, force: true }); }));
+});
+
+async function setup(): Promise<Fixture> {
+  const dir = await mkdtemp(join(tmpdir(), "kanban-mcp-http-"));
+  const db = new Database(join(dir, "registry.db"));
+  const app = createApp({ registry: db, workspaceRoot: dir, logger: false });
+  await app.ready();
+  const project = await app.inject({ method: "POST", url: "/api/v1/projects", payload: { name: "HTTP MCP", slug: "http-mcp", keyPrefix: "HM" } });
+  const projectId = project.json().project.id as string;
+  await app.listen({ host: "127.0.0.1", port: 0 });
+  const address = app.server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
+  const fixture = { app, db, dir, projectId, origin: `http://127.0.0.1:${port}` };
+  fixtures.push(fixture);
+  return fixture;
+}
+
+async function issue(f: Fixture, scope: "read" | "write" | "admin" = "write"): Promise<string> {
+  const response = await f.app.inject({ method: "POST", url: "/api/v1/mcp/tokens", headers: { origin: f.origin }, payload: { name: `token-${Math.random()}`, scope, projects: [f.projectId] } });
+  expect(response.statusCode).toBe(201);
+  return response.json().token as string;
+}
+
+async function initialize(f: Fixture, token: string): Promise<string> {
+  const response = await f.app.inject({ method: "POST", url: "/mcp", headers: { authorization: `Bearer ${token}`, origin: f.origin, accept: "application/json, text/event-stream", "content-type": "application/json" }, payload: { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } } } });
+  expect(response.statusCode).toBe(200);
+  const session = response.headers["mcp-session-id"];
+  expect(session).toEqual(expect.any(String));
+  return session as string;
+}
+
+async function rpc(f: Fixture, token: string, session: string, id: number, method: string, params?: object) {
+  return f.app.inject({ method: "POST", url: "/mcp", headers: { authorization: `Bearer ${token}`, origin: f.origin, accept: "application/json, text/event-stream", "content-type": "application/json", "mcp-session-id": session }, payload: { jsonrpc: "2.0", id, method, ...(params ? { params } : {}) } });
+}
+interface RpcBody { result?: { tools?: unknown[]; content?: Array<{ text: string }>; isError?: boolean } }
+function rpcBody(response: { body: string }): RpcBody {
+  const data = response.body.split("\n").find((line) => line.startsWith("data: "))?.slice(6);
+  return JSON.parse(data ?? response.body) as RpcBody;
+}
+
+describe("MCP HTTP and token API", () => {
+  it("creates a token once and lists metadata without secret material", async () => {
+    const f = await setup();
+    const created = await f.app.inject({ method: "POST", url: "/api/v1/mcp/tokens", headers: { origin: f.origin }, payload: { name: "一次展示", scope: "read", projects: [f.projectId] } });
+    expect(created.statusCode).toBe(201);
+    expect(created.json()).toMatchObject({ token: expect.stringMatching(/^kb_/), name: "一次展示", scope: "read", projects: [f.projectId] });
+    const list = await f.app.inject({ method: "GET", url: "/api/v1/mcp/tokens", headers: { origin: f.origin } });
+    expect(list.json().tokens[0]).not.toHaveProperty("secretHash");
+    expect(list.json().tokens[0]).not.toHaveProperty("secret_hash");
+    expect(JSON.stringify(list.json())).not.toContain(created.json().token);
+  });
+  it("rejects invalid scope and duplicate names with stable responses", async () => {
+    const f = await setup();
+    const headers = { origin: f.origin };
+    expect((await f.app.inject({ method: "POST", url: "/api/v1/mcp/tokens", headers, payload: { name: "bad", scope: "root" } })).statusCode).toBe(400);
+    const payload = { name: "重复名", scope: "read" };
+    expect((await f.app.inject({ method: "POST", url: "/api/v1/mcp/tokens", headers, payload })).statusCode).toBe(201);
+    const duplicate = await f.app.inject({ method: "POST", url: "/api/v1/mcp/tokens", headers, payload });
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json().code).toBe("TOKEN_NAME_TAKEN");
+  });
+  it("revokes a token so MCP authentication returns 401", async () => {
+    const f = await setup();
+    const token = await issue(f);
+    const listed = (await f.app.inject({ method: "GET", url: "/api/v1/mcp/tokens", headers: { origin: f.origin } })).json().tokens[0];
+    expect((await f.app.inject({ method: "DELETE", url: `/api/v1/mcp/tokens/${listed.id}`, headers: { origin: f.origin } })).statusCode).toBe(204);
+    const rejected = await f.app.inject({ method: "POST", url: "/mcp", headers: { authorization: `Bearer ${token}` }, payload: {} });
+    expect(rejected.statusCode).toBe(401);
+    expect(rejected.json()).toEqual({ code: "TOKEN_INVALID" });
+  });
+  it("serves kb_context and tools/list to a valid HTTP token", async () => {
+    const f = await setup(); const token = await issue(f); const session = await initialize(f, token);
+    const listed = await rpc(f, token, session, 2, "tools/list");
+    expect(listed.statusCode).toBe(200);
+    expect(rpcBody(listed).result?.tools).toHaveLength(20);
+    const context = await rpc(f, token, session, 3, "tools/call", { name: "kb_context", arguments: {} });
+    expect(context.statusCode).toBe(200);
+    expect(rpcBody(context).result?.content?.[0]?.text).toContain("HTTP MCP");
+  });
+  it("returns 401 without a bearer token", async () => {
+    const f = await setup();
+    const response = await f.app.inject({ method: "POST", url: "/mcp", payload: {} });
+    expect(response.statusCode).toBe(401);
+    expect(response.json()).toEqual({ code: "TOKEN_INVALID" });
+  });
+  it("rejects MCP writes through a read-only token", async () => {
+    const f = await setup(); const token = await issue(f, "read"); const session = await initialize(f, token);
+    const response = await rpc(f, token, session, 2, "tools/call", { name: "kb_item", arguments: { action: "create", projectId: f.projectId, title: "不应创建", kind: "task" } });
+    expect(rpcBody(response).result?.isError).toBe(true);
+    expect(rpcBody(response).result?.content?.[0]?.text).toContain("FORBIDDEN_SCOPE");
+  });
+  it("HTTP item creation broadcasts item.created and records agent activity", async () => {
+    const f = await setup(); const token = await issue(f); const session = await initialize(f, token);
+    const ticketResponse = await f.app.inject({ method: "POST", url: `/api/v1/projects/${f.projectId}/ws-ticket`, headers: { origin: f.origin } });
+    const ws = new WebSocket(`ws://127.0.0.1:${new URL(f.origin).port}/ws?projectId=${f.projectId}`, { headers: { origin: f.origin, cookie: `kb_ws=${ticketResponse.json().ticket}` } });
+    sockets.push(ws);
+    await new Promise<void>((resolve, reject) => { ws.on("message", () => resolve()); ws.on("error", reject); });
+    const event = new Promise<string>((resolve, reject) => { const timer = setTimeout(() => reject(new Error("WS event timeout")), 2000); ws.on("message", (data) => { clearTimeout(timer); resolve(data.toString()); }); });
+    const response = await rpc(f, token, session, 2, "tools/call", { name: "kb_item", arguments: { action: "create", projectId: f.projectId, title: "HTTP Agent 条目", kind: "task" } });
+    expect(response.statusCode).toBe(200);
+    expect(await event).toContain("item.created");
+    const projectDb = openDatabase(join(f.dir, "projects", "http-mcp", "project.db"));
+    try { expect(projectDb.prepare("SELECT actor_type,actor_id FROM activities WHERE verb='item.created'").get()).toMatchObject({ actor_type: "agent", actor_id: expect.stringMatching(/^mcp:token-/) }); }
+    finally { projectDb.close(); }
+  });
+});

@@ -1,0 +1,313 @@
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import Database from "better-sqlite3";
+import type { FastifyInstance } from "fastify";
+import { afterEach, describe, expect, it } from "vitest";
+import { createApp } from "./app.js";
+import { openDatabase } from "./infra/database.js";
+
+const directories: string[] = [];
+const applications: FastifyInstance[] = [];
+const registries: Database.Database[] = [];
+
+afterEach(async () => {
+  await Promise.all(applications.splice(0).map((app) => app.close()));
+  registries.splice(0).forEach((database) => database.close());
+  await Promise.all(
+    directories.splice(0).map((directory) =>
+      rm(directory, { recursive: true, force: true }),
+    ),
+  );
+});
+
+async function setup() {
+  const directory = await mkdtemp(join(tmpdir(), "kanban-m1-"));
+  directories.push(directory);
+  const registry = new Database(join(directory, "registry.db"));
+  registries.push(registry);
+  const app = createApp({ registry, workspaceRoot: directory, logger: false });
+  applications.push(app);
+  await app.ready();
+  return { app, directory, registry };
+}
+
+type App = Awaited<ReturnType<typeof setup>>["app"];
+
+async function create(
+  app: App,
+  body: object = { name: "Alpha Project", slug: "alpha" },
+) {
+  return app.inject({
+    method: "POST",
+    url: "/api/v1/projects",
+    payload: JSON.stringify(body),
+    headers: { "content-type": "application/json" },
+  });
+}
+
+async function rescan(app: App) {
+  return (
+    await app.inject({ method: "POST", url: "/api/v1/projects/rescan" })
+  ).json() as { added: number; missing: number; restored: number };
+}
+
+async function readManifest(directory: string, slug: string) {
+  return JSON.parse(
+    await readFile(join(directory, "projects", slug, "project.json"), "utf8"),
+  ) as { id: string; name: string; slug: string };
+}
+
+describe("project workspace API", () => {
+  it("创建项目时生成目录结构，且三处 id 一致", async () => {
+    const { app, directory } = await setup();
+    const response = await create(app);
+    const result = response.json() as {
+      project: { id: string };
+      manifest: { id: string };
+    };
+
+    expect(response.statusCode).toBe(201);
+    expect(await readdir(join(directory, "projects", "alpha"))).toEqual(
+      expect.arrayContaining(["project.json", "project.db", "attachments"]),
+    );
+
+    const manifest = await readManifest(directory, "alpha");
+    const projectDb = openDatabase(join(directory, "projects", "alpha", "project.db"));
+    const meta = projectDb
+      .prepare("SELECT value FROM meta WHERE key='project_id'")
+      .get() as { value: string };
+    projectDb.close();
+
+    expect(manifest.id).toBe(result.project.id);
+    expect(result.manifest.id).toBe(result.project.id);
+    expect(meta.value).toBe(result.project.id);
+  });
+
+  it("未提供 slug 时由名称生成合法 slug", async () => {
+    const { app } = await setup();
+    const response = await create(app, { name: "Space Name" });
+
+    expect(response.statusCode).toBe(201);
+    expect(response.json().manifest.slug).toBe("space-name");
+  });
+
+  it("slug 冲突返回 409，且不留下第二个目录", async () => {
+    const { app, directory } = await setup();
+    await create(app);
+    const response = await create(app, { name: "Another", slug: "alpha" });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.headers["content-type"]).toContain(
+      "application/problem+json",
+    );
+    expect(await readdir(join(directory, "projects"))).toEqual(["alpha"]);
+  });
+
+  it("磁盘上已存在同名目录（即使未注册）也拒绝创建", async () => {
+    const { app, directory } = await setup();
+    await mkdir(join(directory, "projects", "orphan"));
+    const response = await create(app, { name: "Orphan Project", slug: "orphan" });
+
+    expect(response.statusCode).toBe(409);
+    expect(await readdir(join(directory, "projects", "orphan"))).toEqual([]);
+  });
+
+  it.each([
+    { name: "" },
+    { name: "x".repeat(101) },
+    { name: "Bad!", slug: "../escape" },
+    { name: "Bad Icon", icon: "smile" },
+  ])("非法输入返回 400：$name / $slug", async (body) => {
+    const { app } = await setup();
+    expect((await create(app, body)).statusCode).toBe(400);
+  });
+
+  it("列表返回项目与状态计数", async () => {
+    const { app } = await setup();
+    await create(app);
+    await create(app, { name: "Beta", slug: "beta" });
+    await create(app, { name: "Gamma", slug: "gamma" });
+
+    const body = (await app.inject({ method: "GET", url: "/api/v1/projects" })).json();
+
+    expect(body.projects).toHaveLength(3);
+    expect(body.counts).toEqual({ total: 3, active: 3, missing: 0 });
+  });
+
+  it("改名只改显示名，slug 与目录名保持不变", async () => {
+    const { app, directory } = await setup();
+    const created = await create(app);
+    const id = created.json().project.id as string;
+
+    const patched = await app.inject({
+      method: "PATCH",
+      url: `/api/v1/projects/${id}`,
+      payload: { name: "Renamed" },
+    });
+
+    expect(patched.statusCode).toBe(200);
+    expect(await readdir(join(directory, "projects", "alpha"))).toContain("project.json");
+    expect(await readManifest(directory, "alpha")).toEqual(
+      expect.objectContaining({ name: "Renamed", slug: "alpha" }),
+    );
+  });
+
+  it("归档后从默认列表消失，但可按状态查询", async () => {
+    const { app } = await setup();
+    const created = await create(app);
+    const id = created.json().project.id as string;
+
+    expect(
+      (await app.inject({ method: "POST", url: `/api/v1/projects/${id}/archive` }))
+        .statusCode,
+    ).toBe(204);
+    expect(
+      (await app.inject({ method: "GET", url: "/api/v1/projects" })).json().projects,
+    ).toHaveLength(0);
+    expect(
+      (
+        await app.inject({ method: "GET", url: "/api/v1/projects?state=archived" })
+      ).json().projects,
+    ).toHaveLength(1);
+  });
+
+  it("未知项目返回稳定的 404 problem+json", async () => {
+    const { app } = await setup();
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/projects/unknown",
+    });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json().code).toBe("PROJECT_NOT_FOUND");
+  });
+
+  it("框架层的 4xx 不会被吞成 500", async () => {
+    const { app } = await setup();
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/projects/rescan",
+      payload: "<unsupported />",
+      headers: { "content-type": "application/xml" },
+    });
+
+    expect(response.statusCode).toBe(415);
+    expect(response.headers["content-type"]).toContain(
+      "application/problem+json",
+    );
+  });
+
+  it("未知路由返回 problem+json 404", async () => {
+    const { app } = await setup();
+    const response = await app.inject({ method: "GET", url: "/no-such-route" });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json().code).toBe("NOT_FOUND");
+  });
+});
+
+describe("project scanner", () => {
+  it("发现被拷入工作区的项目目录", async () => {
+    const { app, directory } = await setup();
+    await create(app);
+
+    const source = join(directory, "projects", "alpha");
+    const target = join(directory, "projects", "copied");
+    await cp(source, target, { recursive: true });
+
+    const newId = "p_01J00000000000000000000000";
+    const manifest = await readManifest(directory, "alpha");
+    await writeFile(
+      join(target, "project.json"),
+      JSON.stringify({ ...manifest, id: newId, slug: "copied" }),
+    );
+    const copiedDb = openDatabase(join(target, "project.db"));
+    copiedDb
+      .prepare("UPDATE meta SET value = ? WHERE key = 'project_id'")
+      .run(newId);
+    copiedDb.close();
+
+    expect(await rescan(app)).toEqual({ added: 1, missing: 0, restored: 0 });
+  });
+
+  it("清单与项目库 id 不一致时拒绝收录", async () => {
+    const { app, directory } = await setup();
+    await create(app);
+
+    const source = join(directory, "projects", "alpha");
+    const target = join(directory, "projects", "copied");
+    await cp(source, target, { recursive: true });
+
+    const manifest = await readManifest(directory, "alpha");
+    await writeFile(
+      join(target, "project.json"),
+      JSON.stringify({ ...manifest, id: "p_01J00000000000000000000001", slug: "copied" }),
+    );
+
+    expect(await rescan(app)).toEqual({ added: 0, missing: 0, restored: 0 });
+    expect(
+      (await app.inject({ method: "GET", url: "/api/v1/projects" })).json().projects,
+    ).toHaveLength(1);
+  });
+
+  it("目录被删除后标记 missing，但保留注册表记录", async () => {
+    const { app, directory, registry } = await setup();
+    const created = await create(app);
+    await rm(join(directory, "projects", "alpha"), { recursive: true });
+
+    expect((await rescan(app)).missing).toBe(1);
+    expect(
+      registry
+        .prepare("SELECT state FROM projects WHERE id=?")
+        .get(created.json().project.id),
+    ).toEqual({ state: "missing" });
+  });
+
+  it("目录被改名后修复注册表路径，id 不变", async () => {
+    const { app, directory, registry } = await setup();
+    const created = await create(app);
+    await rename(join(directory, "projects", "alpha"), join(directory, "projects", "renamed"));
+
+    expect((await rescan(app)).added).toBe(0);
+    expect(
+      registry
+        .prepare("SELECT path FROM projects WHERE id=?")
+        .get(created.json().project.id),
+    ).toEqual({ path: "projects/renamed" });
+  });
+
+  it("忽略损坏目录，且不影响健康项目", async () => {
+    const { app, directory } = await setup();
+    await create(app);
+    await mkdir(join(directory, "projects", "broken"));
+
+    expect(
+      (await app.inject({ method: "POST", url: "/api/v1/projects/rescan" })).statusCode,
+    ).toBe(200);
+    expect(
+      (await app.inject({ method: "GET", url: "/api/v1/projects" })).json().projects,
+    ).toHaveLength(1);
+  });
+
+  it("50 个项目全量扫描小于 1.5 秒", async () => {
+    const { app } = await setup();
+    for (let index = 0; index < 50; index += 1) {
+      await create(app, { name: `Project ${index}`, slug: `project-${index}` });
+    }
+
+    const start = performance.now();
+    await app.inject({ method: "POST", url: "/api/v1/projects/rescan" });
+
+    expect(performance.now() - start).toBeLessThan(1500);
+  });
+});

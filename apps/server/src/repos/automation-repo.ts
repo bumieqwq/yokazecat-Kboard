@@ -1,0 +1,32 @@
+import { randomUUID } from "node:crypto";
+import type Database from "better-sqlite3";
+import { DomainError } from "@kboard/shared";
+import type { ItemRecord } from "./item-repo.js";
+import type { FieldRepo } from "./field-repo.js";
+import { ActivityRepo } from "./activity-repo.js";
+export type RuleTrigger="item.created"|"item.status_changed"|"item.field_changed";
+export interface RuleAction {type:"set_priority"|"set_severity"|"set_field"|"add_label"|"comment";priority?:number;severity?:number;field?:string;value?:unknown;label?:string;body?:string}
+export interface AutomationRule {id:string;name:string;enabled:boolean;trigger:RuleTrigger;condition:{all:Array<{field:string;op:string;value:unknown}>};actions:RuleAction[];position:number}
+type RuleRow={id:string;name:string;enabled:number;trigger:RuleTrigger;condition:string;actions:string;position:number};
+export class AutomationRepo {
+ public constructor(private readonly fields:FieldRepo,private readonly activities:ActivityRepo){}
+ public list(db:Database.Database):AutomationRule[]{return (db.prepare("SELECT id,name,enabled,trigger,condition,actions,position FROM automation_rules ORDER BY position,name").all() as RuleRow[]).map(parse);}
+ public create(db:Database.Database,input:Omit<AutomationRule,"id">,now:string):AutomationRule{const rule={id:randomUUID(),...input};db.prepare("INSERT INTO automation_rules(id,name,enabled,trigger,condition,actions,position,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)").run(rule.id,rule.name,rule.enabled?1:0,rule.trigger,JSON.stringify(rule.condition),JSON.stringify(rule.actions),rule.position,now,now);return rule;}
+ public update(db:Database.Database,id:string,changes:Partial<Omit<AutomationRule,"id">>,now:string):AutomationRule{const old=this.list(db).find(r=>r.id===id);if(!old)throw new DomainError("RULE_NOT_FOUND","自动化规则不存在",{field:"id"});const next={...old,...changes};db.prepare("UPDATE automation_rules SET name=?,enabled=?,trigger=?,condition=?,actions=?,position=?,updated_at=? WHERE id=?").run(next.name,next.enabled?1:0,next.trigger,JSON.stringify(next.condition),JSON.stringify(next.actions),next.position,now,id);return next;}
+ public delete(db:Database.Database,id:string):void{if(!db.prepare("DELETE FROM automation_rules WHERE id=?").run(id).changes)throw new DomainError("RULE_NOT_FOUND","自动化规则不存在",{field:"id"});}
+ public run(db:Database.Database,projectId:string,item:ItemRecord,trigger:RuleTrigger,changed:string[],now:string):void{
+  for(const rule of this.list(db).filter(r=>r.enabled&&r.trigger===trigger)) { if(!rule.condition.all.every(c=>matches(db,item,c,changed)))continue; const summaries:string[]=[];
+   for(const action of rule.actions){if(action.type==="set_priority"){if(!Number.isInteger(action.priority)||action.priority!<0||action.priority!>4)throw invalidAction();db.prepare("UPDATE items SET priority=? WHERE id=?").run(action.priority,item.id);item.priority=action.priority as ItemRecord["priority"];summaries.push(`priority=${action.priority}`);}
+    else if(action.type==="set_field"){if(!action.field)throw invalidAction();this.fields.saveValues(db,item.id,{[action.field]:action.value},now);summaries.push(`field:${action.field}`);}
+    else if(action.type==="add_label"){if(!action.label?.trim())throw invalidAction();let row=db.prepare("SELECT id FROM labels WHERE name=? COLLATE NOCASE").get(action.label) as {id:string}|undefined;if(!row){const id=randomUUID();db.prepare("INSERT INTO labels(id,name,color,created_at) VALUES(?,?,?,?)").run(id,action.label,"#808080",now);row={id};}db.prepare("INSERT OR IGNORE INTO item_labels(item_id,label_id) VALUES(?,?)").run(item.id,row.id);summaries.push(`label:${action.label}`);}
+    else if(action.type==="comment"){if(!action.body?.trim())throw invalidAction();const id=randomUUID();db.prepare("INSERT INTO comments(id,item_id,body,created_at,updated_at) VALUES(?,?,?,?,?)").run(id,item.id,action.body,now,now);summaries.push("comment");}
+    else if(action.type==="set_severity"){if(item.kind!=="bug"||!Number.isInteger(action.severity)||action.severity! < 1||action.severity! > 4)throw invalidAction();const policy=db.prepare("SELECT response_minutes,resolve_minutes FROM sla_policies WHERE severity=?").get(action.severity) as {response_minutes:number;resolve_minutes:number}|undefined;const base=Date.parse(item.createdAt);const responseDue=policy?new Date(base+policy.response_minutes*60000).toISOString():null;const resolveDue=policy?new Date(base+policy.resolve_minutes*60000).toISOString():null;db.prepare("UPDATE items SET severity=?,sla_response_due=?,sla_resolve_due=? WHERE id=?").run(action.severity,responseDue,resolveDue,item.id);item.severity=action.severity!;item.slaResponseDue=responseDue;item.slaResolveDue=resolveDue;summaries.push(`severity=${action.severity}`);}
+   }
+   this.activities.append(db,{projectId,itemId:item.id,actorType:"system",actorId:null,verb:"automation.ran",data:{rule:rule.name,actions:summaries},createdAt:now});
+  }
+ }
+}
+function parse(r:RuleRow):AutomationRule{return{id:r.id,name:r.name,enabled:r.enabled===1,trigger:r.trigger,condition:JSON.parse(r.condition) as AutomationRule["condition"],actions:JSON.parse(r.actions) as RuleAction[],position:r.position};}
+function matches(db:Database.Database,item:ItemRecord,c:{field:string;op:string;value:unknown},changed:string[]):boolean{if(c.field.startsWith("custom.")){const key=c.field.slice(7);if(changed.length&&!changed.includes(key))return false;const row=db.prepare("SELECT f.type,v.value FROM item_field_values v JOIN custom_fields f ON f.id=v.field_id WHERE v.item_id=? AND f.key=?").get(item.id,key) as {type:string;value:string|null}|undefined;const value=row?.type==="number"&&row.value!==null?Number(row.value):row?.value??null;return compare(value,c.op,c.value);}const v=c.field==="kind"?item.kind:c.field==="priority"?item.priority:c.field==="severity"?item.severity:c.field==="statusId"?item.statusId:c.field==="estimatePts"?item.estimatePts:null;return compare(v,c.op,c.value);}
+function compare(a:unknown,op:string,b:unknown):boolean{if(op==="eq")return a===b;if(op==="neq")return a!==b;if(op==="in")return Array.isArray(b)&&b.includes(a);if(typeof a!=="number"||typeof b!=="number")return false;return op==="gt"?a>b:op==="gte"?a>=b:op==="lt"?a<b:op==="lte"?a<=b:false;}
+function invalidAction():DomainError{return new DomainError("VALIDATION_FAILED","自动化动作无效",{field:"actions"});}

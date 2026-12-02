@@ -1,0 +1,46 @@
+import { describe, expect, it, vi } from "vitest";
+import { mount } from "@vue/test-utils";
+import ItemCard from "./ItemCard.vue";
+import BoardColumn from "./BoardColumn.vue";
+import CreateItemDialog from "./CreateItemDialog.vue";
+import { mapProblem } from "../api/client";
+
+const item = { id: "1", seq: 1, key: "KB-1", kind: "bug" as const, title: "失败重试", body: "", statusId: "started", priority: 2 as const, dueDate: null, rank: "a", version: 1, createdAt: "2026-01-01", updatedAt: "2026-01-01", closedAt: null, severity: 2, slaResponseDue: null, slaResolveDue: null, firstResponseAt: null, sprintId: null, releaseId: null };
+const column = { id: "started", name: "进行中", category: "started" as const, color: "#5b5bd6", position: 1, wipLimit: null, isDefault: false, count: 1, items: [item] };
+const globalStubs = { KbIcon: true, "n-card": { template: "<div><slot /></div>" }, "n-tag": { template: "<span><slot /></span>" }, "n-button": { template: "<button><slot /></button>" }, "n-empty": { template: "<div><slot /><slot name='extra' /></div>" }, "n-modal": { template: "<div><slot /></div>" }, "n-form": { template: "<form><slot /></form>" }, "n-form-item": { template: "<label><slot /></label>" }, "n-input": { template: "<input />" }, "n-select": { template: "<select />" } };
+
+describe("看板交互", () => {
+  it("只对临期或超期缺陷显示 SLA 徽标", () => {
+    const atRisk = mount(ItemCard, { props: { item, slaState: "at_risk" }, global: { stubs: globalStubs } });
+    expect(atRisk.text()).toContain("即将超期");
+    const ordinary = mount(ItemCard, { props: { item: { ...item, kind: "task" }, slaState: "breached" }, global: { stubs: globalStubs } });
+    expect(ordinary.text()).not.toContain("已超期");
+    const onTrack = mount(ItemCard, { props: { item, slaState: "on_track" }, global: { stubs: globalStubs } });
+    expect(onTrack.text()).not.toContain("正常");
+  });
+
+  it("列头新建按钮发出目标状态，卡片放下发出拖拽事件", async () => {
+    const wrapper = mount(BoardColumn, { props: { column }, global: { stubs: { ...globalStubs, ItemCard: { props: ["item"], emits: ["dragstart"], template: "<div draggable='true' @dragstart='$emit(\"dragstart\", item, $event.dataTransfer)'>{{item.title}}</div>" } } } });
+    await wrapper.find("button").trigger("click");
+    expect(wrapper.emitted("create")?.[0]).toEqual(["started"]);
+    const drag = new Event("dragstart", { bubbles: true });
+    Object.defineProperty(drag, "dataTransfer", { value: { setData: vi.fn(), effectAllowed: "" } });
+    await wrapper.find("[draggable=true]").element.dispatchEvent(drag);
+    await wrapper.find(".board-column").trigger("drop");
+    expect(wrapper.emitted("drop")?.[0]).toEqual(["KB-1", "started", undefined]);
+  });
+
+  it("将 problem+json 领域错误映射为可操作中文提示", () => {
+    const error = mapProblem(409, { code: "ITEM_VERSION_CONFLICT", detail: "版本冲突", field: "version" });
+    expect(error.status).toBe(409); expect(error.code).toBe("ITEM_VERSION_CONFLICT");
+    expect(error.message).toContain("刷新后重试"); expect(error.field).toBe("version");
+  });
+
+  it("新建条目标题必填，提交内容去除首尾空白", async () => {
+    const wrapper = mount(CreateItemDialog, { props: { show: true, submitting: false, statusId: "started", statusName: "进行中", projectId: "project-1" }, global: { stubs: globalStubs } });
+    const state = wrapper.vm as unknown as { title: string; valid: boolean; submit: () => void };
+    expect(state.valid).toBe(false);
+    state.title = "  修复故障  "; expect(state.valid).toBe(true); state.submit();
+    expect(wrapper.emitted("submit")?.[0]?.[0]).toMatchObject({ title: "修复故障", statusId: "started" });
+  });
+});
