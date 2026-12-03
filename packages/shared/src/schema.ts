@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.2.0";
 
 /**
  * 条目类型。与数据模型 `items.kind` 的取值保持一致。

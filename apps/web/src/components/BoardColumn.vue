@@ -16,7 +16,7 @@ function drop(beforeKey?: string, transfer?: DataTransfer | null): void {
 <template>
   <section class="board-column" :data-testid="`board-column-${column.id}`" :aria-label="column.name" @dragover.prevent @drop.prevent="drop(undefined, $event.dataTransfer)">
     <header class="column-header"><span class="status-dot" :style="{ backgroundColor: column.color }"></span><h2>{{ column.name }}</h2><n-tag size="small" round>{{ column.count }}</n-tag>
-      <n-button quaternary circle size="small" aria-label="新建条目" @click="emit('create', column.id)"><template #icon><KbIcon name="ic:round-add" /></template></n-button>
+      <n-tooltip><template #trigger><n-button quaternary circle size="small" aria-label="新建条目" @click="emit('create', column.id)"><template #icon><KbIcon name="ic:round-add" /></template></n-button></template>在此状态新建条目</n-tooltip>
     </header>
     <div class="column-list">
       <div v-for="item in column.items" :key="item.key" class="drop-slot" @dragover.prevent @drop.stop.prevent="drop(item.key, $event.dataTransfer)">

@@ -3,7 +3,6 @@ import { computed, onMounted, ref } from "vue";
 import { useMessage } from "naive-ui";
 import { useRouter } from "vue-router";
 import { useProjects } from "../composables/useProjects";
-import GlobalNav from "../components/GlobalNav.vue";
 import EmptyState from "../components/EmptyState.vue";
 const router = useRouter(); const message = useMessage(); const data = useProjects();
 const showCreate = ref(false); const name = ref(""); const slug = ref(""); const prefix = ref(""); const saving = ref(false); const formError = ref("");
@@ -18,8 +17,7 @@ function prefixFor(value: string): string { const letters = value.toUpperCase().
 
 <template>
   <main class="app-shell project-page">
-    <header class="topbar"><GlobalNav /><span class="topbar-caption">项目空间</span><span class="topbar-spacer"/><n-button data-testid="project-create-button" aria-label="新建项目" type="primary" @click="showCreate = true"><template #icon><KbIcon name="ic:round-add" /></template>新建项目</n-button></header>
-    <section class="page-content"><div class="page-title"><div><p class="eyebrow">工作区</p><h1>项目</h1><p>管理和查看本地项目</p></div><n-button secondary aria-label="刷新项目列表" @click="data.load()" :loading="data.loading.value"><template #icon><KbIcon name="ic:round-refresh" /></template>刷新</n-button></div>
+    <section class="page-content"><div class="page-title"><div><p class="eyebrow">工作区</p><h1>项目</h1><p>管理和查看本地项目</p></div><div class="page-actions"><n-tooltip><template #trigger><n-button secondary aria-label="刷新项目列表" @click="data.load()" :loading="data.loading.value"><template #icon><KbIcon name="ic:round-refresh" /></template>刷新</n-button></template>重新加载项目列表</n-tooltip><n-button data-testid="project-create-button" aria-label="新建项目" type="primary" @click="showCreate = true"><template #icon><KbIcon name="ic:round-add" /></template>新建项目</n-button></div></div>
       <n-alert v-if="data.error.value" type="error" :title="data.error.value" closable><template #default><n-button size="small" @click="data.load()">重试</n-button></template></n-alert>
       <section><h2 class="section-title">进行中的项目 <span>{{ data.active.value.length }}</span></h2><n-skeleton v-if="data.loading.value && !data.projects.value.length" text :repeat="4" />
         <EmptyState v-else-if="!data.active.value.length" description="创建一个项目，开始整理工作" action-label="新建项目" action-type="primary" @action="showCreate = true" />

@@ -14,9 +14,12 @@ const emit = defineEmits<{ (event: "action"): void }>();
 
 <template>
   <div class="empty-state" :class="`empty-state-${size}`" data-testid="empty-state">
-    <KbIcon name="ic:outline-inbox" :size="size === 'small' ? 20 : 24" />
-    <p class="empty-state-description">{{ description }}</p>
-    <p v-if="detail" class="empty-state-detail">{{ detail }}</p>
-    <n-button v-if="actionLabel" size="small" :type="actionType" @click="emit('action')">{{ actionLabel }}</n-button>
+    <n-empty :description="description" :size="size">
+      <template #icon><KbIcon name="ic:outline-inbox" :size="size === 'small' ? 20 : 24" /></template>
+      <template #extra>
+        <p v-if="detail" class="empty-state-detail">{{ detail }}</p>
+        <n-button v-if="actionLabel" size="small" :type="actionType" @click="emit('action')">{{ actionLabel }}</n-button>
+      </template>
+    </n-empty>
   </div>
 </template>

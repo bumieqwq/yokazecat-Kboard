@@ -7,7 +7,7 @@ import { mapProblem } from "../api/client";
 
 const item = { id: "1", seq: 1, key: "KB-1", kind: "bug" as const, title: "失败重试", body: "", statusId: "started", priority: 2 as const, dueDate: null, rank: "a", version: 1, createdAt: "2026-01-01", updatedAt: "2026-01-01", closedAt: null, severity: 2, slaResponseDue: null, slaResolveDue: null, firstResponseAt: null, sprintId: null, releaseId: null };
 const column = { id: "started", name: "进行中", category: "started" as const, color: "#5b5bd6", position: 1, wipLimit: null, isDefault: false, count: 1, items: [item] };
-const globalStubs = { KbIcon: true, "n-card": { template: "<div><slot /></div>" }, "n-tag": { template: "<span><slot /></span>" }, "n-button": { template: "<button><slot /></button>" }, "n-empty": { template: "<div><slot /><slot name='extra' /></div>" }, "n-modal": { template: "<div><slot /></div>" }, "n-form": { template: "<form><slot /></form>" }, "n-form-item": { template: "<label><slot /></label>" }, "n-input": { template: "<input />" }, "n-select": { template: "<select />" } };
+const globalStubs = { KbIcon: true, "n-card": { template: "<div><slot /></div>" }, "n-tag": { template: "<span><slot /></span>" }, "n-button": { template: "<div role='button' @click='$emit(\"click\", $event)'><slot /></div>", emits: ["click"] }, "n-tooltip": { template: "<div><slot name='trigger' /><slot /></div>" }, "n-empty": { template: "<div><slot /><slot name='extra' /></div>" }, "n-modal": { template: "<div><slot /></div>" }, "n-form": { template: "<form><slot /></form>" }, "n-form-item": { template: "<label><slot /></label>" }, "n-input": { template: "<input />" }, "n-select": { template: "<div role='combobox' />" } };
 
 describe("看板交互", () => {
   it("只对临期或超期缺陷显示 SLA 徽标", () => {
@@ -21,7 +21,7 @@ describe("看板交互", () => {
 
   it("列头新建按钮发出目标状态，卡片放下发出拖拽事件", async () => {
     const wrapper = mount(BoardColumn, { props: { column }, global: { stubs: { ...globalStubs, ItemCard: { props: ["item"], emits: ["dragstart"], template: "<div draggable='true' @dragstart='$emit(\"dragstart\", item, $event.dataTransfer)'>{{item.title}}</div>" } } } });
-    await wrapper.find("button").trigger("click");
+    await wrapper.find("[role='button']").trigger("click");
     expect(wrapper.emitted("create")?.[0]).toEqual(["started"]);
     const drag = new Event("dragstart", { bubbles: true });
     Object.defineProperty(drag, "dataTransfer", { value: { setData: vi.fn(), effectAllowed: "" } });

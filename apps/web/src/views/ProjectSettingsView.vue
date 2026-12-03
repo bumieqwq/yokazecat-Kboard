@@ -1,17 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { useDialog, useMessage } from "naive-ui";
+import { useMessage } from "naive-ui";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../api";
 import type { CustomField, FieldType, ItemKind, ItemTemplate } from "../api/types";
-import GlobalNav from "../components/GlobalNav.vue";
 import EmptyState from "../components/EmptyState.vue";
 
 interface RuleCondition { field: string; op: string; value: string; }
 type ActionType = "set_priority" | "set_severity" | "set_field" | "add_label" | "comment";
 interface RuleActionForm { type: ActionType; field: string; value: string; }
 interface AutomationRule { id: string; name: string; enabled: boolean; trigger: string; condition: { all: Array<{ field: string; op: string; value: unknown }> }; actions: Array<{ type: ActionType; priority?: number; severity?: number; field?: string; value?: unknown; label?: string; body?: string }>; position: number; }
-const route = useRoute(); const router = useRouter(); const message = useMessage(); const dialog = useDialog();
+const route = useRoute(); const router = useRouter(); const message = useMessage();
 const pid = computed(() => String(route.params.pid));
 const activeTab = ref<"fields" | "automation">("fields");
 const fields = ref<CustomField[]>([]); const rules = ref<AutomationRule[]>([]); const templates = ref<ItemTemplate[]>([]); const loading = ref(false); const loadError = ref("");
@@ -52,8 +51,8 @@ async function saveField(): Promise<void> {
   } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "保存字段失败"); }
   finally { fieldSaving.value = false; }
 }
-function deleteField(field: CustomField): void {
-  dialog.warning({ title: "删除自定义字段", content: `删除“${field.name}”会同时清除所有条目中的字段值。`, positiveText: "删除字段", negativeText: "取消", onPositiveClick: async () => { try { await api.delete(`/api/v1/projects/${pid.value}/fields/${field.id}`); message.success("字段已删除"); await load(); } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "删除字段失败"); } } });
+async function deleteField(field: CustomField): Promise<void> {
+  try { await api.delete(`/api/v1/projects/${pid.value}/fields/${field.id}`); message.success("字段已删除"); await load(); } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "删除字段失败"); }
 }
 async function moveField(field: CustomField, delta: number): Promise<void> {
   const ordered = [...fields.value].sort((a, b) => a.position - b.position); const index = ordered.findIndex(item => item.id === field.id); const target = index + delta;
@@ -100,8 +99,8 @@ function actionSummary(action: AutomationRule["actions"][number]): string {
   if (action.type === "add_label") return `添加标签「${action.label ?? ""}」`;
   return "添加评论";
 }
-function deleteRule(rule: AutomationRule): void {
-  dialog.warning({ title: "删除自动化规则", content: `确定删除“${rule.name}”？`, positiveText: "删除", negativeText: "取消", onPositiveClick: async () => { try { await api.delete(`/api/v1/projects/${pid.value}/automation/${rule.id}`); message.success("规则已删除"); await load(); } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "删除规则失败"); } } });
+async function deleteRule(rule: AutomationRule): Promise<void> {
+  try { await api.delete(`/api/v1/projects/${pid.value}/automation/${rule.id}`); message.success("规则已删除"); await load(); } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "删除规则失败"); }
 }
 async function createTemplate(): Promise<void> {
   if (!templateName.value.trim() || !templateTitle.value.trim()) { message.error("请填写模板名称和默认标题"); return; }
@@ -113,38 +112,41 @@ async function createTemplate(): Promise<void> {
   } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "创建条目模板失败"); }
   finally { templateSaving.value = false; }
 }
-function deleteTemplate(template: ItemTemplate): void {
-  dialog.warning({ title: "删除条目模板", content: `确定删除“${template.name}”？`, positiveText: "删除", negativeText: "取消", onPositiveClick: async () => { try { await api.delete(`/api/v1/projects/${pid.value}/templates/${template.id}`); message.success("模板已删除"); await load(); } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "删除模板失败"); } } });
+async function deleteTemplate(template: ItemTemplate): Promise<void> {
+  try { await api.delete(`/api/v1/projects/${pid.value}/templates/${template.id}`); message.success("模板已删除"); await load(); } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "删除模板失败"); }
 }
 function dateOnly(timestamp: number): string { const date = new Date(timestamp); return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`; }
 </script>
 
 <template>
   <main class="app-shell settings-page">
-    <header class="topbar"><GlobalNav /><span class="topbar-spacer"/><n-button secondary @click="router.push(`/projects/${pid}/board`)">返回看板</n-button></header>
+    <header class="topbar"><span class="topbar-spacer"/><n-button secondary @click="router.push(`/projects/${pid}/board`)">返回看板</n-button></header>
     <section class="settings-content">
       <div class="settings-heading"><div><p class="eyebrow">项目配置</p><h1>项目设置</h1><p>管理自定义字段、自动化和条目模板</p></div><n-button secondary :loading="loading" @click="load">刷新</n-button></div>
       <n-alert v-if="loadError" type="error" :title="loadError" closable />
-      <div class="settings-tabs"><n-button data-testid="settings-fields-tab" :type="activeTab === 'fields' ? 'primary' : 'default'" @click="activeTab = 'fields'">自定义字段</n-button><n-button data-testid="settings-automation-tab" :type="activeTab === 'automation' ? 'primary' : 'default'" @click="activeTab = 'automation'">自动化</n-button></div>
+      <n-tabs v-model:value="activeTab" type="line" class="settings-tabs">
+        <n-tab-pane name="fields"><template #tab><span data-testid="settings-fields-tab">自定义字段</span></template></n-tab-pane>
+        <n-tab-pane name="automation"><template #tab><span data-testid="settings-automation-tab">自动化</span></template></n-tab-pane>
+      </n-tabs>
       <section v-if="activeTab === 'fields'" class="settings-panel">
         <div class="settings-section-heading"><div><h2>自定义字段</h2><p>字段 key 创建后固定，字段值在条目详情中编辑。</p></div><n-button data-testid="field-create-button" type="primary" @click="openFieldCreate">新建字段</n-button></div>
         <EmptyState v-if="!fields.length" description="还没有自定义字段" />
         <div v-for="field in fields" :key="field.id" class="settings-row" :data-testid="`field-row-${field.key}`">
           <div class="settings-row-main"><strong>{{ field.name }}</strong><code>{{ field.key }}</code><n-tag size="small">{{ ({ text: "文本", number: "数字", select: "单选", date: "日期" } as Record<string, string>)[field.type] }}</n-tag><n-tag v-if="field.required" size="small" type="warning">必填</n-tag><span class="muted">排序 {{ field.position }}</span><span v-if="field.type === 'select'" class="muted">{{ field.options.join(" / ") }}</span></div>
-          <div class="settings-row-actions"><n-button size="small" quaternary :disabled="fields[0]?.id === field.id" aria-label="上移" @click="moveField(field, -1)">上移</n-button><n-button size="small" quaternary :disabled="fields[fields.length - 1]?.id === field.id" aria-label="下移" @click="moveField(field, 1)">下移</n-button><n-button size="small" @click="openFieldEdit(field)">编辑</n-button><n-button size="small" quaternary type="error" :data-testid="`field-delete-${field.key}`" @click="deleteField(field)">删除</n-button></div>
+          <div class="settings-row-actions"><n-button size="small" quaternary :disabled="fields[0]?.id === field.id" aria-label="上移" @click="moveField(field, -1)">上移</n-button><n-button size="small" quaternary :disabled="fields[fields.length - 1]?.id === field.id" aria-label="下移" @click="moveField(field, 1)">下移</n-button><n-button size="small" @click="openFieldEdit(field)">编辑</n-button><n-popconfirm positive-text="删除字段" negative-text="取消" @positive-click="deleteField(field)"><template #trigger><n-button size="small" quaternary type="error" :data-testid="`field-delete-${field.key}`">删除</n-button></template>删除“{{ field.name }}”会同时清除所有条目中的字段值。</n-popconfirm></div>
         </div>
         <n-divider />
         <div class="settings-section-heading"><div><h2>条目模板</h2><p>新建条目时可选择模板，预填标题、描述和字段。</p></div></div>
         <div class="template-create-grid"><n-input data-testid="template-name-input" v-model:value="templateName" placeholder="模板名称"/><n-input data-testid="template-title-input" v-model:value="templateTitle" placeholder="默认标题"/><n-select v-model:value="templateKind" :options="[{label:'任务',value:'task'},{label:'缺陷',value:'bug'},{label:'功能',value:'feature'},{label:'用户故事',value:'story'},{label:'维护',value:'chore'},{label:'调研',value:'spike'},{label:'文档',value:'doc'}]"/><n-input v-model:value="templateBody" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" placeholder="默认描述"/><template v-for="field in fields" :key="field.key"><n-input v-if="field.type === 'text'" :data-testid="`template-field-${field.key}`" :value="typeof templateFields[field.key] === 'string' ? templateFields[field.key] as string : ''" :placeholder="`${field.name} 默认值`" @update:value="templateFields[field.key] = $event"/><n-input-number v-else-if="field.type === 'number'" :value="typeof templateFields[field.key] === 'number' ? templateFields[field.key] as number : null" :placeholder="`${field.name} 默认值`" @update:value="templateFields[field.key] = $event"/><n-select v-else-if="field.type === 'select'" :value="typeof templateFields[field.key] === 'string' ? templateFields[field.key] as string : null" clearable :placeholder="`${field.name} 默认值`" :options="field.options.map(option => ({ label: option, value: option }))" @update:value="templateFields[field.key] = $event"/><n-date-picker v-else type="date" clearable :placeholder="`${field.name} 默认值`" :value="typeof templateFields[field.key] === 'string' && templateFields[field.key] ? new Date(`${templateFields[field.key]}T00:00:00`).getTime() : null" @update:value="templateFields[field.key] = $event ? dateOnly($event) : null"/></template><n-button data-testid="template-create-button" type="primary" :loading="templateSaving" @click="createTemplate">创建条目模板</n-button></div>
         <EmptyState v-if="!templates.length" description="还没有条目模板" />
-        <div v-for="template in templates" :key="template.id" class="settings-row"><div class="settings-row-main"><strong>{{ template.name }}</strong><span>{{ template.titlePattern }}</span><n-tag size="small">{{ template.kind }}</n-tag></div><n-button size="small" quaternary type="error" @click="deleteTemplate(template)">删除模板</n-button></div>
+        <div v-for="template in templates" :key="template.id" class="settings-row"><div class="settings-row-main"><strong>{{ template.name }}</strong><span>{{ template.titlePattern }}</span><n-tag size="small">{{ template.kind }}</n-tag></div><n-popconfirm positive-text="删除模板" negative-text="取消" @positive-click="deleteTemplate(template)"><template #trigger><n-button size="small" quaternary type="error">删除模板</n-button></template>确定删除“{{ template.name }}”？</n-popconfirm></div>
       </section>
       <section v-else class="settings-panel">
         <div class="settings-section-heading"><div><h2>自动化规则</h2><p>每条规则最多执行三个动作；动作仅在触发时执行一轮。</p></div><n-button data-testid="automation-create-button" type="primary" @click="openRuleCreate">新建规则</n-button></div>
         <EmptyState v-if="!rules.length" description="还没有自动化规则" />
         <div v-for="rule in rules" :key="rule.id" class="settings-row automation-row" :data-testid="`automation-row-${rule.id}`">
           <div class="settings-row-main automation-main"><strong>{{ rule.name }}</strong><n-tag size="small">{{ triggerOptions.find(option => option.value === rule.trigger)?.label ?? rule.trigger }}</n-tag><span class="automation-summary">{{ rule.actions.map(actionSummary).join("；") || "无动作" }}</span></div>
-          <div class="settings-row-actions"><n-switch :data-testid="`automation-toggle-${rule.id}`" :value="rule.enabled" @update:value="toggleRule(rule, $event)"/><n-button size="small" quaternary type="error" @click="deleteRule(rule)">删除</n-button></div>
+          <div class="settings-row-actions"><n-switch :data-testid="`automation-toggle-${rule.id}`" :value="rule.enabled" @update:value="toggleRule(rule, $event)"/><n-popconfirm positive-text="删除规则" negative-text="取消" @positive-click="deleteRule(rule)"><template #trigger><n-button size="small" quaternary type="error">删除</n-button></template>确定删除“{{ rule.name }}”？</n-popconfirm></div>
         </div>
       </section>
     </section>

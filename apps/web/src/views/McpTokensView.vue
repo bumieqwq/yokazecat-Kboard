@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { useMessage } from "naive-ui";
+import { computed, h, onMounted, ref } from "vue";
+import { NButton, NTag, useMessage } from "naive-ui";
+import type { DataTableColumns } from "naive-ui";
 import { api } from "../api";
 import type { Project } from "../api/types";
-import GlobalNav from "../components/GlobalNav.vue";
 import EmptyState from "../components/EmptyState.vue";
 
 type Scope = "read" | "write" | "admin";
@@ -64,21 +64,29 @@ async function revokeToken(): Promise<void> {
 }
 function projectNames(value: "*" | string[]): string { return value === "*" ? "全部项目" : value.map((id) => projects.value.find((project) => project.id === id)?.name ?? id).join("、") || "无项目"; }
 function timeLabel(value: string | null): string { return value ? new Date(value).toLocaleString("zh-CN") : "从未"; }
+const tokenColumns: DataTableColumns<TokenEntry> = [
+  { title: "名称", key: "name", width: 170 },
+  { title: "Scope", key: "scope", width: 100, render: (row) => h(NTag, { size: "small" }, { default: () => row.scope }) },
+  { title: "项目范围", key: "projects", width: 180, render: (row) => projectNames(row.projects) },
+  { title: "创建时间", key: "createdAt", width: 190, render: (row) => timeLabel(row.createdAt) },
+  { title: "最后使用", key: "lastUsedAt", width: 190, render: (row) => timeLabel(row.lastUsedAt) },
+  { title: "使用次数", key: "useCount", width: 100 },
+  { title: "状态", key: "revokedAt", width: 100, render: (row) => h(NTag, { type: row.revokedAt ? "error" : "success" }, { default: () => row.revokedAt ? "已吊销" : "有效" }) },
+  { title: "操作", key: "actions", width: 100, render: (row) => row.revokedAt ? "—" : h(NButton, { size: "small", type: "error", quaternary: true, "data-testid": `token-revoke-${row.name}`, onClick: () => { revokeTarget.value = row; } }, { default: () => "吊销" }) },
+];
 onMounted(() => { void load(); });
 </script>
 
 <template>
   <main class="app-shell">
-    <header class="topbar"><GlobalNav /><span class="crumb-separator">/</span><strong>MCP 令牌</strong><span class="topbar-spacer" /><n-button secondary aria-label="刷新 MCP 令牌" :loading="loading" @click="load">刷新</n-button></header>
+    <header class="topbar"><span class="topbar-spacer" /><n-button secondary aria-label="刷新 MCP 令牌" :loading="loading" @click="load">刷新</n-button></header>
     <section class="settings-content">
       <div class="settings-heading"><div><p class="eyebrow">连接与集成</p><h1>MCP 令牌</h1><p>为 MCP 客户端创建访问凭据。令牌明文只在创建后显示一次。</p></div><n-button data-testid="token-create-button" type="primary" @click="createOpen = true">创建令牌</n-button></div>
       <section class="settings-panel token-list-panel">
         <div class="settings-section-heading"><div><h2>访问令牌</h2><p>吊销后，客户端不能再使用此令牌。</p></div></div>
         <n-skeleton v-if="loading && !tokens.length" text :repeat="3" />
         <EmptyState v-else-if="!tokens.length" description="还没有 MCP 令牌" detail="创建令牌后，可为客户端配置 stdio 或 HTTP 连接。" />
-        <div v-else class="backup-table-wrap"><table class="backup-table token-table"><thead><tr><th>名称</th><th>Scope</th><th>项目范围</th><th>创建时间</th><th>最后使用</th><th>使用次数</th><th>状态</th><th>操作</th></tr></thead>
-          <tbody><tr v-for="token in tokens" :key="token.id" :data-testid="`token-row-${token.name}`"><td>{{ token.name }}</td><td><n-tag size="small">{{ token.scope }}</n-tag></td><td>{{ projectNames(token.projects) }}</td><td>{{ timeLabel(token.createdAt) }}</td><td>{{ timeLabel(token.lastUsedAt) }}</td><td>{{ token.useCount }}</td><td><n-tag :type="token.revokedAt ? 'error' : 'success'">{{ token.revokedAt ? "已吊销" : "有效" }}</n-tag></td><td><n-button v-if="!token.revokedAt" size="small" type="error" quaternary :data-testid="`token-revoke-${token.name}`" @click="revokeTarget = token">吊销</n-button><span v-else class="muted">—</span></td></tr></tbody>
-        </table></div>
+        <div v-else class="backup-table-wrap"><n-data-table class="token-table" :columns="tokenColumns" :data="tokens" :row-key="(row:TokenEntry)=>row.id" :row-props="(row:TokenEntry)=>({ 'data-testid':`token-row-${row.name}` })" :scroll-x="1250" /></div>
       </section>
       <section class="settings-panel mcp-instructions">
         <div class="settings-section-heading"><div><h2>客户端配置</h2><p>将下面的占位值替换为刚创建并复制的令牌。</p></div></div>

@@ -11,7 +11,6 @@ import ItemDrawer from "../components/ItemDrawer.vue";
 import { api } from "../api";
 import type { Project } from "../api/types";
 import CommandPalette from "../components/CommandPalette.vue";
-import GlobalNav from "../components/GlobalNav.vue";
 import EmptyState from "../components/EmptyState.vue";
 const route = useRoute(); const router = useRouter(); const message = useMessage();
 const projectId = computed(() => String(route.params.pid)); const board = useBoard(projectId.value);
@@ -35,8 +34,8 @@ onBeforeUnmount(() => { window.removeEventListener("kb:shortcut:create", createS
 
 <template>
   <main class="app-shell board-page">
-    <header class="topbar"><GlobalNav /><span class="crumb-separator">/</span><strong>{{ project?.name ?? '项目看板' }}</strong><span data-testid="realtime-status" class="connection" :class="online.connected.value ? 'online' : 'offline'"><i></i>{{ online.connected.value ? '实时连接' : '正在重连' }}</span><span class="topbar-spacer"></span><n-button-group><n-button data-testid="view-toggle-board" type="primary">看板</n-button><n-button data-testid="view-toggle-list" @click="router.push(`/projects/${projectId}/list`)">列表</n-button></n-button-group><n-button secondary aria-label="刷新看板" @click="board.load()" :loading="board.loading.value"><template #icon><KbIcon name="ic:round-refresh" /></template>刷新</n-button><n-button data-testid="new-item-button" aria-label="新建条目" type="primary" @click="openCreate(board.columns.value[0]?.id ?? '')"><template #icon><KbIcon name="ic:round-add" /></template>新建条目</n-button></header>
-    <section class="board-heading"><div><p class="eyebrow">项目看板</p><h1>{{ project?.name ?? '条目' }}</h1><p>{{ board.itemCount.value }} 个未归档条目</p></div><n-select v-if="sprints.length" v-model:value="sprintFilter" clearable placeholder="全部迭代" :options="sprints.map(s => ({label:s.name,value:s.id}))" style="max-width:220px" data-testid="board-sprint-filter"/></section>
+    <section class="board-heading"><div><p class="eyebrow">项目看板</p><h1>{{ project?.name ?? '条目' }}</h1><p>{{ board.itemCount.value }} 个未归档条目</p></div><div class="page-actions"><span data-testid="realtime-status" class="connection" :class="online.connected.value ? 'online' : 'offline'"><i></i>{{ online.connected.value ? '实时连接' : '正在重连' }}</span><n-button-group><n-button data-testid="view-toggle-board" type="primary">看板</n-button><n-button data-testid="view-toggle-list" @click="router.push(`/projects/${projectId}/list`)">列表</n-button></n-button-group><n-tooltip><template #trigger><n-button secondary aria-label="刷新看板" @click="board.load()" :loading="board.loading.value"><template #icon><KbIcon name="ic:round-refresh" /></template>刷新</n-button></template>重新加载看板条目</n-tooltip><n-button data-testid="new-item-button" aria-label="新建条目" type="primary" @click="openCreate(board.columns.value[0]?.id ?? '')"><template #icon><KbIcon name="ic:round-add" /></template>新建条目</n-button></div></section>
+    <div class="board-controls"><n-select v-if="sprints.length" v-model:value="sprintFilter" clearable placeholder="全部迭代" :options="sprints.map(s => ({label:s.name,value:s.id}))" style="max-width:220px" data-testid="board-sprint-filter"/></div>
     <n-alert v-if="board.error.value" type="error" :title="board.error.value"><template #default><n-button size="small" @click="board.load()">重试</n-button></template></n-alert>
     <div v-if="board.loading.value && !board.columns.value.length" class="board-grid"><div v-for="index in 4" :key="index" class="board-skeleton"><n-skeleton text :repeat="5" /></div></div>
     <EmptyState v-else-if="!board.columns.value.length" description="无法读取看板状态" action-label="重试" @action="board.load()" />
