@@ -22,14 +22,14 @@ defineExpose({ title, valid, submit });
       <n-form-item label="优先级"><n-select v-model:value="priority" :options="[{label:'紧急',value:1},{label:'高',value:2},{label:'中',value:3},{label:'低',value:4},{label:'无',value:0}]" /></n-form-item>
       <n-form-item label="条目模板"><n-select data-testid="template-select" :value="templateId" clearable placeholder="不使用模板" :options="templates.map(template => ({ label: template.name, value: template.id }))" @update:value="applyTemplate" /></n-form-item>
       <n-form-item label="描述"><n-input v-model:value="body" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }" placeholder="添加描述" /></n-form-item>
-      <section v-if="fields.length" class="create-custom-fields"><h3>自定义字段</h3><n-form-item v-for="field in fields" :key="field.id" :label="`${field.name}${field.required ? ' *' : ''}`">
+      <n-space v-if="fields.length" vertical :size="12"><n-h3>自定义字段</n-h3><n-form-item v-for="field in fields" :key="field.id" :label="`${field.name}${field.required ? ' *' : ''}`">
         <n-input v-if="field.type === 'text'" :data-testid="`item-create-field-${field.key}`" :value="typeof fieldValues[field.key] === 'string' ? fieldValues[field.key] as string : ''" @update:value="fieldValues[field.key] = $event" />
         <n-input-number v-else-if="field.type === 'number'" :value="typeof fieldValues[field.key] === 'number' ? fieldValues[field.key] as number : null" clearable @update:value="fieldValues[field.key] = $event" />
         <n-select v-else-if="field.type === 'select'" :value="typeof fieldValues[field.key] === 'string' ? fieldValues[field.key] as string : null" clearable :options="field.options.map(option => ({ label: option, value: option }))" @update:value="fieldValues[field.key] = $event" />
         <n-date-picker v-else type="date" clearable :value="typeof fieldValues[field.key] === 'string' && fieldValues[field.key] ? new Date(`${fieldValues[field.key]}T00:00:00`).getTime() : null" @update:value="fieldValues[field.key] = $event ? dateOnly($event) : null" />
-      </n-form-item></section>
-      <p class="form-hint">将加入「{{ statusName }}」列</p>
-      <div class="dialog-actions"><n-button @click="emit('update:show', false)">取消</n-button><n-button data-testid="item-submit-button" type="primary" :disabled="!valid" :loading="submitting" @click="submit">创建条目</n-button></div>
+      </n-form-item></n-space>
+      <n-text depth="3">将加入「{{ statusName }}」列</n-text>
+      <n-space justify="end" :size="12" style="margin-top: 16px"><n-button @click="emit('update:show', false)">取消</n-button><n-button data-testid="item-submit-button" type="primary" :disabled="!valid" :loading="submitting" @click="submit">创建条目</n-button></n-space>
     </n-form>
   </n-modal>
 </template>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DomainError, ITEM_KINDS, ItemSchema, STATUS_CATEGORIES } from "./index.js";
+import { DomainError, ITEM_KINDS, ItemSchema, ProjectCreateSchema, ProjectPatchSchema, STATUS_CATEGORIES } from "./index.js";
 
 const validItem = {
   id: "01J0000000000000000000000A",
@@ -49,6 +49,16 @@ describe("常量表", () => {
       "completed",
       "canceled",
     ]);
+  });
+});
+
+describe("Project icon schema", () => {
+  it("使用 Iconoven 默认值并接受任意 Iconify 前缀", () => {
+    expect(ProjectCreateSchema.parse({ name: "Demo" }).icon).toBe("iconoven:folder-open");
+    expect(ProjectCreateSchema.safeParse({ name: "Demo", icon: "material-symbols:home" }).success).toBe(true);
+    expect(ProjectCreateSchema.safeParse({ name: "Demo", icon: "custom:project-mark" }).success).toBe(true);
+    expect(ProjectCreateSchema.safeParse({ name: "Demo", icon: "invalid" }).success).toBe(false);
+    expect(ProjectPatchSchema.safeParse({ icon: "iconoven:home" }).success).toBe(true);
   });
 });
 

@@ -6,34 +6,51 @@
   overflow: hidden;
 }
 
-.board-page > .topbar,
-.board-page > .board-heading {
+.board-page-header {
   flex: 0 0 auto;
+  padding: 20px 24px 0;
 }
 
-.board-page > .board-grid {
-  flex: 1 1 auto;
-  min-height: 0;
-  align-items: stretch;
-  padding-bottom: 0;
-}
-
-.board-page .board-column {
+.board-page-header .n-page-header__extra {
   display: flex;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
-.board-page .column-list {
-  min-height: 0;
+.board-scrollbar {
   flex: 1 1 auto;
-  overflow-y: auto;
+  min-height: 0;
+  width: 100%;
 }
 
-.section-title span {
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1;
-  color: var(--muted);
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(260px, 1fr));
+  gap: 12px;
+  min-width: 1076px;
+  height: 100%;
+  padding: 0 24px 24px;
 }
+
+.board-column {
+  height: 100%;
+}
+
+.board-column .n-card__content {
+  min-height: 0;
+}
+
+.column-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.board-column.drop-target {
+  outline: 2px dashed var(--kb-primary);
+  outline-offset: 2px;
+}
+
+.burndown-chart { width: 100%; max-height: 340px; margin: 12px 0; }
+.chart-label { font-size: 11px; fill: #667085; }

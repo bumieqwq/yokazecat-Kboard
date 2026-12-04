@@ -68,6 +68,19 @@ async function readManifest(directory: string, slug: string) {
 }
 
 describe("project workspace API", () => {
+  it("读取旧 ic: 图标清单时回退为默认图标", async () => {
+    const { app, directory } = await setup();
+    const created = await create(app);
+    const filename = join(directory, "projects", "alpha", "project.json");
+    const manifest = JSON.parse(await readFile(filename, "utf8")) as { icon: string };
+    manifest.icon = "ic:home";
+    await writeFile(filename, JSON.stringify(manifest));
+
+    const projectId = (created.json() as { project: { id: string } }).project.id;
+    const detail = await app.inject({ method: "GET", url: `/api/v1/projects/${projectId}` });
+    expect((detail.json() as { manifest: { icon: string } }).manifest.icon).toBe("iconoven:folder-open");
+  });
+
   it("创建项目时生成目录结构，且三处 id 一致", async () => {
     const { app, directory } = await setup();
     const response = await create(app);

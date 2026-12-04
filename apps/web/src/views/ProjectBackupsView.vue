@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from "vue";
-import { NButton, NTag, useMessage } from "naive-ui";
+import { NButton, NDropdown, NSpace, NTag, useDialog, useMessage } from "naive-ui";
 import type { DataTableColumns } from "naive-ui";
 import { useRoute } from "vue-router";
 import { api } from "../api";
@@ -12,6 +12,7 @@ interface RestorePreview { token: string; backup: Record<string, number>; curren
 const route = useRoute();
 const pid = computed(() => String(route.params.pid));
 const message = useMessage();
+const dialog = useDialog();
 const project = ref<Project | null>(null);
 const backups = ref<BackupEntry[]>([]);
 const loading = ref(false);
@@ -31,10 +32,19 @@ const backupColumns: DataTableColumns<BackupEntry> = [
   { title: "创建时间", key: "exportedAt", width: 190, render: (row) => timeLabel(row.exportedAt) },
   { title: "清单计数", key: "counts", width: 360, render: (row) => countSummary(row.counts) },
   { title: "校验状态", key: "verified", width: 120, render: (row) => h(NTag, { type: row.verified ? "success" : "warning" }, { default: () => row.verified ? "可校验" : "未验证" }) },
-  { title: "操作", key: "actions", width: 150, render: (row) => h("div", { class: "backup-row-actions" }, [
-    h(NButton, { size: "small", "data-testid": `backup-verify-${row.name}`, loading: busyName.value === row.name, onClick: () => verify(row) }, { default: () => "校验" }),
-    h(NButton, { size: "small", type: "warning", "data-testid": `backup-restore-${row.name}`, loading: busyName.value === row.name, onClick: () => previewRestore(row) }, { default: () => "恢复" }),
-  ]) },
+  { title: "操作", key: "actions", width: 110, fixed: "right", render: (row) => h(NDropdown, {
+    trigger: "click",
+    options: [
+      { label: "校验", key: "verify", props: { "data-testid": `backup-verify-${row.name}` } as never },
+      { label: "恢复", key: "restore", props: { "data-testid": `backup-restore-${row.name}` } as never },
+      { label: "删除", key: "delete", props: { "data-testid": `backup-delete-${row.name}` } as never },
+    ],
+    onSelect: (key: string) => {
+      if (key === "verify") void verify(row);
+      if (key === "restore") void previewRestore(row);
+      if (key === "delete") dialog.warning({ title: "删除备份", content: `确定删除备份“${row.name}”吗？`, positiveText: "删除备份", negativeText: "取消", onPositiveClick: () => deleteBackup(row) });
+    },
+  }, { default: () => h(NButton, { quaternary: true, size: "small", "aria-label": "更多操作" }, { default: () => "更多" }) }) },
 ];
 const restoreColumns: DataTableColumns<(typeof counts.value)[number]> = [
   { title: "数据", key: "label", width: 180 },
@@ -75,6 +85,16 @@ async function verify(backup: BackupEntry): Promise<void> {
   finally { busyName.value = ""; }
 }
 
+async function deleteBackup(backup: BackupEntry): Promise<void> {
+  busyName.value = backup.name;
+  try {
+    await api.delete(`/api/v1/projects/${pid.value}/backups/${encodeURIComponent(backup.name)}`);
+    backups.value = backups.value.filter((entry) => entry.name !== backup.name);
+    message.success(`备份“${backup.name}”已删除`);
+  } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "删除备份失败"); }
+  finally { busyName.value = ""; }
+}
+
 async function previewRestore(backup: BackupEntry): Promise<void> {
   busyName.value = backup.name;
   try {
@@ -107,33 +127,31 @@ onMounted(() => { void load(); });
 </script>
 
 <template>
-  <main class="app-shell">
-    <header class="topbar"><span class="topbar-spacer" /><n-button secondary aria-label="刷新备份列表" :loading="loading" @click="load">刷新</n-button></header>
-    <section class="settings-content">
-      <div class="settings-heading"><div><p class="eyebrow">项目维护</p><h1>备份与恢复</h1><p>{{ project?.name ?? "项目" }} 的备份记录和恢复工具</p></div></div>
-      <n-alert type="warning" title="恢复会覆盖当前数据，旧目录保留" class="backup-warning">执行恢复前请确认备份内容和计数对比。恢复后，原项目目录会保留为 `.pre-restore-<时间戳>`。</n-alert>
-      <section class="settings-panel backup-actions">
-        <div><strong>立即创建备份</strong><p class="muted">创建可下载和恢复的项目归档。</p></div>
+  <n-layout-content content-style="padding: 24px; max-width: 1328px; margin: 0 auto"><n-space vertical :size="16">
+      <n-page-header :subtitle="`项目维护 · ${project?.name ?? '项目'} 的备份记录和恢复工具`"><template #title><n-h1>备份与恢复</n-h1></template><template #extra><n-space :size="12"><n-button secondary aria-label="刷新备份列表" :loading="loading" @click="load">刷新</n-button></n-space></template></n-page-header>
+      <n-card class="backup-warning-card"><n-alert type="warning" title="恢复会覆盖当前数据，旧目录保留" class="backup-warning">执行恢复前请确认备份内容和计数对比。恢复后，原项目目录会保留为 `.pre-restore-<时间戳>`。</n-alert></n-card>
+      <n-card class="backup-actions-card">
+        <n-flex align="center" :size="18" wrap><n-space vertical :size="4"><strong>立即创建备份</strong><n-text depth="3">创建可下载和恢复的项目归档。</n-text></n-space>
         <n-checkbox v-model:checked="includeAttachments">包含附件</n-checkbox>
         <n-button data-testid="backup-export-button" type="primary" :loading="busyName === 'export'" @click="exportBackup">立即备份</n-button>
-      </section>
-      <section class="settings-panel backup-list-panel">
-        <div class="settings-section-heading"><div><h2>备份记录</h2><p>备份清单包含项目数据计数与校验状态。</p></div></div>
+        </n-flex>
+      </n-card>
+      <n-card class="backup-list-panel">
+        <template #header><n-h3>备份记录</n-h3></template><n-text depth="3">备份清单包含项目数据计数与校验状态。</n-text>
         <n-skeleton v-if="loading && !backups.length" text :repeat="3" />
         <EmptyState v-else-if="!backups.length" description="还没有项目备份" detail="创建备份后，可在这里校验或预演恢复。" />
-        <div v-else class="backup-table-wrap"><n-data-table :columns="backupColumns" :data="backups" :row-key="(row:BackupEntry)=>row.name" :row-props="(row:BackupEntry)=>({ 'data-testid':`backup-row-${row.name}` })" :scroll-x="1150" /></div>
-      </section>
-    </section>
+        <n-data-table v-else :columns="backupColumns" :data="backups" :row-key="(row:BackupEntry)=>row.name" :row-props="(row:BackupEntry)=>({ 'data-testid':`backup-row-${row.name}` })" :scroll-x="1150" />
+      </n-card>
     <n-modal :show="restoreOpen" preset="card" title="恢复预演与确认" class="restore-dialog" :mask-closable="false" @update:show="!$event && closeRestore()">
       <template v-if="preview">
         <n-alert type="error" title="恢复会覆盖当前数据，旧目录保留">确认恢复“<span class="restore-backup-name">{{ restoreName }}</span>”吗？请先核对下面的备份与当前计数。</n-alert>
-        <div class="backup-table-wrap restore-counts"><n-data-table data-testid="restore-preview-counts" :columns="restoreColumns" :data="counts" :row-key="(row:(typeof counts)[number])=>row.key" :scroll-x="380" /></div>
+        <n-data-table data-testid="restore-preview-counts" :columns="restoreColumns" :data="counts" :row-key="(row:(typeof counts)[number])=>row.key" :scroll-x="380" />
         <ul v-if="preview.warnings.length" class="restore-warnings"><li v-for="warning in preview.warnings" :key="warning">{{ warning }}</li></ul>
         <p>输入项目名称 <strong>{{ project?.name }}</strong> 以确认执行：</p>
         <n-input data-testid="restore-confirm-input" v-model:value="confirmation" :placeholder="project?.name" autocomplete="off" />
         <p v-if="result" class="restore-result" role="status">{{ result }}</p>
-        <div class="dialog-actions"><n-button @click="closeRestore">取消</n-button><n-button data-testid="restore-execute-button" type="error" :disabled="confirmation !== project?.name" :loading="busyName === restoreName" @click="executeRestore">执行恢复</n-button></div>
+        <n-space justify="end" :size="12" style="margin-top: 16px"><n-button @click="closeRestore">取消</n-button><n-button data-testid="restore-execute-button" type="error" :disabled="confirmation !== project?.name" :loading="busyName === restoreName" @click="executeRestore">执行恢复</n-button></n-space>
       </template>
     </n-modal>
-  </main>
+  </n-space></n-layout-content>
 </template>

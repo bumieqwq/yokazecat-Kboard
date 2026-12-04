@@ -37,7 +37,7 @@ export function useItem(projectId: string) {
     await load(detail.value.key);
   }
   async function addLabel(name: string): Promise<void> {
-    const color = "#5B5BD6";
+    const color = "#39C5BB";
     const created = await api.post<{ label: Label }>(`/api/v1/projects/${projectId}/labels`, { name, color });
     await toggleLabel(created.label.id, false);
   }

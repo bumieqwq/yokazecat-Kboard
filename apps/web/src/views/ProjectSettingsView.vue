@@ -14,7 +14,7 @@ const route = useRoute(); const router = useRouter(); const message = useMessage
 const pid = computed(() => String(route.params.pid));
 const activeTab = ref<"fields" | "automation">("fields");
 const fields = ref<CustomField[]>([]); const rules = ref<AutomationRule[]>([]); const templates = ref<ItemTemplate[]>([]); const loading = ref(false); const loadError = ref("");
-const fieldModal = ref(false); const editField = ref<CustomField | null>(null); const fieldKey = ref(""); const fieldName = ref(""); const fieldType = ref<FieldType>("text"); const fieldOptions = ref(""); const fieldRequired = ref(false); const fieldSaving = ref(false);
+const fieldModal = ref(false); const editField = ref<CustomField | null>(null); const fieldKey = ref(""); const fieldName = ref(""); const fieldType = ref<FieldType>("text"); const fieldOptions = ref<string[]>([]); const fieldRequired = ref(false); const fieldSaving = ref(false);
 const ruleModal = ref(false); const ruleName = ref(""); const ruleTrigger = ref("item.status_changed"); const ruleConditions = ref<RuleCondition[]>([]); const ruleActions = ref<RuleActionForm[]>([{ type: "add_label", field: "", value: "" }]); const ruleSaving = ref(false);
 const templateName = ref(""); const templateTitle = ref(""); const templateBody = ref(""); const templateKind = ref<ItemKind>("task"); const templateFields = ref<Record<string, unknown>>({}); const templateSaving = ref(false);
 const typeOptions = [{ label: "文本", value: "text" }, { label: "数字", value: "number" }, { label: "单选", value: "select" }, { label: "日期", value: "date" }];
@@ -37,10 +37,10 @@ async function load(): Promise<void> {
 }
 onMounted(() => { void load(); });
 watch(pid, () => { void load(); });
-function openFieldCreate(): void { editField.value = null; fieldKey.value = ""; fieldName.value = ""; fieldType.value = "text"; fieldOptions.value = ""; fieldRequired.value = false; fieldModal.value = true; }
-function openFieldEdit(field: CustomField): void { editField.value = field; fieldKey.value = field.key; fieldName.value = field.name; fieldType.value = field.type; fieldOptions.value = field.options.join("\n"); fieldRequired.value = field.required; fieldModal.value = true; }
+function openFieldCreate(): void { editField.value = null; fieldKey.value = ""; fieldName.value = ""; fieldType.value = "text"; fieldOptions.value = []; fieldRequired.value = false; fieldModal.value = true; }
+function openFieldEdit(field: CustomField): void { editField.value = field; fieldKey.value = field.key; fieldName.value = field.name; fieldType.value = field.type; fieldOptions.value = [...field.options]; fieldRequired.value = field.required; fieldModal.value = true; }
 async function saveField(): Promise<void> {
-  const options = fieldType.value === "select" ? fieldOptions.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean) : [];
+  const options = fieldType.value === "select" ? fieldOptions.value.map(value => value.trim()).filter(Boolean) : [];
   if (!fieldName.value.trim() || (!editField.value && !/^[a-z][a-z0-9_]{0,31}$/.test(fieldKey.value))) { message.error("请填写名称和有效字段 key"); return; }
   if (fieldType.value === "select" && (!options.length || options.length > 50)) { message.error("单选字段需要 1–50 个选项"); return; }
   fieldSaving.value = true;
@@ -119,51 +119,49 @@ function dateOnly(timestamp: number): string { const date = new Date(timestamp);
 </script>
 
 <template>
-  <main class="app-shell settings-page">
-    <header class="topbar"><span class="topbar-spacer"/><n-button secondary @click="router.push(`/projects/${pid}/board`)">返回看板</n-button></header>
-    <section class="settings-content">
-      <div class="settings-heading"><div><p class="eyebrow">项目配置</p><h1>项目设置</h1><p>管理自定义字段、自动化和条目模板</p></div><n-button secondary :loading="loading" @click="load">刷新</n-button></div>
+  <n-layout-content content-style="padding: 24px; max-width: 1328px; margin: 0 auto"><n-space vertical :size="16">
+      <n-page-header subtitle="项目配置 · 管理自定义字段、自动化和条目模板"><template #title><n-h1>项目设置</n-h1></template><template #extra><n-flex align="center" :size="12" wrap><n-button secondary @click="router.push(`/projects/${pid}/board`)">返回看板</n-button><n-button secondary :loading="loading" @click="load">刷新</n-button></n-flex></template></n-page-header>
       <n-alert v-if="loadError" type="error" :title="loadError" closable />
       <n-tabs v-model:value="activeTab" type="line" class="settings-tabs">
         <n-tab-pane name="fields"><template #tab><span data-testid="settings-fields-tab">自定义字段</span></template></n-tab-pane>
         <n-tab-pane name="automation"><template #tab><span data-testid="settings-automation-tab">自动化</span></template></n-tab-pane>
       </n-tabs>
-      <section v-if="activeTab === 'fields'" class="settings-panel">
-        <div class="settings-section-heading"><div><h2>自定义字段</h2><p>字段 key 创建后固定，字段值在条目详情中编辑。</p></div><n-button data-testid="field-create-button" type="primary" @click="openFieldCreate">新建字段</n-button></div>
+      <n-card v-if="activeTab === 'fields'" class="settings-section-card">
+        <template #header><n-h3>自定义字段</n-h3></template><template #header-extra><n-button data-testid="field-create-button" type="primary" @click="openFieldCreate">新建字段</n-button></template><n-text depth="3">字段 key 创建后固定，字段值在条目详情中编辑。</n-text>
         <EmptyState v-if="!fields.length" description="还没有自定义字段" />
-        <div v-for="field in fields" :key="field.id" class="settings-row" :data-testid="`field-row-${field.key}`">
-          <div class="settings-row-main"><strong>{{ field.name }}</strong><code>{{ field.key }}</code><n-tag size="small">{{ ({ text: "文本", number: "数字", select: "单选", date: "日期" } as Record<string, string>)[field.type] }}</n-tag><n-tag v-if="field.required" size="small" type="warning">必填</n-tag><span class="muted">排序 {{ field.position }}</span><span v-if="field.type === 'select'" class="muted">{{ field.options.join(" / ") }}</span></div>
-          <div class="settings-row-actions"><n-button size="small" quaternary :disabled="fields[0]?.id === field.id" aria-label="上移" @click="moveField(field, -1)">上移</n-button><n-button size="small" quaternary :disabled="fields[fields.length - 1]?.id === field.id" aria-label="下移" @click="moveField(field, 1)">下移</n-button><n-button size="small" @click="openFieldEdit(field)">编辑</n-button><n-popconfirm positive-text="删除字段" negative-text="取消" @positive-click="deleteField(field)"><template #trigger><n-button size="small" quaternary type="error" :data-testid="`field-delete-${field.key}`">删除</n-button></template>删除“{{ field.name }}”会同时清除所有条目中的字段值。</n-popconfirm></div>
-        </div>
-        <n-divider />
-        <div class="settings-section-heading"><div><h2>条目模板</h2><p>新建条目时可选择模板，预填标题、描述和字段。</p></div></div>
-        <div class="template-create-grid"><n-input data-testid="template-name-input" v-model:value="templateName" placeholder="模板名称"/><n-input data-testid="template-title-input" v-model:value="templateTitle" placeholder="默认标题"/><n-select v-model:value="templateKind" :options="[{label:'任务',value:'task'},{label:'缺陷',value:'bug'},{label:'功能',value:'feature'},{label:'用户故事',value:'story'},{label:'维护',value:'chore'},{label:'调研',value:'spike'},{label:'文档',value:'doc'}]"/><n-input v-model:value="templateBody" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" placeholder="默认描述"/><template v-for="field in fields" :key="field.key"><n-input v-if="field.type === 'text'" :data-testid="`template-field-${field.key}`" :value="typeof templateFields[field.key] === 'string' ? templateFields[field.key] as string : ''" :placeholder="`${field.name} 默认值`" @update:value="templateFields[field.key] = $event"/><n-input-number v-else-if="field.type === 'number'" :value="typeof templateFields[field.key] === 'number' ? templateFields[field.key] as number : null" :placeholder="`${field.name} 默认值`" @update:value="templateFields[field.key] = $event"/><n-select v-else-if="field.type === 'select'" :value="typeof templateFields[field.key] === 'string' ? templateFields[field.key] as string : null" clearable :placeholder="`${field.name} 默认值`" :options="field.options.map(option => ({ label: option, value: option }))" @update:value="templateFields[field.key] = $event"/><n-date-picker v-else type="date" clearable :placeholder="`${field.name} 默认值`" :value="typeof templateFields[field.key] === 'string' && templateFields[field.key] ? new Date(`${templateFields[field.key]}T00:00:00`).getTime() : null" @update:value="templateFields[field.key] = $event ? dateOnly($event) : null"/></template><n-button data-testid="template-create-button" type="primary" :loading="templateSaving" @click="createTemplate">创建条目模板</n-button></div>
+        <n-space v-for="field in fields" :key="field.id" vertical :size="8" :data-testid="`field-row-${field.key}`">
+          <n-flex align="center" :size="8" wrap><strong>{{ field.name }}</strong><code>{{ field.key }}</code><n-tag size="small">{{ ({ text: "文本", number: "数字", select: "单选", date: "日期" } as Record<string, string>)[field.type] }}</n-tag><n-tag v-if="field.required" size="small" type="warning">必填</n-tag><n-text depth="3">排序 {{ field.position }}</n-text><n-text v-if="field.type === 'select'" depth="3">{{ field.options.join(" / ") }}</n-text></n-flex>
+          <n-space :size="8" align="center" :wrap="true"><n-button size="small" quaternary :disabled="fields[0]?.id === field.id" aria-label="上移" @click="moveField(field, -1)">上移</n-button><n-button size="small" quaternary :disabled="fields[fields.length - 1]?.id === field.id" aria-label="下移" @click="moveField(field, 1)">下移</n-button><n-button size="small" @click="openFieldEdit(field)">编辑</n-button><n-popconfirm positive-text="删除字段" negative-text="取消" @positive-click="deleteField(field)"><template #trigger><n-button size="small" quaternary type="error" :data-testid="`field-delete-${field.key}`">删除</n-button></template>删除“{{ field.name }}”会同时清除所有条目中的字段值。</n-popconfirm></n-space>
+        </n-space>
+      </n-card>
+      <n-card v-if="activeTab === 'fields'" class="settings-section-card">
+        <template #header><n-h3>条目模板</n-h3></template><n-text depth="3">新建条目时可选择模板，预填标题、描述和字段。</n-text>
+        <n-space vertical :size="12" class="template-create-grid"><n-input data-testid="template-name-input" v-model:value="templateName" placeholder="模板名称"/><n-input data-testid="template-title-input" v-model:value="templateTitle" placeholder="默认标题"/><n-select v-model:value="templateKind" :options="[{label:'任务',value:'task'},{label:'缺陷',value:'bug'},{label:'功能',value:'feature'},{label:'用户故事',value:'story'},{label:'维护',value:'chore'},{label:'调研',value:'spike'},{label:'文档',value:'doc'}]"/><n-input v-model:value="templateBody" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" placeholder="默认描述"/><template v-for="field in fields" :key="field.key"><n-input v-if="field.type === 'text'" :data-testid="`template-field-${field.key}`" :value="typeof templateFields[field.key] === 'string' ? templateFields[field.key] as string : ''" :placeholder="`${field.name} 默认值`" @update:value="templateFields[field.key] = $event"/><n-input-number v-else-if="field.type === 'number'" :value="typeof templateFields[field.key] === 'number' ? templateFields[field.key] as number : null" :placeholder="`${field.name} 默认值`" @update:value="templateFields[field.key] = $event"/><n-select v-else-if="field.type === 'select'" :value="typeof templateFields[field.key] === 'string' ? templateFields[field.key] as string : null" clearable :placeholder="`${field.name} 默认值`" :options="field.options.map(option => ({ label: option, value: option }))" @update:value="templateFields[field.key] = $event"/><n-date-picker v-else type="date" clearable :placeholder="`${field.name} 默认值`" :value="typeof templateFields[field.key] === 'string' && templateFields[field.key] ? new Date(`${templateFields[field.key]}T00:00:00`).getTime() : null" @update:value="templateFields[field.key] = $event ? dateOnly($event) : null"/></template><n-button data-testid="template-create-button" type="primary" :loading="templateSaving" @click="createTemplate">创建条目模板</n-button></n-space>
         <EmptyState v-if="!templates.length" description="还没有条目模板" />
-        <div v-for="template in templates" :key="template.id" class="settings-row"><div class="settings-row-main"><strong>{{ template.name }}</strong><span>{{ template.titlePattern }}</span><n-tag size="small">{{ template.kind }}</n-tag></div><n-popconfirm positive-text="删除模板" negative-text="取消" @positive-click="deleteTemplate(template)"><template #trigger><n-button size="small" quaternary type="error">删除模板</n-button></template>确定删除“{{ template.name }}”？</n-popconfirm></div>
-      </section>
-      <section v-else class="settings-panel">
-        <div class="settings-section-heading"><div><h2>自动化规则</h2><p>每条规则最多执行三个动作；动作仅在触发时执行一轮。</p></div><n-button data-testid="automation-create-button" type="primary" @click="openRuleCreate">新建规则</n-button></div>
+        <n-flex v-for="template in templates" :key="template.id" align="center" :size="12" wrap><strong>{{ template.name }}</strong><span>{{ template.titlePattern }}</span><n-tag size="small">{{ template.kind }}</n-tag><n-popconfirm positive-text="删除模板" negative-text="取消" @positive-click="deleteTemplate(template)"><template #trigger><n-button size="small" quaternary type="error">删除模板</n-button></template>确定删除“{{ template.name }}”？</n-popconfirm></n-flex>
+      </n-card>
+      <n-card v-else class="settings-section-card">
+        <template #header><n-h3>自动化规则</n-h3></template><template #header-extra><n-button data-testid="automation-create-button" type="primary" @click="openRuleCreate">新建规则</n-button></template><n-text depth="3">每条规则最多执行三个动作；动作仅在触发时执行一轮。</n-text>
         <EmptyState v-if="!rules.length" description="还没有自动化规则" />
-        <div v-for="rule in rules" :key="rule.id" class="settings-row automation-row" :data-testid="`automation-row-${rule.id}`">
-          <div class="settings-row-main automation-main"><strong>{{ rule.name }}</strong><n-tag size="small">{{ triggerOptions.find(option => option.value === rule.trigger)?.label ?? rule.trigger }}</n-tag><span class="automation-summary">{{ rule.actions.map(actionSummary).join("；") || "无动作" }}</span></div>
-          <div class="settings-row-actions"><n-switch :data-testid="`automation-toggle-${rule.id}`" :value="rule.enabled" @update:value="toggleRule(rule, $event)"/><n-popconfirm positive-text="删除规则" negative-text="取消" @positive-click="deleteRule(rule)"><template #trigger><n-button size="small" quaternary type="error">删除</n-button></template>确定删除“{{ rule.name }}”？</n-popconfirm></div>
-        </div>
-      </section>
-    </section>
+        <n-space v-for="rule in rules" :key="rule.id" vertical :size="8" :data-testid="`automation-row-${rule.id}`">
+          <n-flex align="center" :size="8" wrap><strong>{{ rule.name }}</strong><n-tag size="small">{{ triggerOptions.find(option => option.value === rule.trigger)?.label ?? rule.trigger }}</n-tag><n-text depth="3">{{ rule.actions.map(actionSummary).join("；") || "无动作" }}</n-text></n-flex>
+          <n-space :size="8" align="center" :wrap="true"><n-switch :data-testid="`automation-toggle-${rule.id}`" :value="rule.enabled" @update:value="toggleRule(rule, $event)"/><n-popconfirm positive-text="删除规则" negative-text="取消" @positive-click="deleteRule(rule)"><template #trigger><n-button size="small" quaternary type="error">删除</n-button></template>确定删除“{{ rule.name }}”？</n-popconfirm></n-space>
+        </n-space>
+      </n-card>
     <n-modal :show="fieldModal" preset="card" :title="editField ? '编辑字段' : '新建字段'" class="settings-modal" @update:show="fieldModal = $event">
       <n-form-item label="字段名称" required><n-input data-testid="field-name-input" v-model:value="fieldName" placeholder="例如：需求来源"/></n-form-item>
-      <n-form-item v-if="!editField" label="字段 key" required><n-input data-testid="field-key-input" v-model:value="fieldKey" placeholder="例如：source"/></n-form-item><p v-else class="form-hint">字段 key：<code>{{ editField.key }}</code>（不可修改）</p>
+      <n-form-item v-if="!editField" label="字段 key" required><n-input data-testid="field-key-input" v-model:value="fieldKey" placeholder="例如：source"/></n-form-item><n-text v-else depth="3">字段 key：<code>{{ editField.key }}</code>（不可修改）</n-text>
       <n-form-item label="类型"><n-select v-model:value="fieldType" :disabled="Boolean(editField)" :options="typeOptions"/></n-form-item>
-      <n-form-item v-if="fieldType === 'select'" label="选项（每行一个）" required><n-input v-model:value="fieldOptions" type="textarea" :autosize="{ minRows: 3, maxRows: 8 }" placeholder="前端\n后端\n设计"/></n-form-item>
+      <n-form-item v-if="fieldType === 'select'" label="选项" required><n-dynamic-input data-testid="field-options-input" v-model:value="fieldOptions" :on-create="() => ''" /></n-form-item>
       <n-checkbox v-model:checked="fieldRequired">必填标记</n-checkbox>
-      <div class="dialog-actions"><n-button @click="fieldModal = false">取消</n-button><n-button data-testid="field-save-button" type="primary" :loading="fieldSaving" @click="saveField">保存字段</n-button></div>
+      <n-space justify="end" :size="12" style="margin-top: 16px"><n-button @click="fieldModal = false">取消</n-button><n-button data-testid="field-save-button" type="primary" :loading="fieldSaving" @click="saveField">保存字段</n-button></n-space>
     </n-modal>
     <n-modal :show="ruleModal" preset="card" title="新建自动化规则" class="settings-modal rule-modal" @update:show="ruleModal = $event">
       <n-form-item label="规则名称" required><n-input data-testid="automation-name-input" v-model:value="ruleName" placeholder="例如：状态变更后加标签"/></n-form-item>
       <n-form-item label="触发条件"><n-select v-model:value="ruleTrigger" :options="triggerOptions"/></n-form-item>
       <div class="rule-builder"><div class="builder-heading"><strong>条件</strong><n-button size="small" @click="addCondition">添加条件</n-button></div><div v-for="(condition, index) in ruleConditions" :key="index" class="builder-row"><n-select v-model:value="condition.field" :options="conditionFields" placeholder="字段"/><n-select v-model:value="condition.op" :options="conditionOps"/><n-input v-model:value="condition.value" placeholder="匹配值"/><n-button quaternary type="error" @click="ruleConditions.splice(index, 1)">移除</n-button></div></div>
       <div class="rule-builder"><div class="builder-heading"><strong>动作（最多 3 个）</strong><n-button size="small" :disabled="ruleActions.length >= 3" @click="addAction">添加动作</n-button></div><div v-for="(action, index) in ruleActions" :key="index" class="builder-row"><n-select v-model:value="action.type" :options="actionOptions"/><n-select v-if="action.type === 'set_field'" v-model:value="action.field" placeholder="选择字段" :options="fields.map(field => ({ label: field.name, value: field.key }))"/><n-select v-if="action.type === 'set_priority'" v-model:value="action.value" :options="[{label:'紧急',value:'1'},{label:'高',value:'2'},{label:'中',value:'3'},{label:'低',value:'4'},{label:'无',value:'0'}]"/><n-select v-else-if="action.type === 'set_severity'" v-model:value="action.value" :options="[1,2,3,4].map(value => ({ label: `S${value}`, value: String(value) }))"/><n-input v-else-if="action.type === 'set_field'" v-model:value="action.value" placeholder="字段值"/><n-input v-else v-model:value="action.value" :placeholder="action.type === 'add_label' ? '标签名称' : '评论内容'"/><n-button v-if="ruleActions.length > 1" quaternary type="error" @click="ruleActions.splice(index, 1)">移除</n-button></div></div>
-      <div class="dialog-actions"><n-button @click="ruleModal = false">取消</n-button><n-button data-testid="automation-save-button" type="primary" :loading="ruleSaving" @click="createRule">创建规则</n-button></div>
+      <n-space justify="end" :size="12" style="margin-top: 16px"><n-button @click="ruleModal = false">取消</n-button><n-button data-testid="automation-save-button" type="primary" :loading="ruleSaving" @click="createRule">创建规则</n-button></n-space>
     </n-modal>
-  </main>
+  </n-space></n-layout-content>
 </template>

@@ -40,6 +40,8 @@ import { InboxRepo } from "../repos/inbox-repo.js";
 import { McpTokenRepo } from "../repos/mcp-token-repo.js";
 import { McpAuditRepo } from "../repos/mcp-audit-repo.js";
 import { McpTokenService } from "../services/mcp-token-service.js";
+import { AttachmentRepo } from "../repos/attachment-repo.js";
+import { AttachmentService } from "../services/attachment-service.js";
 import { McpToolService, type McpInput } from "./service.js";
 import { MCP_TOOLS, type McpToolName } from "./tools.js";
 
@@ -56,6 +58,7 @@ runMigrations(registry, [
 const registryRepo = new RegistryRepo(registry);
 const store = new ProjectStore(workspace);
 const projectDb = new ProjectDbRepo(registryRepo, store);
+const attachmentService = new AttachmentService(new AttachmentRepo(projectDb), registryRepo, store, systemClock);
 const projectService = new ProjectService(registryRepo, store, projectDb);
 const backupStore = new BackupStore(workspace, registryRepo);
 const backupService = new BackupService(backupStore, projectDb, registryRepo, new SettingsService(registryRepo), systemClock, { error: (fields, message) => process.stderr.write(`${message}: ${JSON.stringify(fields)}\n`) });
@@ -75,13 +78,14 @@ const tools = new McpToolService({
   views: new ViewService(new ViewRepo(projectDb), systemClock),
   backups: { list: (projectId) => backupService.list(projectId), export: (projectId) => backupService.export(projectId, true, "mcp"), verify: (projectId, name) => backupService.verify(projectId, name), preview: (projectId, name) => backupService.preview(projectId, name), restore: (projectId, name, token) => backupService.restore(projectId, name, token) },
   reports: new ReportService(registryRepo, new InboxRepo(projectDb), systemClock),
-  attachments: { list: async (projectId) => (await backupStore.attachmentFiles(projectId)).map((entry) => entry.name) },
+  attachments: attachmentService,
   git: new GitService(registryRepo, store, new GitRepo(projectDb), workspace.root, systemClock),
 }, tokens, new McpAuditRepo(registry), (message) => process.stderr.write(`${message}\n`));
 const server = new McpServer({ name: "kboard", version: APP_VERSION });
 const inputSchema = z.object({
   action: z.string().optional(), projectId: z.string().optional(), id: z.string().optional(), key: z.string().optional(),
   name: z.string().optional(), slug: z.string().optional(), icon: z.string().optional(), color: z.string().optional(), title: z.string().optional(), content: z.string().optional(), kind: z.enum(ITEM_KINDS).optional(),
+  mime: z.string().optional(), data: z.string().optional(), attachmentId: z.string().optional(),
   statusId: z.string().optional(), version: z.number().optional(), body: z.string().optional(), query: z.string().optional(),
   filters: z.record(z.string(), z.unknown()).optional(), dueDate: z.string().nullable().optional(), startDate: z.string().nullable().optional(), endDate: z.string().nullable().optional(), targetDate: z.string().nullable().optional(), goal: z.string().nullable().optional(), status: z.string().optional(), done: z.boolean().optional(),
   labelIds: z.array(z.string()).optional(), sprintId: z.string().nullable().optional(), releaseId: z.string().nullable().optional(),

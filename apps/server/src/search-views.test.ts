@@ -124,18 +124,18 @@ describe("搜索与保存视图 API", () => {
     expect((await search(app, projectId, "q=%E7%89%A9%E7%90%86%E5%88%A0%E9%99%A4%E7%B4%A2%E5%BC%95&includeArchived=true")).json().items).toHaveLength(0);
   });
 
-  it("v6 旧库懒迁移到 v10 且历史条目可搜索", async () => {
+  it("v6 旧库懒迁移到 v11 且历史条目可搜索", async () => {
     const { app, projectId, directory } = await setup();
     const item = await makeItem(app, projectId, "旧版本历史条目");
     const filename = join(directory, "projects", "alpha", "project.db");
     const database = openDatabase(filename);
-    database.exec("DROP TABLE automation_rules; DROP TABLE item_templates; DROP TABLE item_field_values; DROP TABLE custom_fields; DROP TABLE milestones; ALTER TABLE sprints DROP COLUMN goal; ALTER TABLE releases DROP COLUMN notes; DROP TRIGGER items_fts_ai; DROP TRIGGER items_fts_ad; DROP TRIGGER items_fts_au; DROP TABLE items_fts; DROP INDEX idx_saved_views_name; DROP TABLE saved_views;");
+    database.exec("DROP TABLE attachments; DROP TABLE automation_rules; DROP TABLE item_templates; DROP TABLE item_field_values; DROP TABLE custom_fields; DROP TABLE milestones; ALTER TABLE sprints DROP COLUMN goal; ALTER TABLE releases DROP COLUMN notes; DROP TRIGGER items_fts_ai; DROP TRIGGER items_fts_ad; DROP TRIGGER items_fts_au; DROP TABLE items_fts; DROP INDEX idx_saved_views_name; DROP TABLE saved_views;");
     database.pragma("user_version = 6");
     database.prepare("UPDATE meta SET value='6' WHERE key='schema_version'").run();
     database.close();
     expect((await search(app, projectId, "q=%E5%8E%86%E5%8F%B2%E6%9D%A1%E7%9B%AE")).json().items[0].key).toBe(item.key);
     const migrated = openDatabase(filename);
-    expect(Number(migrated.pragma("user_version", { simple: true }))).toBe(10);
+    expect(Number(migrated.pragma("user_version", { simple: true }))).toBe(11);
     migrated.close();
   });
 

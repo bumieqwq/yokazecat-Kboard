@@ -139,6 +139,55 @@ describe("项目备份与恢复", () => {
     ).toBe(true);
   });
 
+  it("附件导出计数与恢复预演一致，恢复后附件仍可读取", async () => {
+    const fixture = await createFixture();
+    const boundary = "kboard-backup-attachment-boundary";
+    const upload = await fixture.app.inject({
+      method: "POST",
+      url: `/api/v1/projects/${fixture.projectId}/items/KB-1/attachments`,
+      headers: { "content-type": `multipart/form-data; boundary=${boundary}` },
+      payload: Buffer.concat([
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="note.txt"\r\nContent-Type: text/plain\r\n\r\n`),
+        Buffer.from("backup attachment"),
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ]),
+    });
+    expect(upload.statusCode).toBe(201);
+    const attachment = upload.json().attachment as { id: string };
+
+    const exported = await fixture.app.inject({
+      method: "POST",
+      url: `/api/v1/projects/${fixture.projectId}/backups`,
+      payload: {},
+    });
+    expect(exported.statusCode).toBe(201);
+    expect(exported.json().counts.attachments).toBeGreaterThan(0);
+    const name = exported.json().name as string;
+
+    const preview = await fixture.app.inject({
+      method: "POST",
+      url: `/api/v1/projects/${fixture.projectId}/restore/preview`,
+      payload: { name },
+    });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.json().backup.attachments).toBe(exported.json().counts.attachments);
+    expect(preview.json().current.attachments).toBe(exported.json().counts.attachments);
+
+    fixture.database.close();
+    const restored = await fixture.app.inject({
+      method: "POST",
+      url: `/api/v1/projects/${fixture.projectId}/restore`,
+      payload: { name, token: preview.json().token },
+    });
+    expect(restored.statusCode).toBe(200);
+    const attachments = await fixture.app.inject({
+      method: "GET",
+      url: `/api/v1/projects/${fixture.projectId}/items/KB-1/attachments`,
+    });
+    expect(attachments.json().attachments).toHaveLength(exported.json().counts.attachments);
+    expect(attachments.json().attachments[0].id).toBe(attachment.id);
+  });
+
   it("列表按最新备份优先且带文件信息", async () => {
     const fixture = await createFixture();
     const first = await exportBackup(fixture);

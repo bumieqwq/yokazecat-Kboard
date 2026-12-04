@@ -340,13 +340,13 @@ describe("迭代与版本 API", () => {
     expect([sprints[0].itemCount, releases[0].itemCount]).toEqual([1, 1]);
   });
 
-  it("v5 项目库懒迁移后保留条目并记录 v10", async () => {
+  it("v5 项目库懒迁移后保留条目并记录 v11", async () => {
     const { app, directory, projectId } = await setup();
     const item = (await createItem(app, projectId, { title: "迁移保留", kind: "task" })).json().item;
     const filename = join(directory, "projects", "test", "project.db");
     const database = openDatabase(filename);
     database.exec(
-      "DROP TABLE automation_rules; DROP TABLE item_templates; DROP TABLE item_field_values; DROP TABLE custom_fields; DROP TABLE milestones; ALTER TABLE sprints DROP COLUMN goal; ALTER TABLE releases DROP COLUMN notes; DROP TRIGGER items_fts_ai; DROP TRIGGER items_fts_ad; DROP TRIGGER items_fts_au; DROP TABLE items_fts; DROP INDEX idx_saved_views_name; DROP TABLE saved_views; DROP INDEX idx_items_sprint; DROP INDEX idx_items_release; ALTER TABLE items DROP COLUMN sprint_id; ALTER TABLE items DROP COLUMN release_id; ALTER TABLE sprints DROP COLUMN status; ALTER TABLE sprints DROP COLUMN start_date; ALTER TABLE sprints DROP COLUMN end_date; ALTER TABLE sprints DROP COLUMN created_at; ALTER TABLE releases DROP COLUMN status; ALTER TABLE releases DROP COLUMN target_date; ALTER TABLE releases DROP COLUMN released_at; ALTER TABLE releases DROP COLUMN created_at;",
+      "DROP TABLE attachments; DROP TABLE automation_rules; DROP TABLE item_templates; DROP TABLE item_field_values; DROP TABLE custom_fields; DROP TABLE milestones; ALTER TABLE sprints DROP COLUMN goal; ALTER TABLE releases DROP COLUMN notes; DROP TRIGGER items_fts_ai; DROP TRIGGER items_fts_ad; DROP TRIGGER items_fts_au; DROP TABLE items_fts; DROP INDEX idx_saved_views_name; DROP TABLE saved_views; DROP INDEX idx_items_sprint; DROP INDEX idx_items_release; ALTER TABLE items DROP COLUMN sprint_id; ALTER TABLE items DROP COLUMN release_id; ALTER TABLE sprints DROP COLUMN status; ALTER TABLE sprints DROP COLUMN start_date; ALTER TABLE sprints DROP COLUMN end_date; ALTER TABLE sprints DROP COLUMN created_at; ALTER TABLE releases DROP COLUMN status; ALTER TABLE releases DROP COLUMN target_date; ALTER TABLE releases DROP COLUMN released_at; ALTER TABLE releases DROP COLUMN created_at;",
     );
     database.pragma("user_version = 5");
     database.prepare("UPDATE meta SET value='5' WHERE key='schema_version'").run();
@@ -355,7 +355,7 @@ describe("迭代与版本 API", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json().item.title).toBe("迁移保留");
     const migrated = openDatabase(filename);
-    expect(Number(migrated.pragma("user_version", { simple: true }))).toBe(10);
+    expect(Number(migrated.pragma("user_version", { simple: true }))).toBe(11);
     migrated.close();
   });
 });

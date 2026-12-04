@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
-export const APP_VERSION = "1.2.0";
+export const APP_VERSION = "1.4.0";
 
 /**
  * 条目类型。与数据模型 `items.kind` 的取值保持一致。
@@ -160,6 +160,8 @@ export const DOMAIN_ERROR_CODES = {
   RULE_NOT_FOUND: "RULE_NOT_FOUND",
   TEMPLATE_NOT_FOUND: "TEMPLATE_NOT_FOUND",
   TEMPLATE_NAME_TAKEN: "TEMPLATE_NAME_TAKEN",
+  ATTACHMENT_TOO_LARGE: "ATTACHMENT_TOO_LARGE",
+  ATTACHMENT_NOT_FOUND: "ATTACHMENT_NOT_FOUND",
 } as const;
 
 export type DomainErrorCode =
@@ -308,11 +310,11 @@ export const ProjectCreateSchema = z
       .string()
       .regex(/^[a-z0-9-]{1,64}$/)
       .optional(),
-    icon: z.string().startsWith("ic:").default("ic:round-folder-open"),
+    icon: z.string().regex(/^[a-z0-9-]+:[a-z0-9-]+$/).default("iconoven:folder-open"),
     color: z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/)
-      .default("#5B5BD6"),
+      .default("#39C5BB"),
     keyPrefix: z
       .string()
       .regex(/^[A-Z]{1,6}$/)
@@ -327,7 +329,7 @@ export const ProjectCreateSchema = z
 export const ProjectPatchSchema = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
-    icon: z.string().startsWith("ic:").optional(),
+    icon: z.string().regex(/^[a-z0-9-]+:[a-z0-9-]+$/).optional(),
     color: z
       .string()
       .regex(/^#[0-9a-fA-F]{6}$/)

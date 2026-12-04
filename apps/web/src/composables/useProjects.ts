@@ -20,7 +20,7 @@ export function useProjects() {
     } finally { loading.value = false; }
   }
 
-  async function create(input: { name: string; slug: string; keyPrefix: string; templateProjectId?: string }): Promise<Project> {
+  async function create(input: { name: string; slug: string; keyPrefix: string; color?: string; templateProjectId?: string }): Promise<Project> {
     const result = await api.post<{ project: Project }>("/api/v1/projects", input);
     return result.project;
   }

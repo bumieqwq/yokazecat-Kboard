@@ -4,7 +4,7 @@ const labels: Record<string, string> = { breached: "已超期", at_risk: "即将
 </script>
 
 <template>
-  <span v-if="kind === 'bug' && (state === 'breached' || state === 'at_risk')" class="sla-badge" :class="state">
-    <KbIcon :name="state === 'breached' ? 'ic:round-warning' : 'ic:round-schedule'" size="16" /> {{ labels[state] }}
-  </span>
+  <n-tag v-if="kind === 'bug' && (state === 'breached' || state === 'at_risk')" size="small" :type="state === 'breached' ? 'error' : 'warning'">
+    {{ labels[state] }}
+  </n-tag>
 </template>

@@ -1,27 +1,32 @@
 <template>
   <n-config-provider :locale="zhCN" :date-locale="dateZhCN" :theme="isDark ? darkTheme : null" :theme-overrides="themeOverrides">
-    <n-message-provider>
+    <n-global-style />
+    <n-loading-bar-provider>
+      <RouterLoadingBar />
+      <n-message-provider>
       <n-dialog-provider>
         <n-layout has-sider class="app-layout">
           <n-layout-sider
             data-testid="app-sidebar"
             aria-label="应用侧栏"
-            :width="208"
+            bordered
+            :width="240"
             :collapsed-width="64"
-            show-trigger="bar"
+            show-trigger
             collapse-mode="width"
-            :native-scrollbar="false"
             :collapsed="sidebarCollapsed"
-            @update:collapsed="sidebarCollapsed = $event"
+            @collapse="sidebarCollapsed = true"
+            @expand="sidebarCollapsed = false"
           >
             <AppSidebar :collapsed="sidebarCollapsed" />
           </n-layout-sider>
           <n-layout class="app-content">
-            <main><RouterView /></main>
+            <RouterView :key="String(route.params.pid ?? route.path)" />
           </n-layout>
         </n-layout>
       </n-dialog-provider>
-    </n-message-provider>
+      </n-message-provider>
+    </n-loading-bar-provider>
   </n-config-provider>
 </template>
 
@@ -32,6 +37,7 @@ import { darkTheme, dateZhCN, zhCN } from "naive-ui";
 import { useTheme } from "./composables/useTheme";
 import { useShortcuts } from "./composables/useShortcuts";
 import AppSidebar from "./components/AppSidebar.vue";
+import RouterLoadingBar from "./components/RouterLoadingBar.vue";
 
 const route = useRoute();
 const { isDark } = useTheme();
@@ -44,21 +50,14 @@ onMounted(() => {
   window.addEventListener("resize", syncSidebarToViewport);
 });
 onUnmounted(() => window.removeEventListener("resize", syncSidebarToViewport));
-const themeOverrides = computed(() => isDark.value ? {
+const themeOverrides = computed(() => ({
   common: {
-    placeholderColor: "#a0a7b8",
-    textColor3: "#a0a7b8",
-    textColor2: "#c9ceda",
-    borderColor: "#4a5060",
+    primaryColor: "#39C5BB",
+    primaryColorHover: "#4FD4CA",
+    primaryColorPressed: "#2BA9A0",
+    primaryColorSuppl: "#39C5BB",
   },
-  Menu: {
-    itemTextColor: "#c7cbd6",
-    itemTextColorHover: "#eceef5",
-    itemTextColorActive: "#70d0ad",
-    itemIconColor: "#c7cbd6",
-    itemIconColorHover: "#eceef5",
-  },
-} : undefined);
+}));
 useShortcuts({
   onCreate: () => window.dispatchEvent(new CustomEvent("kb:shortcut:create")),
   onCommand: () => window.dispatchEvent(new CustomEvent("kb:shortcut:command")),

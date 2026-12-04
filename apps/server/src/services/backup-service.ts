@@ -186,6 +186,7 @@ export class BackupService {
     const current = this.projects.transaction(projectId, (db) =>
       countDatabase(db),
     );
+    current.attachments = (await this.store.attachmentFiles(projectId)).length;
     const token = randomUUID();
     this.tokens.set(token, {
       projectId,

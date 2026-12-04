@@ -1,12 +1,13 @@
 {
   "name": "@kboard/server",
-  "version": "1.2.0",
+  "version": "1.4.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/main.ts"
   },
   "dependencies": {
+    "@fastify/multipart": "^10.1.9",
     "@fastify/static": "11.0.0",
     "@fastify/websocket": "11.3.8",
     "@kboard/shared": "workspace:*",

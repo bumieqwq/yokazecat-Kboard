@@ -109,7 +109,7 @@ export class ProjectStore {
         field: "project.json",
       });
     }
-    return parsed;
+    return normalizeLegacyIcon(parsed);
   }
 
   public async exists(slug: string): Promise<boolean> {
@@ -163,7 +163,7 @@ export class ProjectStore {
     if (parsed.slug !== slug) {
       throw new DomainError("VALIDATION_FAILED", "项目清单 slug 与路径不一致", { field: "slug" });
     }
-    return { manifest: parsed, absolutePath };
+    return { manifest: normalizeLegacyIcon(parsed), absolutePath };
   }
 
   public async createWorkspaceFiles(): Promise<void> {
@@ -302,4 +302,10 @@ function isManifest(value: unknown): value is ProjectManifest {
         "at" in manifest.restoredFrom &&
         typeof manifest.restoredFrom.at === "string"))
   );
+}
+
+function normalizeLegacyIcon(manifest: ProjectManifest): ProjectManifest {
+  return manifest.icon.startsWith("ic:")
+    ? { ...manifest, icon: "iconoven:folder-open" }
+    : manifest;
 }

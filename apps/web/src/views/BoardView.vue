@@ -33,15 +33,32 @@ onBeforeUnmount(() => { window.removeEventListener("kb:shortcut:create", createS
 </script>
 
 <template>
-  <main class="app-shell board-page">
-    <section class="board-heading"><div><p class="eyebrow">项目看板</p><h1>{{ project?.name ?? '条目' }}</h1><p>{{ board.itemCount.value }} 个未归档条目</p></div><div class="page-actions"><span data-testid="realtime-status" class="connection" :class="online.connected.value ? 'online' : 'offline'"><i></i>{{ online.connected.value ? '实时连接' : '正在重连' }}</span><n-button-group><n-button data-testid="view-toggle-board" type="primary">看板</n-button><n-button data-testid="view-toggle-list" @click="router.push(`/projects/${projectId}/list`)">列表</n-button></n-button-group><n-tooltip><template #trigger><n-button secondary aria-label="刷新看板" @click="board.load()" :loading="board.loading.value"><template #icon><KbIcon name="ic:round-refresh" /></template>刷新</n-button></template>重新加载看板条目</n-tooltip><n-button data-testid="new-item-button" aria-label="新建条目" type="primary" @click="openCreate(board.columns.value[0]?.id ?? '')"><template #icon><KbIcon name="ic:round-add" /></template>新建条目</n-button></div></section>
+  <n-layout-content class="board-page">
+    <n-page-header class="board-page-header" :title="project?.name ?? '条目'" :subtitle="`${board.itemCount.value} 个未归档条目`">
+      <template #extra>
+        <n-space :size="12" align="center" :wrap="true">
+          <span data-testid="realtime-status" class="connection" :class="online.connected.value ? 'online' : 'offline'"><i></i>{{ online.connected.value ? '实时连接' : '正在重连' }}</span>
+          <n-button-group><n-button data-testid="view-toggle-board" type="primary">看板</n-button><n-button data-testid="view-toggle-list" @click="router.push(`/projects/${projectId}/list`)">列表</n-button></n-button-group>
+          <n-tooltip><template #trigger><n-button secondary aria-label="刷新看板" @click="board.load()" :loading="board.loading.value"><template #icon><KbIcon name="iconoven:refresh" /></template>刷新</n-button></template>重新加载看板条目</n-tooltip>
+          <n-button data-testid="new-item-button" aria-label="新建条目" type="primary" @click="openCreate(board.columns.value[0]?.id ?? '')"><template #icon><KbIcon name="iconoven:plus" /></template>新建条目</n-button>
+        </n-space>
+      </template>
+    </n-page-header>
     <div class="board-controls"><n-select v-if="sprints.length" v-model:value="sprintFilter" clearable placeholder="全部迭代" :options="sprints.map(s => ({label:s.name,value:s.id}))" style="max-width:220px" data-testid="board-sprint-filter"/></div>
     <n-alert v-if="board.error.value" type="error" :title="board.error.value"><template #default><n-button size="small" @click="board.load()">重试</n-button></template></n-alert>
-    <div v-if="board.loading.value && !board.columns.value.length" class="board-grid"><div v-for="index in 4" :key="index" class="board-skeleton"><n-skeleton text :repeat="5" /></div></div>
+    <n-scrollbar v-if="board.loading.value && !board.columns.value.length" class="board-scrollbar" :x-scrollable="true" :y-scrollable="false" content-style="height: 100%" data-testid="board-scroll">
+      <div class="board-grid">
+        <n-card v-for="index in 4" :key="index" size="small"><n-skeleton text :repeat="5" /></n-card>
+      </div>
+    </n-scrollbar>
     <EmptyState v-else-if="!board.columns.value.length" description="无法读取看板状态" action-label="重试" @action="board.load()" />
-    <div v-else class="board-grid"><BoardColumn v-for="column in visibleColumns" :key="column.id" :column="column" @create="openCreate" @open="selected = $event; drawer = true" @drop="move" /></div>
+    <n-scrollbar v-else class="board-scrollbar" :x-scrollable="true" :y-scrollable="false" content-style="height: 100%" data-testid="board-scroll">
+      <div class="board-grid">
+        <BoardColumn v-for="column in visibleColumns" :key="column.id" :column="column" @create="openCreate" @open="selected = $event; drawer = true" @drop="move" />
+      </div>
+    </n-scrollbar>
     <CreateItemDialog v-model:show="createDialog" :project-id="projectId" :submitting="createSubmitting" :status-id="createStatus" :status-name="board.columns.value.find(column => column.id === createStatus)?.name ?? ''" @submit="createItem" />
     <ItemDrawer v-model:show="drawer" :project-id="projectId" :item="selected" @changed="board.load()" />
     <CommandPalette :project-id="projectId" @refresh="board.load()" @create="openCreate(board.columns.value[0]?.id ?? '')" />
-  </main>
+  </n-layout-content>
 </template>

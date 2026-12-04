@@ -50,6 +50,8 @@ const STATUS_BY_CODE: Readonly<Record<DomainErrorCode, number>> = {
   RULE_NOT_FOUND: 404,
   TEMPLATE_NOT_FOUND: 404,
   TEMPLATE_NAME_TAKEN: 409,
+  ATTACHMENT_TOO_LARGE: 413,
+  ATTACHMENT_NOT_FOUND: 404,
 };
 
 function isClientError(status: number): boolean {

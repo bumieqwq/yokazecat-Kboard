@@ -12,4 +12,5 @@ export const routes: RouteRecordRaw[] = [
   { path: "/projects/:pid/backups", name: "project-backups", component: () => import("./views/ProjectBackupsView.vue"), props: true },
   { path: "/projects/:pid/board", name: "board", component: () => import("./views/BoardView.vue"), props: true },
   { path: "/projects/:pid/list", name: "list", component: () => import("./views/ItemsListView.vue"), props: true },
+  { path: "/:pathMatch(.*)*", name: "not-found", component: () => import("./views/NotFoundView.vue") },
 ];

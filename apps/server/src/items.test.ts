@@ -432,7 +432,7 @@ describe("条目与看板 API", () => {
     );
   });
 
-  it("打开旧版 v1 项目库时懒迁移到 v10 并保留原始 meta", async () => {
+  it("打开旧版 v1 项目库时懒迁移到 v11 并保留原始 meta", async () => {
     const { app, projectId, directory } = await setup();
     const filename = join(directory, "projects", "test", "project.db");
     const db = openDatabase(filename);
@@ -447,7 +447,7 @@ describe("条目与看板 API", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json().manifest.id).toBe(projectId);
     const migrated = openDatabase(filename);
-    expect(Number(migrated.pragma("user_version", { simple: true }))).toBe(10);
+    expect(Number(migrated.pragma("user_version", { simple: true }))).toBe(11);
     expect(
       migrated.prepare("SELECT value FROM meta WHERE key='project_id'").get(),
     ).toEqual({ value: projectId });
@@ -455,14 +455,14 @@ describe("条目与看板 API", () => {
       migrated
         .prepare("SELECT value FROM meta WHERE key='schema_version'")
         .get(),
-    ).toEqual({ value: "10" });
+    ).toEqual({ value: "11" });
     expect(
       migrated.prepare("SELECT count(*) AS count FROM statuses").get(),
     ).toEqual({ count: 4 });
     migrated.close();
   });
 
-  it("打开 v3 项目库时只在访问时懒迁移到 v10", async () => {
+  it("打开 v3 项目库时只在访问时懒迁移到 v11", async () => {
     const { app, projectId, directory } = await setup();
     const filename = join(directory, "projects", "test", "project.db");
     const database = openDatabase(filename);
@@ -480,7 +480,7 @@ describe("条目与看板 API", () => {
     });
     expect(response.statusCode).toBe(200);
     const result = openDatabase(filename);
-    expect(Number(result.pragma("user_version", { simple: true }))).toBe(10);
+    expect(Number(result.pragma("user_version", { simple: true }))).toBe(11);
     expect(
       result.prepare("SELECT count(*) AS count FROM sla_policies").get(),
     ).toEqual({ count: 4 });

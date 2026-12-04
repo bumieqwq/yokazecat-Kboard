@@ -1,36 +1,48 @@
+<script lang="ts">
+const warnedPrefixes = new Set<string>();
+</script>
+
 <script setup lang="ts">
 import { Icon, addCollection } from "@iconify/vue";
 
+// Iconify API subset pinned in the bundle so icons work offline.
 addCollection({
-  prefix: "ic",
+  prefix: "iconoven",
   width: 24,
   height: 24,
   icons: {
-    "round-home": { body: '<path fill="currentColor" d="m12 3 9 8h-3v9h-5v-6h-2v6H6v-9H3z"/>' },
-    "round-inbox": { body: '<path fill="currentColor" d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2m0 12h-4a3 3 0 0 1-6 0H5V5h14z"/>' },
-    "round-assessment": { body: '<path fill="currentColor" d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2m2 12v4h2v-4zm4-5v9h2v-9zm4-4v13h2V6z"/>' },
-    "round-settings": { body: '<path fill="currentColor" d="m19.4 13 .1-1-.1-1 2-1.5-2-3.5-2.4 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.9a7 7 0 0 0-1.7 1l-2.4-1-2 3.5 2 1.5-.1 1 .1 1-2 1.5 2 3.5 2.4-1a7 7 0 0 0 1.7 1L11 22h4l.4-2.9a7 7 0 0 0 1.7-1l2.4 1 2-3.5zM13 15a3 3 0 1 1 0-6 3 3 0 0 1 0 6"/>' },
-    "round-view-list": { body: '<path fill="currentColor" d="M4 5h2v2H4zm4 0h12v2H8zM4 11h2v2H4zm4 0h12v2H8zM4 17h2v2H4zm4 0h12v2H8z"/>' },
-    "round-repeat": { body: '<path fill="currentColor" d="M7 7h11l-2-2 1.4-1.4L22 8l-4.6 4.4L16 11l2-2H7a2 2 0 0 0-2 2v2H3v-2a4 4 0 0 1 4-4m10 10H6l2 2-1.4 1.4L2 16l4.6-4.4L8 13l-2 2h11a2 2 0 0 0 2-2v-2h2v2a4 4 0 0 1-4 4"/>' },
-    "round-flag": { body: '<path fill="currentColor" d="M5 3h2v2h12l-2 5 2 5H7v6H5z"/>' },
-    "round-bar-chart": { body: '<path fill="currentColor" d="M4 19h16v2H2V3h2zm3-2V9h3v8zm5 0V5h3v12zm5 0v-6h3v6z"/>' },
-    "round-tune": { body: '<path fill="currentColor" d="M3 6h8v2H3zm12 0h6v2h-6zM11 4h4v6h-4zM3 16h3v2H3zm7 0h11v2H10zm-4-2h4v6H6z"/>' },
-    "round-backup": { body: '<path fill="currentColor" d="M12 3a9 9 0 0 0-9 9H1l3 3 3-3H5a7 7 0 1 1 2.1 5l-1.4 1.4A9 9 0 1 0 12 3m-1 4v5l4 2 .9-1.8-2.9-1.5V7z"/>' },
-    "round-dark-mode": { body: '<path fill="currentColor" d="M12 3a9 9 0 1 0 9 9 8 8 0 0 1-9-9"/>' },
-    "round-light-mode": { body: '<path fill="currentColor" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10m-1-5h2v3h-2zm0 17h2v3h-2zM2 11h3v2H2zm17 0h3v2h-3zM4.2 5.6l1.4-1.4 2.1 2.1-1.4 1.4zm12.1 12.1 1.4-1.4 2.1 2.1-1.4 1.4zM4.2 18.4l2.1-2.1 1.4 1.4-2.1 2.1zm12.1-12.1 2.1-2.1 1.4 1.4-2.1 2.1z"/>' },
-    "round-brightness-auto": { body: '<path fill="currentColor" d="M12 3a9 9 0 1 0 0 18V3m-1 11 1-3 1 3zm2 2-.6-1.5h-2.8L9 16H7l3.3-8h1.5l3.3 8z"/>' },
-    "round-add": { body: '<path fill="currentColor" d="M18 13h-5v5c0 .55-.45 1-1 1s-1-.45-1-1v-5H6c-.55 0-1-.45-1-1s.45-1 1-1h5V6c0-.55.45-1 1-1s1 .45 1 1v5h5c.55 0 1-.45 1-1s-.45-1-1-1"/>' },
-    "round-arrow-back": { body: '<path fill="currentColor" d="M19 11H7.83l4.88-4.88c.39-.39.39-1.03 0-1.42a.996.996 0 0 0-1.41 0l-6.59 6.59a.996.996 0 0 0 0 1.41l6.59 6.59a.996.996 0 1 0 1.41-1.41L7.83 13H19c.55 0 1-.45 1-1s-.45-1-1-1"/>' },
-    "round-refresh": { body: '<path fill="currentColor" d="M17.65 6.35a7.95 7.95 0 0 0-6.48-2.31c-3.67.37-6.69 3.35-7.1 7.02C3.52 15.91 7.27 20 12 20a7.98 7.98 0 0 0 7.21-4.56c.32-.67-.16-1.44-.9-1.44c-.37 0-.72.2-.88.53a5.994 5.994 0 0 1-6.8 3.31c-2.22-.49-4.01-2.3-4.48-4.52A6.002 6.002 0 0 1 12 6c1.66 0 3.14.69 4.22 1.78l-1.51 1.51c-.63.63-.19 1.71.7 1.71H19c.55 0 1-.45 1-1V6.41c0-.89-1.08-1.34-1.71-.71z"/>' },
-    "round-view-kanban": { body: '<path fill="currentColor" d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2M8 17c-.55 0-1-.45-1-1V8c0-.55.45-1 1-1s1 .45 1 1v8c0 .55-.45 1-1 1m4-5c-.55 0-1-.45-1-1V8c0-.55.45-1 1-1s1 .45 1 1v3c0 .55-.45 1-1 1m4 3c-.55 0-1-.45-1-1V8c0-.55.45-1 1-1s1 .45 1 1v6c0 .55-.45 1-1 1"/>' },
-    "round-folder-open": { body: '<path fill="currentColor" d="M20 6h-8l-1.41-1.41C10.21 4.21 9.7 4 9.17 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2m-1 12H5c-.55 0-1-.45-1-1V9c0-.55.45-1 1-1h14c.55 0 1 .45 1 1v8c0 .55-.45 1-1 1"/>' },
-    "round-chat-bubble-outline": { body: '<path fill="currentColor" d="M20 4v12H5.17L4 17.17V4zm0-2H4c-1.1 0-2 .9-2 2v15.59c0 .89 1.08 1.34 1.71.71L6 18h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2"/>' },
-    "round-warning": { body: '<path fill="currentColor" d="M4.47 21h15.06c1.54 0 2.5-1.67 1.73-3L13.73 4.99c-.77-1.33-2.69-1.33-3.46 0L2.74 18c-.77 1.33.19 3 1.73 3M12 14c-.55 0-1-.45-1-1v-2c0-.55.45-1 1-1s1 .45 1 1v2c0 .55-.45 1-1 1m1 4h-2v-2h2z"/>' },
-    "round-schedule": { body: '<path fill="currentColor" d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2M12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8s8 3.58 8 8s-3.58 8-8 8m-.22-13h-.06c-.4 0-.72.32-.72.72v4.72c0 .35.18.68.49.86l4.15 2.49c.34.2.78.1.98-.24a.71.71 0 0 0-.25-.99l-3.87-2.3V7.72c0-.4-.32-.72-.72-.72"/>' },
-    "outline-inbox": { body: '<path fill="currentColor" d="M19 3H5c-1.1 0-2 .9-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2m0 16H5v-3h3.56c.69 1.19 1.97 2 3.45 2s2.75-.81 3.45-2H19zm0-5h-4.99c0 1.1-.9 2-2 2s-2-.9-2-2H5V5h14z"/>' },
+    file: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M13.75 2.75h-6.5a2.5 2.5 0 0 0-2.5 2.5v13.5a2.5 2.5 0 0 0 2.5 2.5h9.5a2.5 2.5 0 0 0 2.5-2.5V8.25Z"/><path d="M13.75 2.75v3.5a2 2 0 0 0 2 2h3.5m-10.5 5h6.5m-6.5 3.5h4"/></g>' },
+    download: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3.75 15.25v2.5a2.5 2.5 0 0 0 2.5 2.5h11.5a2.5 2.5 0 0 0 2.5-2.5v-2.5M12 3.75v11.5M7.75 11L12 15.25L16.25 11"/>' },
+    trash: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="m5.75 6.25l.85 12.2a2 2 0 0 0 2 1.8h6.8a2 2 0 0 0 2-1.8l.85-12.2Zm-2 0h16.5M9 6.25v-1.5a1.5 1.5 0 0 1 1.5-1.5h3a1.5 1.5 0 0 1 1.5 1.5v1.5m-4.75 4.5v5m3.5-5v5"/>' },
+    home: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M3.75 9.75L12 3.25l8.25 6.5v8.5a2 2 0 0 1-2 2H5.75a2 2 0 0 1-2-2Z"/><path d="M9.75 20.25V15.5a2.25 2.25 0 0 1 4.5 0v4.75"/></g>' },
+    inbox: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="m2.75 13.25l2.6-7.4a2.5 2.5 0 0 1 2.36-1.6h8.58a2.5 2.5 0 0 1 2.36 1.6l2.6 7.4v4.5a2.5 2.5 0 0 1-2.5 2.5H5.25a2.5 2.5 0 0 1-2.5-2.5Z"/><path d="M2.75 13.25h4.4l1.1 2.2c.25.5.75.8 1.3.8h4.9c.55 0 1.05-.3 1.3-.8l1.1-2.2h4.4"/></g>' },
+    "chart-bar": { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3.75 3.75v14.5a2 2 0 0 0 2 2h14.5M8 17.25v-5m3.5 5v-9m3.5 9v-12m3.5 12v-3.5"/>' },
+    settings: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="m10.36 4.57l.1-.96q.07-.74.82-.74h1.44q.75 0 .82.74l.1.96q.07.74.76 1.03l.43.18q.69.29 1.27-.19l.74-.61q.58-.48 1.11.05l1.02 1.02q.53.53.05 1.11l-.61.74q-.48.58-.19 1.27l.18.43q.29.69 1.03.76l.96.1q.74.07.74.82v1.44q0 .75-.74.82l-.96.1q-.74.07-1.03.76l-.18.43q-.29.69.19 1.27l.61.74q.48.58-.05 1.11l-1.02 1.02q-.53.53-1.11.05l-.74-.61q-.58-.48-1.27-.19l-.43.18q-.69.29-.76 1.03l-.1.96q-.07.74-.82.74h-1.44q-.75 0-.82-.74l-.1-.96q-.07-.74-.76-1.03l-.43-.18q-.69-.29-1.27.19l-.74.61q-.58.48-1.11-.05l-1.02-1.02q-.53-.53-.05-1.11l.61-.74q.48-.58.19-1.27l-.18-.43q-.29-.69-1.03-.76l-.96-.1q-.74-.07-.74-.82v-1.44q0-.75.74-.82l.96-.1q.74-.07 1.03-.76l.18-.43q.29-.69-.19-1.27l-.61-.74q-.48-.58.05-1.11l1.02-1.02q.53-.53 1.11-.05l.74.61q.58.48 1.27.19l.43-.18q.69-.29.76-1.03"/><circle cx="12" cy="12" r="3"/></g>' },
+    list: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.5" d="M9.25 6h11m-11 6h11m-11 6h11"/><path stroke-width="2" d="M4.25 6h.01m-.01 6h.01m-.01 6h.01"/></g>' },
+    repeat: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4.25 11.25v-1a4 4 0 0 1 4-4h11.5M16.5 3l3.25 3.25L16.5 9.5m3.25 3.25v1a4 4 0 0 1-4 4H4.25M7.5 21l-3.25-3.25L7.5 14.5"/>' },
+    flag: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M5.25 4.5c2-1 4-1.25 6.75 0s4.75 1 7.5 0v9.75c-2.75 1-4.75 1.25-7.5 0s-4.75-1-6.75 0Zm0 16.75V3.75"/>' },
+    "fine-tune": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M10 2.75q.87 6.38 7.25 7.25q-6.38.87-7.25 7.25q-.87-6.38-7.25-7.25Q9.13 9.13 10 2.75m3.5 16.5h2m3.5 0h2.25"/><circle cx="17.25" cy="19.25" r="1.75"/></g>' },
+    "database-backup": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M4.25 6.25c0-1.95 3.45-3.5 7.75-3.5s7.75 1.55 7.75 3.5v11.5c0 1.95-3.45 3.5-7.75 3.5s-7.75-1.55-7.75-3.5Z"/><path d="M4.25 6.25c0 1.95 3.45 3.5 7.75 3.5s7.75-1.55 7.75-3.5M4.25 12c0 1.95 3.45 3.5 7.75 3.5s7.75-1.55 7.75-3.5"/></g>' },
+    moon: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M12 3a6.5 6.5 0 0 0 9 9a9 9 0 1 1-9-9"/><path d="M17.5 3.75q.33 2.42 2.75 2.75q-2.42.33-2.75 2.75q-.33-2.42-2.75-2.75q2.42-.33 2.75-2.75"/></g>' },
+    sun: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><circle cx="12" cy="12" r="4.25"/><path d="M19 12h2.25m-4.3 4.95l1.59 1.59M12 19v2.25m-4.95-4.3l-1.59 1.59M5 12H2.75m4.3-4.95L5.46 5.46M12 5V2.75m4.95 4.3l1.59-1.59"/></g>' },
+    contrast: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 2.75a9.25 9.25 0 0 0 0 18.5m0-18.5a9.25 9.25 0 0 1 0 18.5Z"/>' },
+    plus: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 4.25v15.5M4.25 12h15.5"/>' },
+    "arrow-left": { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19.75 12H4.25M10 6.25L4.25 12L10 17.75"/>' },
+    refresh: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M19.48 8.51A8.25 8.25 0 0 0 3.75 12m16.5-7.5v4.25H16M4.52 15.49A8.25 8.25 0 0 0 20.25 12m-16.5 7.5v-4.25H8"/>' },
+    "kanban-board": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18.5" height="17.5" x="2.75" y="3.25" stroke-width="1.5" rx="2"/><path stroke-width="1.5" d="M2.75 7.5h18.5"/><path stroke-width="2" d="M5.33 10.75h2m-2 3.5h2m9.34-3.5h2m-2 3.5h2m-2 3.5h2m-7.67-7h2"/></g>' },
+    "folder-open": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M2.75 12V7.25a2.5 2.5 0 0 1 2.5-2.5h3.6a2 2 0 0 1 1.6.8L11.55 7a2 2 0 0 0 1.6.8h3.6a2.5 2.5 0 0 1 2.5 2.5v.5"/><path d="M7.5 10.75H20q1.25 0 .83 1.18l-2.16 6.14q-.42 1.18-1.67 1.18H4q-1.25 0-.77-1.16l2.54-6.18q.48-1.16 1.73-1.16"/></g>' },
+    chat: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.5" d="M12 3.25c4.85 0 8.75 3.5 8.75 7.85s-3.9 7.85-8.75 7.85c-1.1 0-2.15-.18-3.1-.5L4.6 20c-.6.2-1.15-.4-.9-.95l1.2-2.9c-1-1.4-1.65-3.15-1.65-5.05c0-4.35 3.9-7.85 8.75-7.85"/><path stroke-width="2" d="M8 11.1h.01m3.99 0h.01m3.99 0h.01"/></g>' },
+    "warning-triangle": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.5" d="m12.98 4.99l7.29 13.02q.98 1.74-1.02 1.74H4.75q-2 0-1.02-1.74l7.29-13.02q.98-1.74 1.96 0"/><path stroke-width="1.5" d="m12.49 9.03l4.17 7.45q.49.87-.51.87h-8.3q-1 0-.51-.87l4.17-7.45q.49-.87.98 0M12 12v1.5"/><path stroke-width="2" d="M12 15.5h.01"/></g>' },
+    clock: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><circle cx="12" cy="12" r="9.25"/><path d="M12 7.25V12l3 2"/></g>' },
   },
 });
-defineProps<{ name: `ic:${string}`; size?: 16 | 20 | 24 }>();
+
+const props = defineProps<{ name: `${string}:${string}`; size?: 16 | 20 | 24 }>();
+const prefix = props.name.split(":", 1)[0] ?? "";
+if (import.meta.env.DEV && prefix !== "iconoven" && !warnedPrefixes.has(prefix)) {
+  warnedPrefixes.add(prefix);
+  console.warn(`[KbIcon] Iconify prefix "${prefix}" is not registered in the offline icon bundle.`);
+}
 </script>
 
 <template><Icon :icon="name" :width="size ?? 20" :height="size ?? 20" aria-hidden="true" /></template>

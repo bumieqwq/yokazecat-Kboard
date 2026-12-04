@@ -20,16 +20,17 @@ export interface McpServices {
   fields?: FieldService;
   backups?: { list(projectId: string): Promise<unknown>; export(projectId: string): Promise<unknown>; verify(projectId: string, name: string): Promise<unknown>; preview(projectId: string, name: string): Promise<unknown>; restore(projectId: string, name: string, token: string): Promise<unknown> };
   reports?: Pick<ReportService, "sla">;
-  attachments?: { list(projectId: string): Promise<unknown> };
+  attachments?: { list(projectId: string, itemKey: string): unknown; upload(projectId: string, itemKey: string, input: { name: string; mime: string; data: Buffer }): Promise<unknown>; delete(projectId: string, attachmentId: string): Promise<{ name: string; size: number }> };
   git?: { sync(projectId: string): Promise<unknown>; commits(projectId: string, key: string): unknown; status(projectId: string): Promise<unknown> };
 }
-export interface McpInput { action?: string; projectId?: string; id?: string; key?: string; name?: string; slug?: string; icon?: string; color?: string; title?: string; kind?: typeof ITEM_KINDS[number]; statusId?: string; version?: number; body?: string; content?: string; query?: string; filters?: Record<string, unknown>; labelIds?: string[]; labelId?: string; sprintId?: string | null; releaseId?: string | null; startDate?: string | null; endDate?: string | null; targetDate?: string | null; goal?: string | null; dueDate?: string | null; status?: string; done?: boolean; dry_run?: boolean; keys?: string[]; changes?: Record<string, unknown>; [key: string]: unknown }
+export interface McpInput { action?: string; projectId?: string; id?: string; attachmentId?: string; key?: string; name?: string; mime?: string; data?: string; slug?: string; icon?: string; color?: string; title?: string; kind?: typeof ITEM_KINDS[number]; statusId?: string; version?: number; body?: string; content?: string; query?: string; filters?: Record<string, unknown>; labelIds?: string[]; labelId?: string; sprintId?: string | null; releaseId?: string | null; startDate?: string | null; endDate?: string | null; targetDate?: string | null; goal?: string | null; dueDate?: string | null; status?: string; done?: boolean; dry_run?: boolean; keys?: string[]; changes?: Record<string, unknown>; [key: string]: unknown }
 export class McpToolService {
   public constructor(private readonly services: McpServices, private readonly tokens: McpTokenService, private readonly audit: McpAuditRepo, private readonly warn: (message: string) => void = () => undefined) {}
   public listTools(): Array<{ name: McpToolName; description: string }> { return MCP_TOOLS.map(([name, description]) => ({ name, description })); }
   public async call(tool: McpToolName, input: McpInput, token: VerifiedMcpToken | null): Promise<unknown> {
     const started = Date.now(); const action = input.action ?? null; const projectId = input.projectId ?? null;
     let ok = false; let errorCode: string | null = null; let target: string | null = input.key ?? input.id ?? null;
+    let attachmentAudit: { name: string | null; size: number | null } | null = null;
     try {
       if (!token && isWrite(tool, action)) throw new DomainError("FORBIDDEN_SCOPE", "未配置令牌时仅允许只读操作", { field: "scope" });
       if (token && isWrite(tool, action) && token.scope === "read") throw new DomainError("FORBIDDEN_SCOPE", "只读令牌不能执行写操作", { field: "scope" });
@@ -45,7 +46,7 @@ export class McpToolService {
       if (tool === "kb_project") {
         if (action === "list") { ok = true; return this.services.projects.list().filter((project) => token?.projects === "*" || !token || token.projects.includes(project.id)); }
         if (action === "get") { ok = true; return await this.services.projects.get(required(input.projectId, "projectId")); }
-        if (action === "create") { const result = await this.services.projects.create({ name: required(input.name, "name"), slug: required(input.slug, "slug"), icon: input.icon ?? "ic:round-folder-open", color: input.color ?? "#5B5BD6", git: { enabled: false, repoPath: null } }); ok = true; target = result.project.id; return result; }
+        if (action === "create") { const result = await this.services.projects.create({ name: required(input.name, "name"), slug: required(input.slug, "slug"), icon: input.icon ?? "iconoven:folder-open", color: input.color ?? "#39C5BB", git: { enabled: false, repoPath: null } }); ok = true; target = result.project.id; return result; }
         if (action === "update") { ok = true; return await this.services.projects.patch(required(input.projectId, "projectId"), { ...(input.name ? { name: input.name } : {}), ...(input.icon ? { icon: input.icon } : {}), ...(input.color ? { color: input.color } : {}) }); }
         if (action === "archive") { await this.services.projects.archive(required(input.projectId, "projectId")); ok = true; return { archived: true }; }
         if (action === "rescan") { if (token?.scope !== "admin") throw new DomainError("FORBIDDEN_SCOPE", "项目重扫要求 admin 令牌", { field: "scope" }); ok = true; return await this.services.projects.rescan(); }
@@ -137,7 +138,24 @@ export class McpToolService {
         if (action === "delete") { this.services.views.delete(pid, required(input.id, "id")); ok = true; return { deleted: true }; }
       }
       if (tool === "kb_activity" && action === "list") { ok = true; return this.services.collaboration.projectActivity(required(projectId, "projectId"), 100); }
-      if (tool === "kb_attachment" && action === "list" && this.services.attachments) { ok = true; return await this.services.attachments.list(required(projectId, "projectId")); }
+      if (tool === "kb_attachment" && this.services.attachments) {
+        const pid = required(projectId, "projectId");
+        if (action === "list") { ok = true; return this.services.attachments.list(pid, required(input.key, "key")); }
+        if (action === "upload") {
+          const encoded = required(typeof input.data === "string" ? input.data : undefined, "data");
+          if (encoded.length > Math.ceil(10 * 1024 * 1024 / 3) * 4) throw new DomainError("ATTACHMENT_TOO_LARGE", "单个附件不能超过 10 MB", { field: "data" });
+          if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) throw new DomainError("VALIDATION_FAILED", "附件参数无效", { field: "data" });
+          const data = Buffer.from(encoded, "base64");
+          if (data.toString("base64") !== encoded) throw new DomainError("VALIDATION_FAILED", "附件参数无效", { field: "data" });
+          if (data.length > 10 * 1024 * 1024) throw new DomainError("ATTACHMENT_TOO_LARGE", "单个附件不能超过 10 MB", { field: "data" });
+          const name = required(input.name, "name");
+          target = name;
+          attachmentAudit = { name, size: data.length };
+          ok = true;
+          return await this.services.attachments.upload(pid, required(input.key, "key"), { name, mime: required(input.mime, "mime"), data });
+        }
+        if (action === "delete") { const deleted = await this.services.attachments.delete(pid, required(input.attachmentId ?? input.id, "attachmentId")); target = deleted.name; attachmentAudit = deleted; ok = true; return { deleted: true }; }
+      }
       if (tool === "kb_backup" && this.services.backups) {
         const pid = required(projectId, "projectId");
         if (action === "list") { ok = true; return await this.services.backups.list(pid); }
@@ -178,7 +196,9 @@ export class McpToolService {
       throw new DomainError("NOT_IMPLEMENTED", "该能力尚未实现", { availableActions, suggestion: availableActions.length ? `可用动作：${availableActions.join(", ")}` : "请稍后再试" });
     } catch (error: unknown) { errorCode = error instanceof DomainError ? error.code : "INTERNAL_ERROR"; throw error; }
     finally {
-      const safeParams = redactAuditValue(input);
+      const safeParams = tool === "kb_attachment" && (action === "upload" || action === "delete")
+        ? { action, ...(attachmentAudit ?? { name: input.name ?? null, size: null }) }
+          : redactAuditValue(input);
       try { this.audit.append({ tokenId: token?.tokenId ?? null, tool, action, projectId, target: redactAuditString(target), ok, errorCode, durationMs: Date.now() - started, params: JSON.stringify(safeParams) ?? "{}", createdAt: new Date().toISOString() }); }
       catch { this.warn("MCP audit write failed"); }
     }
@@ -190,7 +210,7 @@ function redactAuditValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redactAuditValue);
   if (typeof value === "string") return redactAuditString(value);
   if (typeof value !== "object" || value === null) return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !/body|token|path|secret|authorization|changes|filters/i.test(key)).map(([key, nested]) => [key, redactAuditValue(nested)]));
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !/body|token|path|secret|authorization|changes|filters|data/i.test(key)).map(([key, nested]) => [key, redactAuditValue(nested)]));
 }
 function redactAuditString(value: string | null): string | null { return value?.replace(/kb_[a-f0-9]{12}_[a-f0-9]{32}/gi, "[redacted]") ?? null; }
-function isWrite(tool: McpToolName, action: string | null): boolean { return ["create", "update", "move", "archive", "delete", "restore", "start", "complete", "release", "add", "toggle", "remove", "rescan", "set_labels", "set_sprint", "set_release", "bulk_update", "milestone.create", "milestone.update", "milestone.delete", "label.create", "label.update", "label.delete", "field.create", "field.update", "field.delete"].includes(action ?? "") || tool === "kb_bulk"; }
+function isWrite(tool: McpToolName, action: string | null): boolean { return ["create", "update", "move", "archive", "delete", "upload", "restore", "start", "complete", "release", "add", "toggle", "remove", "rescan", "set_labels", "set_sprint", "set_release", "bulk_update", "milestone.create", "milestone.update", "milestone.delete", "label.create", "label.update", "label.delete", "field.create", "field.update", "field.delete"].includes(action ?? "") || tool === "kb_bulk"; }

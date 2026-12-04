@@ -45,11 +45,11 @@ async function start(item: InboxItem): Promise<void> {
 }
 function open(item: InboxItem): void { void router.push(`/projects/${item.projectId}/board?item=${encodeURIComponent(item.key)}`); }
 const columns: DataTableColumns<InboxItem> = [
-  { title: "项目", key: "projectName", width: 130, ellipsis: { tooltip: true } },
-  { title: "KEY", key: "key", width: 90, render: (item) => h("strong", item.key) },
-  { title: "标题", key: "title", minWidth: 180, ellipsis: { tooltip: true } },
+  { title: "项目", key: "projectName", width: 100, ellipsis: { tooltip: true } },
+  { title: "KEY", key: "key", width: 70, render: (item) => h("strong", item.key) },
+  { title: "标题", key: "title", width: 350, ellipsis: { tooltip: true } },
   {
-    title: "严重度", key: "severity", width: 100,
+    title: "严重度", key: "severity", width: 90,
     render: (item) => h(NSelect, {
       value: String(item.severity), options: severityOptions, size: "small", "aria-label": `${item.key} 严重度`,
       "data-testid": `inbox-severity-${item.key}`,
@@ -58,13 +58,13 @@ const columns: DataTableColumns<InboxItem> = [
     }),
   },
   {
-    title: "SLA 状态", key: "state", width: 110,
+    title: "SLA 状态", key: "state", width: 90,
     render: (item) => h(NTag, { type: item.state === "breached" ? "error" : item.state === "at_risk" ? "warning" : item.state === "met" || item.state === "on_track" ? "success" : "default", round: true }, { default: () => stateLabel(item.state) }),
   },
-  { title: "解决截止", key: "resolveDue", width: 155, render: (item) => dueDate(item.resolveDue) },
-  { title: "更新时间", key: "updatedAt", width: 155, render: (item) => dueDate(item.updatedAt) },
+  { title: "解决截止", key: "resolveDue", width: 120, render: (item) => dueDate(item.resolveDue) },
+  { title: "更新时间", key: "updatedAt", width: 120, render: (item) => dueDate(item.updatedAt) },
   {
-    title: "分诊", key: "triage", width: 125,
+    title: "分诊", key: "triage", width: 120,
     render: (item) => h(NButton, {
       size: "small", "data-testid": `inbox-start-${item.key}`,
       onClick: (event: MouseEvent) => { event.stopPropagation(); void start(item); },
@@ -78,22 +78,23 @@ const rowProps = (item: InboxItem) => ({
 </script>
 
 <template>
-  <main class="app-shell">
-    <header class="topbar"><span class="topbar-spacer"/><n-tooltip><template #trigger><n-button secondary aria-label="刷新收件箱" :loading="loading" data-testid="inbox-refresh" @click="load(true)"><template #icon><KbIcon name="ic:round-refresh" /></template>刷新</n-button></template>重新加载收件箱</n-tooltip></header>
-    <div class="page-content">
-      <div class="page-title"><div><p class="eyebrow">跨项目</p><h1>缺陷收件箱</h1><p>集中查看并分诊各项目的缺陷</p></div></div>
-      <n-tabs v-model:value="state" type="line" class="inbox-tabs" aria-label="缺陷状态">
-        <n-tab v-for="tab in stateTabs" :key="tab.name" :name="tab.name" :tab="tab.label" :data-testid="`inbox-tab-${tab.name}`" />
-      </n-tabs>
-      <div class="inbox-filters">
-        <label>严重度 <n-select v-model:value="severity" :options="severityOptions" clearable :clear-value="''" size="small" placeholder="全部" aria-label="严重度筛选" data-testid="inbox-filter-severity" /></label>
-        <label>项目 <n-select v-model:value="projectId" :options="projectOptions" clearable :clear-value="''" size="small" placeholder="全部" aria-label="项目筛选" data-testid="inbox-filter-project" /></label>
-      </div>
-      <n-alert v-if="warnings.length" type="warning" title="部分项目暂不可用" data-testid="inbox-warnings"><div v-for="warning in warnings" :key="warning.projectName">{{ warning.projectName }}：{{ warning.reason }}</div></n-alert>
-      <n-alert v-if="error" type="error" :title="error" />
-      <div v-if="loading && !items.length" class="table-loading"><n-skeleton text :repeat="5" /></div>
-      <EmptyState v-else-if="!visibleItems.length" description="当前筛选下没有缺陷" />
-      <div v-else class="table-scroll"><n-data-table class="inbox-table" :columns="columns" :data="visibleItems" :loading="loading" :row-key="(item: InboxItem) => `${item.projectId}-${item.key}`" :row-props="rowProps" :scroll-x="1080" /></div>
-    </div>
-  </main>
+  <n-layout-content content-style="padding: 24px; max-width: 1328px; margin: 0 auto"><n-space vertical :size="16">
+      <n-page-header aria-label="缺陷收件箱" subtitle="集中查看并分诊各项目的缺陷"><template #title><n-h1>缺陷收件箱</n-h1></template><template #extra><n-space :size="12"><n-tooltip><template #trigger><n-button secondary aria-label="刷新收件箱" :loading="loading" data-testid="inbox-refresh" @click="load(true)"><template #icon><KbIcon name="iconoven:refresh" /></template>刷新</n-button></template>重新加载收件箱</n-tooltip></n-space></template></n-page-header>
+      <n-card size="small" class="inbox-content-card">
+        <n-space vertical :size="16">
+        <n-tabs v-model:value="state" type="line" class="inbox-tabs" aria-label="缺陷状态">
+          <n-tab v-for="tab in stateTabs" :key="tab.name" :name="tab.name" :tab="tab.label" :data-testid="`inbox-tab-${tab.name}`" />
+        </n-tabs>
+        <n-space class="inbox-filters" :size="12" align="center" :wrap="true">
+          <n-flex align="center" :size="8"><n-text>严重度</n-text><n-select v-model:value="severity" :options="severityOptions" clearable :clear-value="''" size="small" style="width: 220px" placeholder="全部" aria-label="严重度筛选" data-testid="inbox-filter-severity" /></n-flex>
+          <n-flex align="center" :size="8"><n-text>项目</n-text><n-select v-model:value="projectId" :options="projectOptions" clearable :clear-value="''" size="small" style="width: 220px" placeholder="全部" aria-label="项目筛选" data-testid="inbox-filter-project" /></n-flex>
+        </n-space>
+        <n-alert v-if="warnings.length" type="warning" title="部分项目暂不可用" data-testid="inbox-warnings"><div v-for="warning in warnings" :key="warning.projectName">{{ warning.projectName }}：{{ warning.reason }}</div></n-alert>
+        <n-alert v-if="error" type="error" :title="error" />
+        <div v-if="loading && !items.length" class="table-loading"><n-skeleton text :repeat="5" /></div>
+        <EmptyState v-else-if="!visibleItems.length" description="当前筛选下没有缺陷" />
+        <n-data-table v-else class="inbox-table" :columns="columns" :data="visibleItems" :loading="loading" :row-key="(item: InboxItem) => `${item.projectId}-${item.key}`" :row-props="rowProps" :scroll-x="960" />
+        </n-space>
+      </n-card>
+  </n-space></n-layout-content>
 </template>

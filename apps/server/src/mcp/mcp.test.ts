@@ -112,6 +112,32 @@ describe("MCP 工具面与令牌", () => {
   it("未知工具动作错误保留可用动作", async () => { const c = setup(); const token = await createToken(c); await expect(c.service.call("kb_item", { action: "restore", projectId: "p_a" }, token.verified)).rejects.toMatchObject({ code: "NOT_IMPLEMENTED", availableActions: MCP_AVAILABLE_ACTIONS.kb_item }); });
   it("每次成功工具调用写入审计", async () => { const c = setup(); await c.service.call("kb_schema", {}, null); expect((c.db.prepare("SELECT count(*) AS count FROM mcp_audit").get() as { count: number }).count).toBe(1); });
   it("审计摘要剔除正文", async () => { const c = setup(); await c.service.call("kb_schema", { body: "不可入审计" }, null); const row = c.db.prepare("SELECT params FROM mcp_audit").get() as { params: string }; expect(row.params).not.toContain("不可入审计"); });
+  it("附件 upload/delete 分发并在审计中剔除 base64，只留文件名和大小", async () => {
+    const c = setup(); const token = await createToken(c);
+    const calls: string[] = [];
+    const service = new McpToolService({ ...({} as McpServices), attachments: {
+      list: () => [],
+      upload: async (_pid, key, input) => { calls.push(`upload:${key}:${input.name}:${input.data.toString("utf8")}`); return { id: "att-1", name: input.name }; },
+      delete: async (_pid, id) => { calls.push(`delete:${id}`); return { name: "note.txt", size: 14 }; },
+    } }, c.tokenService, new McpAuditRepo(c.db));
+    const secret = Buffer.from("secret payload").toString("base64");
+    await service.call("kb_attachment", { action: "upload", projectId: "p_a", key: "KB-1", name: "note.txt", mime: "text/plain", data: secret }, token.verified);
+    await service.call("kb_attachment", { action: "delete", projectId: "p_a", attachmentId: "att-1" }, token.verified);
+    expect(calls).toEqual(["upload:KB-1:note.txt:secret payload", "delete:att-1"]);
+    const rows = c.db.prepare("SELECT action,params FROM mcp_audit ORDER BY rowid").all() as Array<{ action: string; params: string }>;
+    expect(rows[0]?.params).toContain('"name":"note.txt"');
+    expect(rows[0]?.params).toContain('"size":14');
+    expect(rows[1]?.params).toContain('"name":"note.txt"');
+    expect(rows[1]?.params).toContain('"size":14');
+    expect(rows.map((row) => row.params).join(" ")).not.toContain(secret);
+  });
+  it("附件 MCP upload 拒绝非法 base64", async () => {
+    const c = setup(); const token = await createToken(c);
+    const service = new McpToolService({ ...({} as McpServices), attachments: {
+      list: () => [], upload: async () => ({}), delete: async () => ({ name: "", size: 0 }),
+    } }, c.tokenService, new McpAuditRepo(c.db));
+    await expect(service.call("kb_attachment", { action: "upload", projectId: "p_a", key: "KB-1", name: "note.txt", mime: "text/plain", data: "!!!" }, token.verified)).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+  });
   it("审计写失败只记录警告且不影响工具结果", async () => { const c = setup(); c.db.exec("DROP TABLE mcp_audit"); await expect(c.service.call("kb_schema", {}, null)).resolves.toBeDefined(); expect(c.warnings).toHaveLength(1); });
   it("令牌格式为 kb_12位_32位", async () => { const c = setup(); const token = await c.tokenService.create({ name: "格式", scope: "read" }); expect(token.token).toMatch(/^kb_[a-f0-9]{12}_[a-f0-9]{32}$/); });
   it("数据库只保存盐与 scrypt 哈希", async () => { const c = setup(); const token = await c.tokenService.create({ name: "哈希", scope: "read" }); const row = c.db.prepare("SELECT secret_hash FROM mcp_tokens").get() as { secret_hash: string }; expect(row.secret_hash).not.toContain(token.token); expect(row.secret_hash).toContain(":"); });

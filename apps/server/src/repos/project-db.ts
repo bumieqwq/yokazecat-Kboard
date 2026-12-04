@@ -19,6 +19,7 @@ export const MIGRATIONS = [
   { version: 8, filename: "008_saved_views.sql" },
   { version: 9, filename: "009_m5_reports.sql" },
   { version: 10, filename: "010_m7_fields_automation.sql" },
+  { version: 11, filename: "011_project.sql" },
 ] as const;
 
 export const CURRENT_SCHEMA_VERSION = MIGRATIONS.at(-1)!.version;

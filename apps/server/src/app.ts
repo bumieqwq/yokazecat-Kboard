@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import Fastify, { LogController, type FastifyInstance } from "fastify";
 import fastifyStatic from "@fastify/static";
+import fastifyMultipart from "@fastify/multipart";
 import type Database from "better-sqlite3";
 import { APP_VERSION } from "@kboard/shared";
 import { createLogger } from "./infra/logger.js";
@@ -80,6 +81,9 @@ import { registerBulkRoutes } from "./http/routes/bulk.js";
 import { TemplateRepo } from "./repos/template-repo.js";
 import { TemplateService } from "./services/template-service.js";
 import { registerTemplateRoutes } from "./http/routes/templates.js";
+import { AttachmentRepo } from "./repos/attachment-repo.js";
+import { AttachmentService } from "./services/attachment-service.js";
+import { registerAttachmentRoutes } from "./http/routes/attachments.js";
 
 const REGISTRY_MIGRATION = fileURLToPath(
   new URL("./repos/migrations/001_registry.sql", import.meta.url),
@@ -110,6 +114,10 @@ export function createApp(options: AppOptions): FastifyInstance {
     logController: new LogController({ requestIdLogLabel: "traceId" }),
   });
 
+  app.register(fastifyMultipart, {
+    limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  });
+
   app.get("/health", async () =>
     getHealthStatus(startedAt, clock, APP_VERSION),
   );
@@ -130,6 +138,8 @@ export function createApp(options: AppOptions): FastifyInstance {
   const registryRepo = new RegistryRepo(options.registry);
   const projectStore = new ProjectStore(paths);
   const projectDb = new ProjectDbRepo(registryRepo, projectStore);
+  const attachmentService = new AttachmentService(new AttachmentRepo(projectDb), registryRepo, projectStore, clock);
+  registerAttachmentRoutes(app, attachmentService);
   const inboxRepo = new InboxRepo(projectDb);
   registerInboxRoutes(app, new InboxService(registryRepo, inboxRepo, clock));
   registerReportRoutes(app, new ReportService(registryRepo, inboxRepo, clock));
@@ -242,7 +252,7 @@ export function createApp(options: AppOptions): FastifyInstance {
       restore: (projectId, name, token) => backupService.restore(projectId, name, token),
     },
     reports: new ReportService(registryRepo, inboxRepo, clock),
-    attachments: { list: async (projectId) => (await backupStore.attachmentFiles(projectId)).map((entry) => entry.name) },
+    attachments: attachmentService,
     git: gitService,
   }, tokenService, mcpAudit, (message) => app.log.warn({ message }, "MCP audit warning")), tokenService);
   app.addHook("onReady", async () => projectService.initialize());

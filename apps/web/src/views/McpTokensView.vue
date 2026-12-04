@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from "vue";
-import { NButton, NTag, useMessage } from "naive-ui";
+import { NButton, NCode, NDropdown, NTag, useMessage } from "naive-ui";
 import type { DataTableColumns } from "naive-ui";
 import { api } from "../api";
 import type { Project } from "../api/types";
@@ -22,6 +22,15 @@ const createdSecret = ref("");
 const createdName = ref("");
 const revokeTarget = ref<TokenEntry | null>(null);
 const projectOptions = computed(() => projects.value.filter((project) => project.state === "active").map((project) => ({ label: project.name, value: project.id })));
+const stdioConfig = `{
+  "mcpServers": {
+    "kboard": {
+      "command": "pnpm",
+      "args": ["--filter", "@kboard/server", "exec", "tsx", "src/mcp/stdio.ts"],
+      "env": { "MCP_TOKEN": "kb_…" }
+    }
+  }
+}`;
 
 async function load(): Promise<void> {
   loading.value = true;
@@ -71,46 +80,45 @@ const tokenColumns: DataTableColumns<TokenEntry> = [
   { title: "创建时间", key: "createdAt", width: 190, render: (row) => timeLabel(row.createdAt) },
   { title: "最后使用", key: "lastUsedAt", width: 190, render: (row) => timeLabel(row.lastUsedAt) },
   { title: "使用次数", key: "useCount", width: 100 },
-  { title: "状态", key: "revokedAt", width: 100, render: (row) => h(NTag, { type: row.revokedAt ? "error" : "success" }, { default: () => row.revokedAt ? "已吊销" : "有效" }) },
-  { title: "操作", key: "actions", width: 100, render: (row) => row.revokedAt ? "—" : h(NButton, { size: "small", type: "error", quaternary: true, "data-testid": `token-revoke-${row.name}`, onClick: () => { revokeTarget.value = row; } }, { default: () => "吊销" }) },
+  { title: "状态", key: "revokedAt", width: 120, render: (row) => h(NTag, { type: row.revokedAt ? "error" : "success" }, { default: () => row.revokedAt ? "已吊销" : "有效" }) },
+  { title: "操作", key: "actions", width: 110, fixed: "right", render: (row) => row.revokedAt ? "—" : h(NDropdown, { trigger: "click", options: [{ label: "吊销", key: "revoke", props: { "data-testid": `token-revoke-${row.name}` } as never }], onSelect: () => { revokeTarget.value = row; } }, { default: () => h(NButton, { quaternary: true, size: "small", "aria-label": "更多操作", "data-testid": `token-more-${row.name}` } as never, { default: () => "更多" }) }) },
 ];
 onMounted(() => { void load(); });
 </script>
 
 <template>
-  <main class="app-shell">
-    <header class="topbar"><span class="topbar-spacer" /><n-button secondary aria-label="刷新 MCP 令牌" :loading="loading" @click="load">刷新</n-button></header>
-    <section class="settings-content">
-      <div class="settings-heading"><div><p class="eyebrow">连接与集成</p><h1>MCP 令牌</h1><p>为 MCP 客户端创建访问凭据。令牌明文只在创建后显示一次。</p></div><n-button data-testid="token-create-button" type="primary" @click="createOpen = true">创建令牌</n-button></div>
-      <section class="settings-panel token-list-panel">
-        <div class="settings-section-heading"><div><h2>访问令牌</h2><p>吊销后，客户端不能再使用此令牌。</p></div></div>
+  <n-layout-content content-style="padding: 24px; max-width: 1328px; margin: 0 auto"><n-space vertical :size="16">
+      <n-page-header title="MCP 令牌" subtitle="为 MCP 客户端创建访问凭据。令牌明文只在创建后显示一次。"><template #extra><n-space :size="12"><n-button secondary aria-label="刷新 MCP 令牌" :loading="loading" @click="load">刷新</n-button><n-button data-testid="token-create-button" type="primary" @click="createOpen = true">创建令牌</n-button></n-space></template></n-page-header>
+      <n-space vertical size="large">
+      <n-card>
+        <template #header><div><n-h3>访问令牌</n-h3><n-text depth="3">吊销后，客户端不能再使用此令牌。</n-text></div></template>
         <n-skeleton v-if="loading && !tokens.length" text :repeat="3" />
         <EmptyState v-else-if="!tokens.length" description="还没有 MCP 令牌" detail="创建令牌后，可为客户端配置 stdio 或 HTTP 连接。" />
-        <div v-else class="backup-table-wrap"><n-data-table class="token-table" :columns="tokenColumns" :data="tokens" :row-key="(row:TokenEntry)=>row.id" :row-props="(row:TokenEntry)=>({ 'data-testid':`token-row-${row.name}` })" :scroll-x="1250" /></div>
-      </section>
-      <section class="settings-panel mcp-instructions">
-        <div class="settings-section-heading"><div><h2>客户端配置</h2><p>将下面的占位值替换为刚创建并复制的令牌。</p></div></div>
-        <h3>stdio（Claude Desktop）</h3><p>在客户端 MCP 配置的 server 环境变量中设置 <code>MCP_TOKEN</code>，并让命令运行本项目的 MCP stdio 入口：</p>
-        <pre><code>{ "mcpServers": { "kboard": { "command": "pnpm", "args": ["--filter", "@kboard/server", "exec", "tsx", "src/mcp/stdio.ts"], "env": { "MCP_TOKEN": "kb_…" } } } }</code></pre>
-        <h3>HTTP（Streamable HTTP）</h3><p>将 MCP endpoint 指向此服务的 <code>/mcp</code>，并在请求中携带 Bearer 令牌：</p>
+        <n-data-table v-else class="token-table" :columns="tokenColumns" :data="tokens" :row-key="(row:TokenEntry)=>row.id" :row-props="(row:TokenEntry)=>({ 'data-testid':`token-row-${row.name}` })" :scroll-x="1250" />
+      </n-card>
+      <n-card class="mcp-instructions">
+        <template #header><div><n-h3>客户端配置</n-h3><n-text depth="3">将下面的占位值替换为刚创建并复制的令牌。</n-text></div></template>
+        <n-h3>stdio（Claude Desktop）</n-h3><p>在客户端 MCP 配置的 server 环境变量中设置 <code>MCP_TOKEN</code>，并让命令运行本项目的 MCP stdio 入口：</p>
+        <n-code :code="stdioConfig" language="json" word-wrap data-testid="mcp-config-code" />
+        <n-h3>HTTP（Streamable HTTP）</n-h3><p>将 MCP endpoint 指向此服务的 <code>/mcp</code>，并在请求中携带 Bearer 令牌：</p>
         <pre><code>Authorization: Bearer kb_…</code></pre>
-      </section>
-    </section>
+      </n-card>
+      </n-space>
     <n-modal :show="createOpen" preset="card" title="创建 MCP 令牌" class="settings-modal" @update:show="createOpen = $event">
       <n-form-item label="名称"><n-input v-model:value="tokenName" placeholder="例如：Claude Desktop" /></n-form-item>
       <n-form-item label="Scope"><n-select v-model:value="scope" :options="[{label:'read（只读）',value:'read'},{label:'write（读写）',value:'write'},{label:'admin（管理）',value:'admin'}]" /></n-form-item>
       <n-form-item label="项目范围"><n-select v-model:value="projectScope" :options="[{label:'全部项目',value:'*'},{label:'指定项目',value:'selected'}]" /></n-form-item>
       <n-form-item v-if="projectScope === 'selected'" label="指定项目"><n-select v-model:value="selectedProjects" multiple :options="projectOptions" placeholder="选择一个或多个项目" /></n-form-item>
-      <div class="dialog-actions"><n-button @click="createOpen = false">取消</n-button><n-button type="primary" :loading="creating" :disabled="!tokenName.trim() || (projectScope === 'selected' && !selectedProjects.length)" @click="createToken">创建</n-button></div>
+      <n-space justify="end" :size="12" style="margin-top: 16px"><n-button @click="createOpen = false">取消</n-button><n-button type="primary" :loading="creating" :disabled="!tokenName.trim() || (projectScope === 'selected' && !selectedProjects.length)" @click="createToken">创建</n-button></n-space>
     </n-modal>
     <n-modal :show="!!createdSecret" preset="card" title="请立即复制令牌" class="settings-modal token-secret-dialog" :mask-closable="false" @update:show="!$event && closeSecret()">
       <n-alert type="warning" title="令牌明文只显示一次">关闭此窗口后无法再次查看。请现在复制并安全保存。</n-alert>
       <p>{{ createdName }}</p><code data-testid="token-secret" class="token-secret">{{ createdSecret }}</code>
-      <div class="dialog-actions"><n-button @click="closeSecret">已妥善保存，关闭</n-button><n-button data-testid="token-copy-button" type="primary" @click="copySecret">复制令牌</n-button></div>
+      <n-space justify="end" :size="12" style="margin-top: 16px"><n-button @click="closeSecret">已妥善保存，关闭</n-button><n-dropdown trigger="click" :options="[{ label: '复制令牌', key: 'copy', props: { 'data-testid': 'token-copy-button' } as never }]" @select="copySecret"><n-button type="primary" aria-label="更多操作">更多</n-button></n-dropdown></n-space>
     </n-modal>
     <n-modal :show="!!revokeTarget" preset="card" title="确认吊销令牌" class="settings-modal" @update:show="!$event && (revokeTarget = null)">
       <n-alert type="error" title="吊销后无法撤销">确定吊销“{{ revokeTarget?.name }}”？使用此令牌的 MCP 客户端将无法继续访问。</n-alert>
-      <div class="dialog-actions"><n-button @click="revokeTarget = null">取消</n-button><n-button type="error" @click="revokeToken">确认吊销</n-button></div>
+      <n-space justify="end" :size="12" style="margin-top: 16px"><n-button @click="revokeTarget = null">取消</n-button><n-button type="error" @click="revokeToken">确认吊销</n-button></n-space>
     </n-modal>
-  </main>
+  </n-space></n-layout-content>
 </template>
