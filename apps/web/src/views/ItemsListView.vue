@@ -27,6 +27,7 @@ import TableInlineCell from "../components/TableInlineCell.vue";
 import TableColumnConfigModal, {
   type TableColumnPreference,
 } from "../components/TableColumnConfigModal.vue";
+import BulkActionPanel from "../components/BulkActionPanel.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -55,16 +56,7 @@ const viewName = ref("");
 const colConfigOpen = ref(false);
 const colPreferences = ref<TableColumnPreference[]>([]);
 const selectedKeys = ref<Array<string | number>>([]);
-const bulkAction = ref<"set_priority" | "set_severity" | "set_field" | "add_label">("set_priority");
-const bulkNumberValue = ref<number | null>(3);
-const bulkTextValue = ref<string | null>("");
-const bulkField = ref("");
-const bulkPreview = ref<{
-  planned: Array<{ key: string; before: unknown; after: unknown }>;
-  failures: Array<{ key: string; code: string }>;
-} | null>(null);
-const bulkPreviewOpen = ref(false);
-const bulkLoading = ref(false);
+const bulkPanelRef = ref<{ closePreview: () => void } | null>(null);
 const savingCells = ref<Record<string, boolean>>({});
 let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -89,13 +81,6 @@ const priorityOptions = [
 ];
 const sprintOptions = computed(() => sprints.value.map((s) => ({ label: s.name, value: s.id })));
 const releaseOptions = computed(() => releases.value.map((r) => ({ label: r.name, value: r.id })));
-
-const canPreviewBulk = computed(() => {
-  if (!selectedKeys.value.length) return false;
-  if (bulkAction.value === "set_field" && !bulkField.value) return false;
-  if (bulkAction.value === "add_label" && !(bulkTextValue.value ?? "").trim()) return false;
-  return true;
-});
 
 function colStorageKey(): string {
   return `kboard:table-cols:${pid.value}`;
@@ -247,7 +232,7 @@ function refreshShortcut(): void {
 function escapeShortcut(): void {
   if (drawer.value) onDrawerShowChange(false);
   saveDialog.value = false;
-  bulkPreviewOpen.value = false;
+  bulkPanelRef.value?.closePreview();
   colConfigOpen.value = false;
 }
 
@@ -476,106 +461,8 @@ function onRowAction(key: string, row: Item): void {
   }
 }
 
-const bulkActionDropdownOpen = ref(false);
-const bulkValueDropdownOpen = ref(false);
-const bulkFieldDropdownOpen = ref(false);
-const bulkCustomValueDropdownOpen = ref(false);
 function onSelection(keys: Array<string | number>): void {
   selectedKeys.value = keys;
-}
-
-function bulkPayload(): Record<string, unknown> {
-  if (bulkAction.value === "set_priority") return { priority: Number(bulkNumberValue.value) };
-  if (bulkAction.value === "set_severity") return { severity: Number(bulkNumberValue.value) };
-  if (bulkAction.value === "set_field") {
-    return {
-      field: bulkField.value,
-      value: fields.value.find((field) => field.key === bulkField.value)?.type === "number" ? bulkNumberValue.value : bulkTextValue.value,
-    };
-  }
-  return { label: String(bulkTextValue.value ?? "").trim() };
-}
-
-function previewRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-}
-function previewValue(field: string, value: unknown, exists: boolean): string {
-  if (!exists || value === null || value === undefined || value === "") return "—";
-  if (field === "priority" && typeof value === "number") return priorityLabel(value);
-  if (field === "severity" && typeof value === "number") return `S${value}`;
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) return value.map((entry) => String(entry)).join("、");
-  return JSON.stringify(value) ?? String(value);
-}
-
-const bulkPreviewRows = computed(() =>
-  (bulkPreview.value?.planned ?? []).flatMap((entry) => {
-    const before = previewRecord(entry.before);
-    const after = previewRecord(entry.after);
-    return Object.keys(after).map((field) => ({
-      key: entry.key,
-      field:
-        field === "priority"
-          ? "优先级"
-          : field === "severity"
-            ? "严重度"
-            : field === "label"
-              ? "标签"
-              : (fields.value.find((custom) => custom.key === field)?.name ?? field),
-      before: previewValue(field, before[field], Object.prototype.hasOwnProperty.call(before, field)),
-      after: previewValue(field, after[field], Object.prototype.hasOwnProperty.call(after, field)),
-    }));
-  }),
-);
-const bulkPreviewColumns: DataTableColumns<(typeof bulkPreviewRows.value)[number]> = [
-  { title: "KEY", key: "key", width: 110 },
-  { title: "变更字段", key: "field", width: 130 },
-  { title: "原值", key: "before", width: 180 },
-  { title: "新值", key: "after", width: 180 },
-];
-
-async function previewBulk(): Promise<void> {
-  if (!canPreviewBulk.value) return;
-  bulkActionDropdownOpen.value = false;
-  bulkValueDropdownOpen.value = false;
-  bulkFieldDropdownOpen.value = false;
-  bulkCustomValueDropdownOpen.value = false;
-  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-  await nextTick();
-  bulkLoading.value = true;
-  try {
-    bulkPreview.value = await kbApi.bulk.preview(pid.value, {
-      keys: selectedKeys.value.map(String),
-      action: bulkAction.value,
-      payload: bulkPayload(),
-    });
-    bulkPreviewOpen.value = true;
-  } catch (cause: unknown) {
-    message.error(cause instanceof Error ? cause.message : "预览批量操作失败");
-  } finally {
-    bulkLoading.value = false;
-  }
-}
-
-async function applyBulk(): Promise<void> {
-  if (!selectedKeys.value.length) return;
-  bulkLoading.value = true;
-  try {
-    const result = await kbApi.bulk.execute(pid.value, {
-      keys: selectedKeys.value.map(String),
-      action: bulkAction.value,
-      payload: bulkPayload(),
-    });
-    message.success(`已更新 ${result.changed.length} 个条目${result.failures.length ? `，${result.failures.length} 个失败` : ""}`);
-    bulkPreviewOpen.value = false;
-    bulkPreview.value = null;
-    selectedKeys.value = [];
-    await load();
-  } catch (cause: unknown) {
-    message.error(cause instanceof Error ? cause.message : "批量操作失败");
-  } finally {
-    bulkLoading.value = false;
-  }
 }
 
 function buildConfigurableColumn(colKey: string): DataTableColumns<Item>[number] | null {
@@ -943,27 +830,17 @@ const tableScrollX = computed(() =>
         <n-button size="small" @click="load">重试读取列表</n-button>
       </n-alert>
 
-      <div v-if="selectedKeys.length" class="bulk-sticky-bar">
-        <n-card data-testid="bulk-bar" size="small">
-          <n-flex align="center" justify="space-between" :size="10" wrap>
-            <n-flex align="center" :size="8" wrap>
-              <n-tag size="small" type="info" :bordered="false">已选 {{ selectedKeys.length }} 项</n-tag>
-              <n-select v-model:value="bulkAction" v-model:show="bulkActionDropdownOpen" :consistent-menu-width="false" size="small" style="width: 132px" :options="[{label:'改优先级',value:'set_priority'},{label:'改严重度',value:'set_severity'},{label:'改字段',value:'set_field'},{label:'加标签',value:'add_label'}]" />
-              <n-select v-if="bulkAction === 'set_priority'" v-model:value="bulkNumberValue" v-model:show="bulkValueDropdownOpen" :consistent-menu-width="false" size="small" style="width: 110px" :options="priorityOptions" />
-              <n-select v-else-if="bulkAction === 'set_severity'" v-model:value="bulkNumberValue" v-model:show="bulkValueDropdownOpen" :consistent-menu-width="false" size="small" style="width: 110px" :options="[1,2,3,4].map((value) => ({ label: `S${value}`, value }))" />
-              <template v-else-if="bulkAction === 'set_field'">
-                <n-select v-model:value="bulkField" v-model:show="bulkFieldDropdownOpen" :consistent-menu-width="false" size="small" placeholder="选择字段" style="width: 148px" :options="fields.map((field) => ({ label: field.name, value: field.key }))" />
-                <n-select v-if="fields.find((field) => field.key === bulkField)?.type === 'select'" v-model:value="bulkTextValue" v-model:show="bulkCustomValueDropdownOpen" :consistent-menu-width="false" size="small" placeholder="选择值" style="width: 148px" :options="(fields.find((field) => field.key === bulkField)?.options ?? []).map((value) => ({ label: value, value }))" />
-                <n-input-number v-else-if="fields.find((field) => field.key === bulkField)?.type === 'number'" v-model:value="bulkNumberValue" size="small" placeholder="字段值" style="width: 136px" />
-                <n-input v-else :value="bulkTextValue ?? ''" size="small" placeholder="字段值" style="width: 136px" @update:value="bulkTextValue = $event" />
-              </template>
-              <n-input v-else-if="bulkAction === 'add_label'" :value="bulkTextValue ?? ''" size="small" placeholder="标签名称" style="width: 140px" @update:value="bulkTextValue = $event" />
-              <n-button data-testid="bulk-preview-button" size="small" type="primary" :loading="bulkLoading" :disabled="!canPreviewBulk" @click="previewBulk">预览</n-button>
-            </n-flex>
-            <n-button size="small" quaternary @click="selectedKeys = []">取消选择</n-button>
-          </n-flex>
-        </n-card>
-      </div>
+      <BulkActionPanel
+        ref="bulkPanelRef"
+        :project-id="pid"
+        :selected-keys="selectedKeys.map(String)"
+        :statuses="statuses"
+        :sprints="sprintOptions"
+        :releases="releaseOptions"
+        :fields="fields"
+        @clear="selectedKeys = []"
+        @applied="load"
+      />
 
       <n-card class="items-table-card">
         <n-data-table
@@ -1002,28 +879,6 @@ const tableScrollX = computed(() =>
             <n-button data-testid="view-save-button" type="primary" :disabled="!viewName.trim()" @click="saveView">保存</n-button>
           </n-space>
         </n-form>
-      </n-modal>
-
-      <n-modal data-testid="bulk-preview-dialog" :show="bulkPreviewOpen" preset="card" title="批量变更预览" class="bulk-preview" :mask-closable="false" @update:show="bulkPreviewOpen = $event">
-        <n-space vertical :size="12">
-          <n-text depth="3">以下是服务器返回的计划差异，确认后才会写入。</n-text>
-          <EmptyState v-if="!bulkPreviewRows.length" description="没有需要变更的条目" size="small" />
-          <n-data-table
-            v-else
-            data-testid="bulk-preview-table"
-            :columns="bulkPreviewColumns"
-            :data="bulkPreviewRows"
-            :row-key="(row: (typeof bulkPreviewRows)[number], index: number) => `${row.key}-${row.field}-${index}`"
-            :scroll-x="600"
-          />
-          <n-alert v-if="bulkPreview?.failures.length" type="warning" :title="`${bulkPreview.failures.length} 项无法处理`">
-            {{ bulkPreview.failures.map((f) => `${f.key}（${f.code}）`).join("、") }}
-          </n-alert>
-          <n-space justify="end" :size="12">
-            <n-button @click="bulkPreviewOpen = false">取消</n-button>
-            <n-button data-testid="bulk-apply-button" type="primary" :loading="bulkLoading" :disabled="!bulkPreview?.planned.length" @click="applyBulk">确认执行</n-button>
-          </n-space>
-        </n-space>
       </n-modal>
 
       <ItemDrawer

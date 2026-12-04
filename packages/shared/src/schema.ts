@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
-export const APP_VERSION = "2.2.0";
+export const APP_VERSION = "2.3.0";
 
 /**
  * 条目类型。与数据模型 `items.kind` 的取值保持一致。
@@ -496,5 +496,26 @@ export const BoardColumnsReorderSchema = z
     orderedIds: z.array(z.string().min(1)).min(1),
   })
   .strict();
+
+export const BULK_ACTIONS = [
+  "set_priority",
+  "set_severity",
+  "set_field",
+  "add_label",
+  "move_status",
+  "set_sprint",
+  "set_release",
+  "archive",
+] as const;
+
+export type BulkActionType = (typeof BULK_ACTIONS)[number];
+
+export const DashboardTodayQuerySchema = z.object({
+  refresh: z.enum(["1"]).optional(),
+  projectId: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+}).strict();
+
+export type DashboardTodayQuery = z.infer<typeof DashboardTodayQuerySchema>;
 
 export type Item = z.infer<typeof ItemSchema>;

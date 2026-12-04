@@ -14,12 +14,24 @@ const props = defineProps<{
   item: Item;
   slaState?: string | null | undefined;
   statusOptions?: Array<{ id: string; name: string }> | undefined;
+  selectMode?: boolean | undefined;
+  selected?: boolean | undefined;
 }>();
 const emit = defineEmits<{
   (event: "open", item: Item): void;
   (event: "dragstart", item: Item, transfer: DataTransfer | null): void;
   (event: "quick-action", item: Item, action: CardQuickAction): void;
+  (event: "toggle-select", item: Item): void;
 }>();
+
+function onCardClick(event: MouseEvent): void {
+  if (props.selectMode || event.ctrlKey || event.metaKey) {
+    event.preventDefault();
+    emit("toggle-select", props.item);
+    return;
+  }
+  emit("open", props.item);
+}
 
 const priorities = ["无优先级", "紧急", "高", "中", "低"];
 const kindLabels: Record<string, string> = {
@@ -99,21 +111,30 @@ function labelColor(color: string): { color: string; borderColor: string; textCo
 
 <template>
   <n-card
-    :class="['item-card', `item-card--${item.kind}`]"
+    :class="['item-card', `item-card--${item.kind}`, selected ? 'is-selected' : '']"
     size="small"
     :data-testid="`item-card-${item.key}`"
     tabindex="0"
     role="button"
     :aria-label="`${item.key} ${item.title}`"
     draggable="true"
-    @click="emit('open', item)"
-    @keydown.enter="emit('open', item)"
-    @keydown.space.prevent="emit('open', item)"
+    @click="onCardClick"
+    @keydown.enter="selectMode ? emit('toggle-select', item) : emit('open', item)"
+    @keydown.space.prevent="selectMode ? emit('toggle-select', item) : emit('open', item)"
     @dragstart="emit('dragstart', item, $event.dataTransfer)"
   >
     <n-flex vertical :size="6">
       <n-flex align="center" justify="space-between" :size="6" :wrap="false">
-        <span class="item-key">{{ item.key }}</span>
+        <n-flex align="center" :size="6" :wrap="false">
+          <n-checkbox
+            v-if="selectMode"
+            :checked="Boolean(selected)"
+            :data-testid="`card-select-${item.key}`"
+            @click.stop
+            @update:checked="emit('toggle-select', item)"
+          />
+          <span class="item-key">{{ item.key }}</span>
+        </n-flex>
         <n-flex align="center" :size="4" :wrap="false">
           <n-tag v-if="item.kind === 'bug' && item.severity" size="tiny" :bordered="false" :type="item.severity <= 2 ? 'error' : 'warning'">S{{ item.severity }}</n-tag>
           <n-text depth="3" style="font-size: 11px">{{ kindLabels[item.kind] ?? item.kind }}</n-text>

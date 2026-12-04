@@ -26,6 +26,7 @@ import type { BoardService } from "../services/board-service.js";
 import type { CollaborationService } from "../services/collaboration-service.js";
 import type { BulkService } from "../services/bulk-service.js";
 import type { TrashService } from "../services/trash-service.js";
+import type { DashboardService } from "../services/dashboard-service.js";
 import type { TemplateService } from "../services/template-service.js";
 import type { McpTokenService } from "../services/mcp-token-service.js";
 import type { McpToolService } from "../mcp/service.js";
@@ -80,6 +81,7 @@ export interface ServicesContainer {
   gitService: GitService | undefined;
   bulkService: BulkService | undefined;
   trashService: TrashService | undefined;
+  dashboardService: DashboardService | undefined;
   templateService: TemplateService | undefined;
   tokenService: McpTokenService | undefined;
   mcpToolService: McpToolService | undefined;
@@ -131,6 +133,7 @@ export function createServicesContainer(options: ContainerOptions): ServicesCont
     gitService: services.optional(TOKENS.gitService),
     bulkService: services.optional(TOKENS.bulkService),
     trashService: services.optional(TOKENS.trashService),
+    dashboardService: services.optional(TOKENS.dashboardService),
     templateService: services.optional(TOKENS.templateService),
     tokenService: services.optional(TOKENS.mcpTokenService),
     mcpToolService: services.optional(TOKENS.mcpToolService),

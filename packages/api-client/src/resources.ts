@@ -11,6 +11,7 @@ import type {
   CommitDto,
   CustomFieldDto,
   CustomFieldType,
+  DashboardTodayDto,
   DistributionRowDto,
   InboxResponseDto,
   ItemDetailDto,
@@ -313,6 +314,17 @@ export function createResources(transport: HttpTransport) {
         transport.delete<void>(`${projectBase(projectId)}/milestones/${enc(milestoneId)}`),
     },
 
+    dashboard: {
+      today: (query: { refresh?: boolean; projectId?: string | null; limit?: number } = {}) =>
+        transport.get<DashboardTodayDto>(
+          `/api/v1/dashboard/today${buildQuery({
+            refresh: query.refresh ? "1" : undefined,
+            projectId: query.projectId,
+            limit: query.limit,
+          })}`,
+        ),
+    },
+
     inbox: {
       listBugs: (query: {
         state?: "open" | "overdue" | "all";
@@ -346,6 +358,7 @@ export function createResources(transport: HttpTransport) {
           byKind: DistributionRowDto[];
           byPriority: DistributionRowDto[];
           bySeverity: DistributionRowDto[];
+          byStatus?: DistributionRowDto[];
           missingEstimate: number;
         }>(`${projectBase(projectId)}/reports/distribution`),
     },

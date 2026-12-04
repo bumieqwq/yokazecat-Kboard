@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
-import { useMessage } from "naive-ui";
+import { computed, h, onMounted, ref } from "vue";
+import { useMessage, type DataTableColumns } from "naive-ui";
 import { useRoute } from "vue-router";
+import type { EChartsCoreOption } from "echarts/core";
 import { kbApi } from "../api";
 import type { BurndownDay as Day, Sprint } from "../api/types";
 import { useRealtime } from "../composables/useRealtime";
 import EmptyState from "../components/EmptyState.vue";
+import EChartBox, { type ChartThemePalette } from "../components/EChartBox.vue";
 
 const route = useRoute();
 const message = useMessage();
@@ -15,6 +17,7 @@ const selected = ref<string | null>(null);
 const days = ref<Day[]>([]);
 const totals = ref<{ count: number; points: number; missingEstimate?: number } | null>(null);
 const points = ref(false);
+const burndownViewMode = ref<"chart" | "table">("chart");
 const listLoading = ref(false);
 const listError = ref("");
 const burndownLoading = ref(false);
@@ -44,39 +47,89 @@ function fromDateStr(val: string | null | undefined): number | null {
   return Number.isFinite(ts) ? ts : null;
 }
 
-const chart = computed(() => {
-  const values = days.value.map((d) => (points.value ? [d.remainingPoints, d.idealPoints] : [d.remainingCount, d.idealCount]));
-  const rawMax = Math.max(1, ...values.flat());
+const yTickSummary = computed(() => {
+  const values = days.value.flatMap((d) =>
+    points.value ? [d.remainingPoints, d.idealPoints] : [d.remainingCount, d.idealCount],
+  );
+  const rawMax = Math.max(1, ...values);
   const max = Math.max(2, rawMax % 2 === 0 ? rawMax : rawMax + 1);
-  const width = 760;
-  const height = 240;
-  const left = 48;
-  const right = 24;
-  const top = 16;
-  const bottom = 32;
-  const plotW = width - left - right;
-  const plotH = height - top - bottom;
-  const xAt = (i: number) => (values.length < 2 ? left + plotW / 2 : left + (i * plotW) / (values.length - 1));
-  const yAt = (v: number) => top + plotH - (v / max) * plotH;
-
-  const line = (index: number) => values.map((v, i) => `${i === 0 ? "M" : "L"} ${xAt(i)} ${yAt(v[index] ?? 0)}`).join(" ");
-  const dots = values.map((v, i) => ({ x: xAt(i), y: yAt(v[0] ?? 0), date: days.value[i]?.date ?? "" }));
-  const yTicks = [0, max / 2, max].map((value) => ({
-    value,
-    label: Number.isInteger(value) ? String(value) : value.toFixed(1),
-    y: yAt(value),
-  }));
-  const midIdx = values.length >= 3 ? Math.floor((values.length - 1) / 2) : -1;
-  const xLabels =
-    values.length === 1
-      ? [{ x: xAt(0), text: days.value[0]?.date ?? "", anchor: "middle" as const }]
-      : [
-          { x: left, text: days.value[0]?.date ?? "", anchor: "start" as const },
-          ...(midIdx > 0 ? [{ x: xAt(midIdx), text: days.value[midIdx]?.date ?? "", anchor: "middle" as const }] : []),
-          { x: width - right, text: days.value[days.value.length - 1]?.date ?? "", anchor: "end" as const },
-        ];
-  return { remaining: line(0), ideal: line(1), dots, width, height, left, right, top, bottom, yTicks, xLabels };
+  return [0, max / 2, max].map((v) => (Number.isInteger(v) ? String(v) : v.toFixed(1)));
 });
+
+const burndownOptionBuilder = computed<(palette: ChartThemePalette) => EChartsCoreOption>(() => {
+  const currentDays = days.value;
+  const usePoints = points.value;
+  const dates = currentDays.map((d) => d.date);
+  const remaining = currentDays.map((d) => (usePoints ? d.remainingPoints : d.remainingCount));
+  const ideal = currentDays.map((d) => (usePoints ? d.idealPoints : d.idealCount));
+  const unit = usePoints ? "点" : "条";
+
+  return (palette) => ({
+    backgroundColor: "transparent",
+    tooltip: {
+      trigger: "axis",
+      backgroundColor: palette.tooltipBg,
+      borderColor: palette.tooltipBorder,
+      textStyle: { color: palette.text, fontSize: 12 },
+    },
+    legend: {
+      top: 0,
+      right: 0,
+      textStyle: { color: palette.muted, fontSize: 12 },
+    },
+    grid: { left: 44, right: 20, top: 34, bottom: 28 },
+    xAxis: {
+      type: "category",
+      data: dates,
+      axisLine: { lineStyle: { color: palette.grid } },
+      axisLabel: { color: palette.muted, fontSize: 11 },
+    },
+    yAxis: {
+      type: "value",
+      min: 0,
+      minInterval: 1,
+      splitLine: { lineStyle: { color: palette.grid } },
+      axisLabel: { color: palette.muted, fontSize: 11, formatter: `{value} ${unit}` },
+    },
+    animationDuration: 200,
+    series: [
+      {
+        name: "理想剩余",
+        type: "line",
+        data: ideal,
+        symbol: "none",
+        lineStyle: { color: palette.ideal, width: 2, type: "dashed" },
+        itemStyle: { color: palette.ideal },
+      },
+      {
+        name: "实际剩余",
+        type: "line",
+        data: remaining,
+        smooth: false,
+        symbolSize: 6,
+        lineStyle: { color: palette.primary, width: 3 },
+        itemStyle: { color: palette.primary },
+        areaStyle: { color: "rgba(57, 197, 187, 0.14)" },
+      },
+    ],
+  });
+});
+
+const burndownTableColumns = computed<DataTableColumns<Day>>(() => [
+  { title: "日期", key: "date", width: 130 },
+  {
+    title: points.value ? "实际剩余（点）" : "实际剩余（条）",
+    key: "remaining",
+    align: "right",
+    render: (row) => h("span", { class: "num-cell" }, String(points.value ? row.remainingPoints : row.remainingCount)),
+  },
+  {
+    title: points.value ? "理想剩余（点）" : "理想剩余（条）",
+    key: "ideal",
+    align: "right",
+    render: (row) => h("span", { class: "num-cell" }, String(points.value ? row.idealPoints : row.idealCount)),
+  },
+]);
 
 async function load(): Promise<void> {
   listLoading.value = true;
@@ -285,11 +338,11 @@ useRealtime(pid.value, load);
             </n-flex>
           </template>
           <template #header-extra>
-            <n-flex align="center" :size="14" wrap>
-              <n-flex align="center" :size="12" style="font-size: 12px">
-                <n-flex align="center" :size="6"><span class="legend-swatch actual" /><n-text depth="3">剩余</n-text></n-flex>
-                <n-flex align="center" :size="6"><span class="legend-swatch ideal" /><n-text depth="3">理想</n-text></n-flex>
-              </n-flex>
+            <n-flex align="center" :size="10" wrap>
+              <n-button-group size="small">
+                <n-button :type="burndownViewMode === 'chart' ? 'primary' : 'default'" @click="burndownViewMode = 'chart'">图表</n-button>
+                <n-button data-testid="burndown-toggle-table" :type="burndownViewMode === 'table' ? 'primary' : 'default'" @click="burndownViewMode = 'table'">数据表</n-button>
+              </n-button-group>
               <n-button-group size="small">
                 <n-button :type="!points ? 'primary' : 'default'" @click="points = false">数量</n-button>
                 <n-button data-testid="burndown-toggle-points" :type="points ? 'primary' : 'default'" @click="points = true">点数</n-button>
@@ -298,57 +351,25 @@ useRealtime(pid.value, load);
           </template>
 
           <n-skeleton v-if="burndownLoading" text :repeat="4" />
-          <svg
-            v-else-if="days.length"
-            data-testid="burndown-chart"
-            class="burndown-chart"
-            :viewBox="`0 0 ${chart.width} ${chart.height}`"
-            role="img"
-            aria-label="燃尽图"
-          >
-            <line
-              v-for="tick in chart.yTicks"
-              :key="`grid-${tick.value}`"
-              :x1="chart.left"
-              :x2="chart.width - chart.right"
-              :y1="tick.y"
-              :y2="tick.y"
-              class="chart-grid-line"
-            />
-            <line :x1="chart.left" :x2="chart.left" :y1="chart.top" :y2="chart.height - chart.bottom" class="chart-axis-line" />
-            <line :x1="chart.left" :x2="chart.width - chart.right" :y1="chart.height - chart.bottom" :y2="chart.height - chart.bottom" class="chart-axis-line" />
-            <path v-if="days.length >= 2" :d="chart.ideal" fill="none" stroke="var(--kb-chart-ideal)" stroke-width="2" stroke-dasharray="6 5" />
-            <path v-if="days.length >= 2" :d="chart.remaining" fill="none" stroke="#39C5BB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
-            <circle
-              v-for="(dot, index) in chart.dots"
-              :key="`dot-${index}`"
-              :cx="dot.x"
-              :cy="dot.y"
-              r="3.5"
-              fill="#39C5BB"
-            />
-            <text
-              v-for="tick in chart.yTicks"
-              :key="tick.value"
+          <div v-else-if="days.length && burndownViewMode === 'chart'" data-testid="burndown-chart">
+            <EChartBox :build-option="burndownOptionBuilder" :height="250" aria-label="迭代燃尽折线图" />
+            <span
+              v-for="tick in yTickSummary"
+              :key="`ytick-${tick}`"
               data-testid="burndown-y-tick"
-              :x="chart.left - 10"
-              :y="tick.y + 4"
-              text-anchor="end"
-              class="chart-label"
+              class="sr-only"
             >
-              {{ tick.label }}
-            </text>
-            <text
-              v-for="label in chart.xLabels"
-              :key="`x-${label.text}-${label.anchor}`"
-              :x="label.x"
-              :y="chart.height - 10"
-              :text-anchor="label.anchor"
-              class="chart-label"
-            >
-              {{ label.text }}
-            </text>
-          </svg>
+              {{ tick }}
+            </span>
+          </div>
+          <n-data-table
+            v-else-if="days.length && burndownViewMode === 'table'"
+            data-testid="burndown-data-table"
+            size="small"
+            :columns="burndownTableColumns"
+            :data="days"
+            :row-key="(row: Day) => row.date"
+          />
           <EmptyState v-else :description="burndownError || '暂无燃尽数据；请检查迭代开始和结束日期'" size="small" />
 
           <div v-if="totals" class="approximation">

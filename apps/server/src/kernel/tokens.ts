@@ -20,6 +20,7 @@ import type { TemplateService } from "../services/template-service.js";
 import type { AttachmentService } from "../services/attachment-service.js";
 import type { BulkService } from "../services/bulk-service.js";
 import type { TrashService } from "../services/trash-service.js";
+import type { DashboardService } from "../services/dashboard-service.js";
 import type { GitService } from "../services/git-service.js";
 import type { BackupService } from "../services/backup-service.js";
 import type { BackupScheduler } from "../services/backup-scheduler.js";
@@ -49,6 +50,7 @@ export const TOKENS = {
   attachmentService: createServiceToken<AttachmentService>("mod.attachments.service"),
   bulkService: createServiceToken<BulkService>("mod.bulk.service"),
   trashService: createServiceToken<TrashService>("mod.trash.service"),
+  dashboardService: createServiceToken<DashboardService>("mod.dashboard.service"),
   gitService: createServiceToken<GitService>("mod.git.service"),
   backupService: createServiceToken<BackupService>("mod.backups.service"),
   backupScheduler: createServiceToken<BackupScheduler>("mod.backups.scheduler"),

@@ -65,13 +65,58 @@ export class M5Repo {
 
   public distribution(projectId: string) {
     return this.projects.transaction(projectId, (db) => {
-      const rows = db.prepare("SELECT kind,priority,severity,estimate_pts FROM items WHERE archived_at IS NULL").all() as Array<{ kind: string; priority: number; severity: number | null; estimate_pts: number | null }>;
+      const rows = db
+        .prepare(
+          `SELECT i.kind, i.priority, i.severity, i.estimate_pts, i.status_id, s.name AS status_name, s.position AS status_pos
+           FROM items i
+           JOIN statuses s ON s.id = i.status_id
+           WHERE i.archived_at IS NULL`,
+        )
+        .all() as Array<{
+          kind: string;
+          priority: number;
+          severity: number | null;
+          estimate_pts: number | null;
+          status_id: string;
+          status_name: string;
+          status_pos: number;
+        }>;
       const aggregate = (key: (row: typeof rows[number]) => string) => {
         const map = new Map<string, { name: string; count: number; points: number; missingEstimate: number }>();
-        for (const row of rows) { const name = key(row); const entry = map.get(name) ?? { name, count: 0, points: 0, missingEstimate: 0 }; entry.count += 1; entry.points += row.estimate_pts ?? 0; if (row.estimate_pts === null) entry.missingEstimate += 1; map.set(name, entry); }
+        for (const row of rows) {
+          const name = key(row);
+          const entry = map.get(name) ?? { name, count: 0, points: 0, missingEstimate: 0 };
+          entry.count += 1;
+          entry.points += row.estimate_pts ?? 0;
+          if (row.estimate_pts === null) entry.missingEstimate += 1;
+          map.set(name, entry);
+        }
         return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
       };
-      return { byKind: aggregate((row) => row.kind), byPriority: aggregate((row) => String(row.priority)), bySeverity: aggregate((row) => row.severity === null ? "none" : String(row.severity)), missingEstimate: rows.filter((row) => row.estimate_pts === null).length };
+      const statusMap = new Map<string, { name: string; pos: number; count: number; points: number; missingEstimate: number }>();
+      for (const row of rows) {
+        const entry = statusMap.get(row.status_id) ?? {
+          name: row.status_name,
+          pos: row.status_pos,
+          count: 0,
+          points: 0,
+          missingEstimate: 0,
+        };
+        entry.count += 1;
+        entry.points += row.estimate_pts ?? 0;
+        if (row.estimate_pts === null) entry.missingEstimate += 1;
+        statusMap.set(row.status_id, entry);
+      }
+      const byStatus = [...statusMap.values()]
+        .sort((a, b) => a.pos - b.pos)
+        .map(({ name, count, points, missingEstimate }) => ({ name, count, points, missingEstimate }));
+      return {
+        byKind: aggregate((row) => row.kind),
+        byPriority: aggregate((row) => String(row.priority)),
+        bySeverity: aggregate((row) => (row.severity === null ? "none" : String(row.severity))),
+        byStatus,
+        missingEstimate: rows.filter((row) => row.estimate_pts === null).length,
+      };
     });
   }
 

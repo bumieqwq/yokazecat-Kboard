@@ -44,6 +44,8 @@ addCollection({
     subtask: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><rect width="5.5" height="5.5" x="3.75" y="3.75" rx="1"/><rect width="5.5" height="5.5" x="14.75" y="14.75" rx="1"/><rect width="5.5" height="5.5" x="14.75" y="4.75" rx="1"/><path d="M6.5 9.25v8.25h8.25M6.5 11.5h4.25v-4h4"/></g>' },
     link: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M10.25 13.75a4.25 4.25 0 0 0 6.01 0l2.49-2.49a4.25 4.25 0 0 0-6.01-6.01l-1.42 1.42m2.43 3.58a4.25 4.25 0 0 0-6.01 0l-2.49 2.49a4.25 4.25 0 0 0 6.01 6.01l1.42-1.42"/>' },
     eye: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M2.75 12s3.5-6.25 9.25-6.25S21.25 12 21.25 12s-3.5 6.25-9.25 6.25S2.75 12 2.75 12Z"/><circle cx="12" cy="12" r="2.75"/></g>' },
+    focus: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><circle cx="12" cy="12" r="8.25"/><circle cx="12" cy="12" r="4.25"/><circle cx="12" cy="12" r="1" fill="currentColor"/></g>' },
+    "check-square": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><rect width="16.5" height="16.5" x="3.75" y="3.75" rx="2"/><path d="m8.25 12.25l2.5 2.5l5-5.5"/></g>' },
   },
 });
 </script>

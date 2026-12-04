@@ -20,6 +20,7 @@ import {
 import { kbApi } from "../api";
 import BoardColumn from "../components/BoardColumn.vue";
 import BoardColumnManagerModal from "../components/BoardColumnManagerModal.vue";
+import BulkActionPanel from "../components/BulkActionPanel.vue";
 import CreateItemDialog from "../components/CreateItemDialog.vue";
 import ItemDrawer from "../components/ItemDrawer.vue";
 import EmptyState from "../components/EmptyState.vue";
@@ -482,6 +483,38 @@ async function openItemByKey(key: string): Promise<void> {
   }
 }
 
+const multiSelectMode = ref(false);
+const selectedBoardKeys = ref<string[]>([]);
+
+function toggleBoardSelectMode(): void {
+  multiSelectMode.value = !multiSelectMode.value;
+  if (!multiSelectMode.value) selectedBoardKeys.value = [];
+}
+
+function toggleSelectBoardItem(item: Item): void {
+  if (!multiSelectMode.value) multiSelectMode.value = true;
+  if (selectedBoardKeys.value.includes(item.key)) {
+    selectedBoardKeys.value = selectedBoardKeys.value.filter((k) => k !== item.key);
+  } else {
+    selectedBoardKeys.value = [...selectedBoardKeys.value, item.key];
+  }
+}
+
+function clearBoardSelection(): void {
+  selectedBoardKeys.value = [];
+  multiSelectMode.value = false;
+}
+
+const bulkStatusOptions = computed(() =>
+  board.columns.value.map((c) => ({ label: c.name, value: c.id })),
+);
+const bulkSprintOptions = computed(() =>
+  sprints.value.map((s) => ({ label: s.name, value: s.id })),
+);
+const bulkReleaseOptions = computed(() =>
+  releases.value.map((r) => ({ label: r.name, value: r.id })),
+);
+
 function createShortcut(): void { openCreate(board.columns.value[0]?.id ?? ""); }
 function refreshShortcut(): void { void board.load(); }
 function escapeShortcut(): void {
@@ -514,6 +547,16 @@ onBeforeUnmount(() => {
           <n-button secondary data-testid="manage-columns-button" aria-label="管理看板状态列" @click="columnManagerOpen = true">
             <template #icon><KbIcon name="iconoven:sliders" :size="16" /></template>
             管理列
+          </n-button>
+          <n-button
+            :type="multiSelectMode ? 'primary' : 'default'"
+            :secondary="!multiSelectMode"
+            data-testid="board-multiselect-toggle"
+            aria-label="批量多选"
+            @click="toggleBoardSelectMode"
+          >
+            <template #icon><KbIcon name="iconoven:check-square" :size="16" /></template>
+            {{ multiSelectMode ? `退出多选（${selectedBoardKeys.length}）` : "多选" }}
           </n-button>
           <n-tooltip>
             <template #trigger>
@@ -683,10 +726,13 @@ onBeforeUnmount(() => {
               :filtered="activeFilter"
               :status-options="statusOptions"
               :inline-create-enabled="false"
+              :select-mode="multiSelectMode"
+              :selected-keys="selectedBoardKeys"
               @create="openCreate"
               @open="selected = $event; drawer = true"
               @drop="move"
               @quick-action="handleCardQuickAction"
+              @toggle-select="toggleSelectBoardItem"
             />
           </div>
         </div>
@@ -711,12 +757,15 @@ onBeforeUnmount(() => {
           :collapsed="groupBy === 'status' && Boolean(collapsedColumns[column.id])"
           :inline-create-enabled="true"
           :status-options="statusOptions"
+          :select-mode="multiSelectMode"
+          :selected-keys="selectedBoardKeys"
           @toggle-collapse="toggleColumnCollapse"
           @create="openCreate"
           @inline-create="handleInlineCreate"
           @open="selected = $event; drawer = true"
           @drop="move"
           @quick-action="handleCardQuickAction"
+          @toggle-select="toggleSelectBoardItem"
         />
       </div>
     </n-scrollbar>
@@ -789,6 +838,18 @@ onBeforeUnmount(() => {
       :status-name="board.columns.value.find((column) => column.id === createStatus)?.name ?? ''"
       @submit="createItem"
     />
+    <BulkActionPanel
+      :project-id="projectId"
+      :selected-keys="selectedBoardKeys"
+      :statuses="bulkStatusOptions"
+      :sprints="bulkSprintOptions"
+      :releases="bulkReleaseOptions"
+      :fields="fields"
+      :floating="true"
+      @clear="clearBoardSelection"
+      @applied="board.load()"
+    />
+
     <ItemDrawer :show="drawer" :project-id="projectId" :item="selected" @update:show="onDrawerShowChange" @changed="board.load()" @navigate="openItemByKey" />
   </n-layout-content>
 </template>

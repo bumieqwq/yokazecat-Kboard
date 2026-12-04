@@ -6,6 +6,7 @@ import { sprintsWebModule } from "./sprints";
 import { releasesWebModule } from "./releases";
 import { milestonesWebModule, reportsWebModule } from "./reports";
 import { inboxWebModule } from "./inbox";
+import { dashboardWebModule } from "./dashboard";
 import { settingsWebModule } from "./settings";
 import { trashWebModule } from "./trash";
 import { backupsWebModule } from "./backups";
@@ -21,6 +22,7 @@ export const BUILTIN_WEB_MODULES: readonly WebModule[] = [
   milestonesWebModule,
   reportsWebModule,
   inboxWebModule,
+  dashboardWebModule,
   settingsWebModule,
   trashWebModule,
   backupsWebModule,

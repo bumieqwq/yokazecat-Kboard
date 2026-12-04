@@ -410,3 +410,39 @@ export interface BulkPreviewResponseDto {
   planned: Array<{ key: string; before: unknown; after: unknown }>;
   failures: Array<{ key: string; code: string }>;
 }
+
+export interface DashboardItemDto {
+  projectId: string;
+  projectName: string;
+  projectColor: string;
+  key: string;
+  title: string;
+  kind: ItemKind;
+  statusId: string;
+  statusName: string;
+  statusCategory: StatusCategory;
+  priority: Priority;
+  dueDate: string | null;
+  updatedAt: string;
+}
+
+export interface DashboardTodayDto {
+  date: string;
+  summary: {
+    activeProjects: number;
+    overdueCount: number;
+    dueTodayCount: number;
+    dueWeekCount: number;
+    inProgressCount: number;
+    highPriorityCount: number;
+  };
+  groups: {
+    overdue: DashboardItemDto[];
+    dueToday: DashboardItemDto[];
+    dueThisWeek: DashboardItemDto[];
+    inProgress: DashboardItemDto[];
+    highPriority: DashboardItemDto[];
+  };
+  projectStatuses: Record<string, Array<{ id: string; name: string; category: StatusCategory }>>;
+  warnings: Array<{ projectId: string; projectName: string; reason: string }>;
+}

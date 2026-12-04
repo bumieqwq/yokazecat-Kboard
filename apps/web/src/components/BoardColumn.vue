@@ -20,12 +20,15 @@ const props = withDefaults(
     collapsible?: boolean;
     inlineCreateEnabled?: boolean;
     statusOptions?: Array<{ id: string; name: string }>;
+    selectMode?: boolean;
+    selectedKeys?: readonly string[];
   }>(),
   {
     filtered: false,
     collapsed: false,
     collapsible: false,
     inlineCreateEnabled: false,
+    selectMode: false,
   },
 );
 
@@ -36,6 +39,7 @@ const emit = defineEmits<{
   (event: "open", item: Item): void;
   (event: "drop", itemKey: string, columnId: string, beforeKey?: string): void;
   (event: "quick-action", item: Item, action: CardQuickAction): void;
+  (event: "toggle-select", item: Item): void;
 }>();
 
 const wipExceeded = computed(() =>
@@ -189,9 +193,12 @@ function computeSlaState(item: Item): string | null {
           :item="item"
           :sla-state="computeSlaState(item)"
           :status-options="statusOptions"
+          :select-mode="selectMode"
+          :selected="selectedKeys?.includes(item.key)"
           @open="emit('open', $event)"
           @dragstart="start"
           @quick-action="(targetItem, action) => emit('quick-action', targetItem, action)"
+          @toggle-select="emit('toggle-select', $event)"
         />
       </div>
       <EmptyState
