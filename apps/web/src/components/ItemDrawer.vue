@@ -10,10 +10,13 @@ import ItemAttachments from "./ItemAttachments.vue";
 import ItemSubissuesSection from "./ItemSubissuesSection.vue";
 import MarkdownEditor from "./MarkdownEditor.vue";
 import MarkdownPreview from "./MarkdownPreview.vue";
+import { buildItemAiContextMarkdown } from "../utils/aiContext";
+import type { RecurringFrequency } from "../api/types";
 
 const attachmentsEnabled = computed(() => webModules.isEnabled("mod.attachments"));
 const slaEnabled = computed(() => webModules.isEnabled("mod.sla"));
 const gitEnabled = computed(() => webModules.isEnabled("mod.git"));
+const recurringEnabled = computed(() => webModules.isEnabled("mod.recurring"));
 
 const props = defineProps<{ show: boolean; projectId: string; item: Item | null }>();
 const emit = defineEmits<{
@@ -37,6 +40,11 @@ const customFields = ref<CustomField[]>([]);
 const fieldValues = ref<Record<string, unknown>>({});
 const candidateItems = ref<Array<{ key: string; title: string }>>([]);
 const parentUpdating = ref(false);
+const recurringModal = ref(false);
+const recurringFrequency = ref<RecurringFrequency>("weekly");
+const recurringInterval = ref(1);
+const recurringTitle = ref("");
+const recurringSaving = ref(false);
 const statusOptions = ref<Array<{ label: string; value: string }>>([
   { label: "待排期", value: "backlog" },
   { label: "待开始", value: "unstarted" },
@@ -298,6 +306,62 @@ async function changeStatus(statusId: string): Promise<void> {
     formError.value = cause instanceof Error ? cause.message : "状态更新失败";
   }
 }
+
+async function copyAiContext(): Promise<void> {
+  const detail = data.detail.value;
+  if (!detail) return;
+  const statusName =
+    statusOptions.value.find((s) => s.value === detail.statusId)?.label ?? detail.statusId;
+  const markdown = buildItemAiContextMarkdown({
+    detail,
+    statusName,
+    checklist: data.checklist.value,
+    comments: data.comments.value,
+    commits: data.commits.value,
+  });
+  try {
+    await navigator.clipboard.writeText(markdown);
+    message.success(`已复制 ${detail.key} 的 AI 上下文（Markdown）`);
+  } catch {
+    message.warning("浏览器未允许写入剪贴板，请检查权限后重试");
+  }
+}
+
+function openSetRecurring(): void {
+  const detail = data.detail.value;
+  if (!detail) return;
+  recurringFrequency.value = "weekly";
+  recurringInterval.value = 1;
+  recurringTitle.value = `${detail.title} {{date}}`;
+  recurringModal.value = true;
+}
+
+async function saveItemRecurring(): Promise<void> {
+  const detail = data.detail.value;
+  if (!detail || !recurringTitle.value.trim() || recurringSaving.value) return;
+  recurringSaving.value = true;
+  try {
+    await kbApi.recurring.create(props.projectId, {
+      name: `${detail.title} 周期规则`,
+      frequency: recurringFrequency.value,
+      intervalValue: Math.max(1, recurringInterval.value || 1),
+      sourceItemKey: detail.key,
+      titleTemplate: recurringTitle.value.trim(),
+      kind: detail.kind,
+      statusId: detail.statusId,
+      priority: detail.priority,
+      body: detail.body,
+      checklist: data.checklist.value.map((entry) => entry.content),
+    });
+    recurringModal.value = false;
+    await refreshDetailSilent();
+    message.success("已为该条目创建周期性任务规则");
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "创建周期规则失败");
+  } finally {
+    recurringSaving.value = false;
+  }
+}
 </script>
 
 <template>
@@ -338,6 +402,54 @@ async function changeStatus(statusId: string): Promise<void> {
       <n-skeleton v-if="data.loading.value" text :repeat="6" />
 
       <n-space v-else-if="data.detail.value" vertical :size="12">
+        <n-flex align="center" justify="space-between" :size="8" wrap class="drawer-action-strip">
+          <n-flex align="center" :size="6" wrap>
+            <n-tag
+              v-if="data.detail.value.modifiedByAgent"
+              size="small"
+              :bordered="false"
+              type="info"
+              data-testid="drawer-agent-badge"
+            >
+              <template #icon><KbIcon name="iconoven:robot" :size="13" /></template>
+              Agent 已修改（{{ data.detail.value.lastAgentActor ?? "MCP" }}）
+            </n-tag>
+            <n-tag
+              v-if="data.detail.value.recurringRuleId"
+              size="small"
+              :bordered="false"
+              type="success"
+              data-testid="drawer-recurring-badge"
+            >
+              <template #icon><KbIcon name="iconoven:repeat" :size="13" /></template>
+              周期任务
+            </n-tag>
+          </n-flex>
+          <n-flex align="center" :size="6">
+            <n-button
+              v-if="recurringEnabled"
+              size="tiny"
+              secondary
+              data-testid="drawer-set-recurring-button"
+              aria-label="设为周期任务"
+              @click="openSetRecurring"
+            >
+              <template #icon><KbIcon name="iconoven:repeat" :size="14" /></template>
+              设为周期
+            </n-button>
+            <n-button
+              size="tiny"
+              secondary
+              data-testid="copy-ai-context-button"
+              aria-label="复制 AI 上下文"
+              @click="copyAiContext"
+            >
+              <template #icon><KbIcon name="iconoven:copy" :size="14" /></template>
+              复制 AI 上下文
+            </n-button>
+          </n-flex>
+        </n-flex>
+
         <n-descriptions bordered label-placement="left" :label-width="92" :column="1" size="small">
           <n-descriptions-item label="状态">
             <n-select :consistent-menu-width="false" :value="data.detail.value.statusId" :options="statusOptions" @update:value="changeStatus" />
@@ -616,9 +728,19 @@ async function changeStatus(statusId: string): Promise<void> {
             <n-timeline-item
               v-for="activity in data.activities.value"
               :key="activity.id"
-              :title="activityText(activity.verb)"
+              :type="activity.actorType === 'agent' ? 'info' : 'default'"
               :time="formatDate(activity.createdAt)"
-            />
+            >
+              <template #header>
+                <n-flex align="center" :size="6" wrap>
+                  <span>{{ activityText(activity.verb) }}</span>
+                  <n-tag v-if="activity.actorType === 'agent'" size="tiny" :bordered="false" type="info">
+                    <template #icon><KbIcon name="iconoven:robot" :size="11" /></template>
+                    {{ activity.actorId || "Agent" }}
+                  </n-tag>
+                </n-flex>
+              </template>
+            </n-timeline-item>
           </n-timeline>
         </n-card>
 
@@ -637,6 +759,39 @@ async function changeStatus(statusId: string): Promise<void> {
       </n-space>
     </n-drawer-content>
   </n-drawer>
+
+  <n-modal
+    :show="recurringModal"
+    preset="card"
+    title="设为周期性任务"
+    class="settings-modal"
+    :mask-closable="!recurringSaving"
+    @update:show="recurringModal = $event"
+  >
+    <n-form label-placement="top" @submit.prevent="saveItemRecurring">
+      <n-form-item label="重复频率">
+        <n-select
+          v-model:value="recurringFrequency"
+          :options="[
+            { label: '每天', value: 'daily' },
+            { label: '每周', value: 'weekly' },
+            { label: '每月', value: 'monthly' },
+            { label: '完成后生成下一期', value: 'after_complete' },
+          ]"
+        />
+      </n-form-item>
+      <n-form-item v-if="recurringFrequency !== 'after_complete'" label="间隔步长">
+        <n-input-number v-model:value="recurringInterval" :min="1" :max="365" style="width: 100%" />
+      </n-form-item>
+      <n-form-item label="标题模板（支持 {{date}} / {{week}}）" required>
+        <n-input v-model:value="recurringTitle" placeholder="例如：周度巡检 {{date}}" />
+      </n-form-item>
+      <n-space justify="end" :size="10">
+        <n-button :disabled="recurringSaving" @click="recurringModal = false">取消</n-button>
+        <n-button type="primary" :loading="recurringSaving" @click="saveItemRecurring">保存周期规则</n-button>
+      </n-space>
+    </n-form>
+  </n-modal>
 </template>
 
 <script lang="ts">
@@ -652,6 +807,7 @@ function activityText(verb: string): string {
       "item.created": "创建了条目",
       "item.updated": "更新了条目",
       "item.moved": "移动了条目",
+      "item.archived": "归档了条目",
       "item.parent_changed": "更新了父子关系",
       "comment.created": "添加了评论",
       "label.attached": "添加了标签",
@@ -660,6 +816,9 @@ function activityText(verb: string): string {
       "checklist.toggled": "更新了清单项",
       "attachment.created": "上传了附件",
       "attachment.deleted": "删除了附件",
+      "recurring.triggered": "周期任务自动生成",
+      "automation.ran": "自动化规则执行",
+      "agent.rolled_back": "回滚了 Agent 变更",
     } as Record<string, string>)[verb] ?? "更新了内容"
   );
 }

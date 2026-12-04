@@ -167,6 +167,28 @@ function labelColor(color: string): { color: string; borderColor: string; textCo
 
       <n-flex align="center" :size="6" wrap>
         <n-tag v-if="item.priority > 0" size="small" :bordered="false" :type="priorityType">{{ priorities[item.priority] }}</n-tag>
+        <n-tooltip v-if="item.modifiedByAgent">
+          <template #trigger>
+            <n-tag
+              size="small"
+              :bordered="false"
+              type="info"
+              :data-testid="`card-agent-badge-${item.key}`"
+            >
+              <template #icon><KbIcon name="iconoven:robot" :size="12" /></template>
+              Agent
+            </n-tag>
+          </template>
+          最近由 Agent（{{ item.lastAgentActor ?? "MCP" }}）修改
+        </n-tooltip>
+        <n-tooltip v-if="item.recurringRuleId">
+          <template #trigger>
+            <span class="subtask-badge" :data-testid="`card-recurring-${item.key}`">
+              <KbIcon name="iconoven:repeat" :size="13" />
+            </span>
+          </template>
+          已关联周期性任务规则
+        </n-tooltip>
         <SlaBadge :kind="item.kind" :state="slaState ?? null" />
         <n-tag
           v-for="label in visibleLabels"

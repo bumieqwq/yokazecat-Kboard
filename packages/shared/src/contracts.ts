@@ -1,4 +1,12 @@
-import type { ItemKind, ItemSortField, Priority, SortDirection, StatusCategory } from "./schema.js";
+import type {
+  AutomationTrigger,
+  ItemKind,
+  ItemSortField,
+  Priority,
+  RecurringFrequency,
+  SortDirection,
+  StatusCategory,
+} from "./schema.js";
 
 /** RFC 7807 Problem Details 响应契约。 */
 export interface ProblemDetails {
@@ -98,6 +106,9 @@ export interface ItemDto {
   labels?: LabelDto[];
   commentCount?: number;
   customFieldValues?: Record<string, string>;
+  modifiedByAgent?: boolean;
+  lastAgentActor?: string | null;
+  recurringRuleId?: string | null;
 }
 
 export interface TrashedItemDto {
@@ -195,6 +206,8 @@ export interface ActivityDto {
   verb: string;
   data: Record<string, unknown>;
   createdAt: string;
+  actorType?: "user" | "agent" | "system";
+  actorId?: string | null;
 }
 
 export interface CommitDto {
@@ -289,14 +302,21 @@ export type AutomationActionType =
   | "set_severity"
   | "set_field"
   | "add_label"
-  | "comment";
+  | "comment"
+  | "move_status"
+  | "set_sprint_active"
+  | "apply_template_checklist";
 
 export interface AutomationRuleDto {
   id: string;
   name: string;
   enabled: boolean;
-  trigger: string;
-  condition: { all: Array<{ field: string; op: string; value: unknown }> };
+  trigger: AutomationTrigger | string;
+  condition: {
+    all: Array<{ field: string; op: string; value: unknown }>;
+    withinHours?: number;
+    staleDays?: number;
+  };
   actions: Array<{
     type: AutomationActionType;
     priority?: number;
@@ -305,6 +325,9 @@ export interface AutomationRuleDto {
     value?: unknown;
     label?: string;
     body?: string;
+    statusId?: string;
+    templateId?: string;
+    items?: string[];
   }>;
   position: number;
 }
@@ -445,4 +468,54 @@ export interface DashboardTodayDto {
   };
   projectStatuses: Record<string, Array<{ id: string; name: string; category: StatusCategory }>>;
   warnings: Array<{ projectId: string; projectName: string; reason: string }>;
+}
+
+export interface RecurringRuleDto {
+  id: string;
+  name: string;
+  enabled: boolean;
+  frequency: RecurringFrequency;
+  intervalValue: number;
+  dayOfWeek: number | null;
+  dayOfMonth: number | null;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  sourceItemId: string | null;
+  sourceItemKey: string | null;
+  titleTemplate: string;
+  kind: ItemKind;
+  statusId: string;
+  priority: Priority;
+  body: string;
+  checklist: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AgentChangeSnapshotStateDto {
+  title?: string;
+  body?: string;
+  statusId?: string;
+  priority?: Priority;
+  severity?: number | null;
+  dueDate?: string | null;
+  sprintId?: string | null;
+  releaseId?: string | null;
+  parentId?: string | null;
+  archivedAt?: string | null;
+}
+
+export interface AgentChangeDto {
+  id: string;
+  projectId: string;
+  projectName: string;
+  itemId: string;
+  itemKey: string;
+  itemTitle: string;
+  actorId: string;
+  verb: string;
+  before: AgentChangeSnapshotStateDto | null;
+  after: AgentChangeSnapshotStateDto | null;
+  rolledBackAt: string | null;
+  createdAt: string;
 }

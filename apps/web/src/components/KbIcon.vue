@@ -46,6 +46,8 @@ addCollection({
     eye: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M2.75 12s3.5-6.25 9.25-6.25S21.25 12 21.25 12s-3.5 6.25-9.25 6.25S2.75 12 2.75 12Z"/><circle cx="12" cy="12" r="2.75"/></g>' },
     focus: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><circle cx="12" cy="12" r="8.25"/><circle cx="12" cy="12" r="4.25"/><circle cx="12" cy="12" r="1" fill="currentColor"/></g>' },
     "check-square": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><rect width="16.5" height="16.5" x="3.75" y="3.75" rx="2"/><path d="m8.25 12.25l2.5 2.5l5-5.5"/></g>' },
+    robot: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><rect width="15.5" height="11.5" x="4.25" y="7.75" rx="2.5"/><path d="M12 3.75v4m-2.5-4h5M2.25 12.5h2m15.5 0h2m-12.5 3.25h5.5"/><circle cx="9.25" cy="12.25" r=".75" fill="currentColor"/><circle cx="14.75" cy="12.25" r=".75" fill="currentColor"/></g>' },
+    play: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7.25 5.25v13.5l11.25-6.75Z"/>' },
   },
 });
 </script>

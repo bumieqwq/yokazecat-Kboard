@@ -218,6 +218,9 @@ export class ItemRepo {
     children: ItemSummaryDto[];
     subtaskProgress: SubtaskProgressDto;
     references: ItemReferencesDto;
+    modifiedByAgent: boolean;
+    lastAgentActor: string | null;
+    recurringRuleId: string | null;
   } {
     return this.projects.withConnection(projectId, (database) => {
       const row = database
@@ -267,6 +270,18 @@ export class ItemRepo {
         done: children.filter((child) => child.statusCategory === "completed").length,
       };
       const references = queryItemReferences(database, row.id);
+      const agentRow = database
+        .prepare(
+          `SELECT actor_id FROM agent_change_snapshots
+           WHERE item_id=? AND rolled_back_at IS NULL
+           ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+        )
+        .get(row.id) as { actor_id: string } | undefined;
+      const recurringRow = database
+        .prepare(
+          "SELECT id FROM recurring_rules WHERE enabled=1 AND source_item_id=? ORDER BY created_at DESC LIMIT 1",
+        )
+        .get(row.id) as { id: string } | undefined;
       return {
         ...mapItem(row),
         labels,
@@ -278,6 +293,9 @@ export class ItemRepo {
         children,
         subtaskProgress,
         references,
+        modifiedByAgent: Boolean(agentRow),
+        lastAgentActor: agentRow?.actor_id ?? null,
+        recurringRuleId: recurringRow?.id ?? null,
       };
     });
   }
@@ -453,12 +471,12 @@ export class ItemRepo {
     projectId: string,
     key: string,
     now: string,
-    onWrite?: (database: Database.Database, itemId: string) => void,
+    onWrite?: (database: Database.Database, itemId: string, previous: ItemRow) => void,
   ): void {
     this.projects.transaction(projectId, (database) => {
       const row = database
-        .prepare("SELECT id FROM items WHERE key=? AND archived_at IS NULL")
-        .get(key) as { id: string } | undefined;
+        .prepare("SELECT * FROM items WHERE key=? AND archived_at IS NULL")
+        .get(key) as ItemRow | undefined;
       if (!row) throw itemNotFound();
       const result = database
         .prepare(
@@ -466,7 +484,7 @@ export class ItemRepo {
         )
         .run(now, now, key);
       if (result.changes === 0) throw itemNotFound();
-      onWrite?.(database, row.id);
+      onWrite?.(database, row.id, row);
     });
   }
 

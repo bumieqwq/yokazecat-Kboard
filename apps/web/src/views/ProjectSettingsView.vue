@@ -4,7 +4,9 @@ import { useMessage } from "naive-ui";
 import { useRoute } from "vue-router";
 import { kbApi } from "../api";
 import type { AutomationActionType as ActionType, AutomationRule, CustomField, FieldType, ItemKind, ItemTemplate } from "../api/types";
+import { webModules } from "../modules";
 import EmptyState from "../components/EmptyState.vue";
+import RecurringTabPanel from "../components/RecurringTabPanel.vue";
 
 interface RuleCondition { field: string; op: string; value: string }
 interface RuleActionForm { type: ActionType; field: string; value: string }
@@ -12,12 +14,15 @@ interface RuleActionForm { type: ActionType; field: string; value: string }
 const route = useRoute();
 const message = useMessage();
 const pid = computed(() => String(route.params.pid));
-const activeTab = ref<"fields" | "automation">("fields");
+const recurringEnabled = computed(() => webModules.isEnabled("mod.recurring"));
+const activeTab = ref<"fields" | "automation" | "recurring">("fields");
 const fields = ref<CustomField[]>([]);
 const rules = ref<AutomationRule[]>([]);
 const templates = ref<ItemTemplate[]>([]);
+const statuses = ref<Array<{ id: string; name: string }>>([]);
 const loading = ref(false);
 const loadError = ref("");
+const runningScheduled = ref(false);
 
 const fieldModal = ref(false);
 const editField = ref<CustomField | null>(null);
@@ -31,6 +36,8 @@ const fieldSaving = ref(false);
 const ruleModal = ref(false);
 const ruleName = ref("");
 const ruleTrigger = ref("item.status_changed");
+const ruleWithinHours = ref(24);
+const ruleStaleDays = ref(7);
 const ruleConditions = ref<RuleCondition[]>([]);
 const ruleActions = ref<RuleActionForm[]>([{ type: "add_label", field: "", value: "" }]);
 const ruleSaving = ref(false);
@@ -45,7 +52,23 @@ const templateSaving = ref(false);
 
 const kindLabels: Record<string, string> = { task: "任务", bug: "缺陷", feature: "功能", story: "用户故事", chore: "维护", spike: "调研", doc: "文档" };
 const typeOptions = [{ label: "文本", value: "text" }, { label: "数字", value: "number" }, { label: "单选", value: "select" }, { label: "日期", value: "date" }];
-const triggerOptions = [{ label: "条目创建时", value: "item.created" }, { label: "状态变更时", value: "item.status_changed" }, { label: "字段变更时", value: "item.field_changed" }];
+const triggerOptions = [
+  { label: "条目创建时", value: "item.created" },
+  { label: "状态变更时", value: "item.status_changed" },
+  { label: "字段变更时", value: "item.field_changed" },
+  { label: "临近截止时", value: "schedule.due_soon" },
+  { label: "长期停滞时", value: "schedule.stale" },
+];
+const statusOptions = computed(() =>
+  statuses.value.length
+    ? statuses.value.map((s) => ({ label: s.name, value: s.id }))
+    : [
+        { label: "待排期", value: "backlog" },
+        { label: "待开始", value: "unstarted" },
+        { label: "进行中", value: "started" },
+        { label: "已完成", value: "completed" },
+      ],
+);
 const conditionFields = computed(() => [
   { label: "类型", value: "kind" },
   { label: "优先级", value: "priority" },
@@ -68,6 +91,9 @@ const actionOptions = [
   { label: "设置字段", value: "set_field" },
   { label: "添加标签", value: "add_label" },
   { label: "添加评论", value: "comment" },
+  { label: "移动到状态", value: "move_status" },
+  { label: "加入活跃迭代", value: "set_sprint_active" },
+  { label: "套用检查清单", value: "apply_template_checklist" },
 ];
 
 const sortedFields = computed(() => [...fields.value].sort((a, b) => a.position - b.position));
@@ -76,14 +102,16 @@ async function load(): Promise<void> {
   loading.value = true;
   loadError.value = "";
   try {
-    const [fieldData, ruleData, templateData] = await Promise.all([
+    const [fieldData, ruleData, templateData, boardData] = await Promise.all([
       kbApi.fields.list(pid.value),
       kbApi.automation.list(pid.value),
       kbApi.templates.list(pid.value),
+      kbApi.board.get(pid.value).catch(() => ({ columns: [] })),
     ]);
     fields.value = fieldData.fields;
     rules.value = ruleData.rules;
     templates.value = templateData.templates;
+    statuses.value = boardData.columns.map((c) => ({ id: c.id, name: c.name }));
   } catch (cause: unknown) {
     loadError.value = cause instanceof Error ? cause.message : "读取项目设置失败";
   } finally {
@@ -183,6 +211,8 @@ async function moveField(field: CustomField, delta: number): Promise<void> {
 function openRuleCreate(): void {
   ruleName.value = "";
   ruleTrigger.value = "item.status_changed";
+  ruleWithinHours.value = 24;
+  ruleStaleDays.value = 7;
   ruleConditions.value = [];
   ruleActions.value = [{ type: "add_label", field: "", value: "" }];
   ruleModal.value = true;
@@ -192,7 +222,11 @@ function addAction(): void { if (ruleActions.value.length < 3) ruleActions.value
 function onActionTypeChange(action: RuleActionForm, nextType: ActionType): void {
   action.type = nextType;
   action.field = "";
-  action.value = nextType === "set_priority" ? "2" : nextType === "set_severity" ? "2" : "";
+  if (nextType === "set_priority") action.value = "2";
+  else if (nextType === "set_severity") action.value = "2";
+  else if (nextType === "move_status") action.value = statusOptions.value[0]?.value ?? "started";
+  else if (nextType === "set_sprint_active") action.value = "active";
+  else action.value = "";
 }
 
 function serializeAction(action: RuleActionForm): AutomationRule["actions"][number] {
@@ -204,11 +238,25 @@ function serializeAction(action: RuleActionForm): AutomationRule["actions"][numb
     return { type: action.type, field: action.field, value };
   }
   if (action.type === "add_label") return { type: action.type, label: action.value };
+  if (action.type === "move_status") return { type: action.type, statusId: action.value };
+  if (action.type === "set_sprint_active") return { type: action.type };
+  if (action.type === "apply_template_checklist") {
+    const items = action.value
+      .split(/[\n,，]/)
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+    return { type: action.type, items };
+  }
   return { type: action.type, body: action.value };
 }
 
 async function createRule(): Promise<void> {
-  if (!ruleName.value.trim() || ruleActions.value.some((action) => !action.value.trim() || (action.type === "set_field" && !action.field))) {
+  const invalidAction = ruleActions.value.some((action) => {
+    if (action.type === "set_sprint_active") return false;
+    if (action.type === "set_field") return !action.field || !action.value.trim();
+    return !action.value.trim();
+  });
+  if (!ruleName.value.trim() || invalidAction) {
     message.error("请补全规则名称和动作内容");
     return;
   }
@@ -225,6 +273,8 @@ async function createRule(): Promise<void> {
           const value = item.op === "in" ? parts.map((part) => (numeric ? Number(part) : part)) : numeric ? Number(item.value) : item.value;
           return { field: item.field, op: item.op, value };
         }),
+      ...(ruleTrigger.value === "schedule.due_soon" ? { withinHours: Math.max(1, ruleWithinHours.value || 24) } : {}),
+      ...(ruleTrigger.value === "schedule.stale" ? { staleDays: Math.max(1, ruleStaleDays.value || 7) } : {}),
     };
     await kbApi.automation.create(pid.value, {
       name: ruleName.value.trim(),
@@ -241,6 +291,22 @@ async function createRule(): Promise<void> {
     message.error(cause instanceof Error ? cause.message : "创建自动化规则失败");
   } finally {
     ruleSaving.value = false;
+  }
+}
+
+async function runScheduledRules(): Promise<void> {
+  runningScheduled.value = true;
+  try {
+    const res = await kbApi.automation.runScheduled(pid.value);
+    message.success(
+      res.matched > 0
+        ? `定时规则执行完成：命中 ${res.matched} 个条目，执行 ${res.actionsRun} 个动作`
+        : "已检查全部定时规则，当前无新增命中条目",
+    );
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "执行定时规则失败");
+  } finally {
+    runningScheduled.value = false;
   }
 }
 
@@ -262,7 +328,26 @@ function actionSummary(action: AutomationRule["actions"][number]): string {
   if (action.type === "set_severity") return `严重度 → S${action.severity}`;
   if (action.type === "set_field") return `字段 ${action.field} → ${String(action.value ?? "")}`;
   if (action.type === "add_label") return `添加标签「${action.label ?? ""}」`;
+  if (action.type === "move_status") {
+    const name = statusOptions.value.find((s) => s.value === action.statusId)?.label ?? action.statusId ?? "";
+    return `移动至「${name}」`;
+  }
+  if (action.type === "set_sprint_active") return "加入活跃迭代";
+  if (action.type === "apply_template_checklist") {
+    return `套用检查清单（${action.items?.length ?? 0} 项）`;
+  }
   return "添加评论";
+}
+
+function triggerSummary(rule: AutomationRule): string {
+  const base = triggerOptions.find((option) => option.value === rule.trigger)?.label ?? rule.trigger;
+  if (rule.trigger === "schedule.due_soon" && rule.condition.withinHours) {
+    return `${base}（${rule.condition.withinHours}h 内）`;
+  }
+  if (rule.trigger === "schedule.stale" && rule.condition.staleDays) {
+    return `${base}（超 ${rule.condition.staleDays} 天）`;
+  }
+  return base;
 }
 
 async function deleteRule(rule: AutomationRule): Promise<void> {
@@ -322,7 +407,7 @@ function dateOnly(timestamp: number): string {
 <template>
   <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
     <n-space vertical :size="16">
-      <n-page-header title="项目设置" subtitle="项目配置 · 管理自定义字段、自动化和条目模板">
+      <n-page-header title="项目设置" subtitle="项目配置 · 管理自定义字段、自动化、周期任务和条目模板">
         <template #extra>
           <n-tooltip>
             <template #trigger>
@@ -464,9 +549,21 @@ function dateOnly(timestamp: number): string {
               </div>
             </template>
             <template #header-extra>
-              <n-button data-testid="automation-create-button" aria-label="新建规则" type="primary" @click="openRuleCreate">
-                <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>新建规则
-              </n-button>
+              <n-flex align="center" :size="8">
+                <n-button
+                  data-testid="automation-run-scheduled-button"
+                  aria-label="立即执行定时规则"
+                  secondary
+                  :loading="runningScheduled"
+                  @click="runScheduledRules"
+                >
+                  <template #icon><KbIcon name="iconoven:play" :size="16" /></template>
+                  执行定时规则
+                </n-button>
+                <n-button data-testid="automation-create-button" aria-label="新建规则" type="primary" @click="openRuleCreate">
+                  <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>新建规则
+                </n-button>
+              </n-flex>
             </template>
 
             <n-skeleton v-if="loading && !rules.length" text :repeat="3" />
@@ -476,7 +573,9 @@ function dateOnly(timestamp: number): string {
                 <n-flex align="center" justify="space-between" :size="12" wrap>
                   <n-flex align="center" :size="10" wrap>
                     <strong>{{ rule.name }}</strong>
-                    <n-tag size="small" :bordered="false">{{ triggerOptions.find((option) => option.value === rule.trigger)?.label ?? rule.trigger }}</n-tag>
+                    <n-tag size="small" :bordered="false" :type="rule.trigger.startsWith('schedule.') ? 'warning' : 'default'">
+                      {{ triggerSummary(rule) }}
+                    </n-tag>
                     <n-text depth="3" style="font-size: 13px">{{ rule.actions.map(actionSummary).join("；") || "无动作" }}</n-text>
                   </n-flex>
                   <n-flex align="center" :size="10">
@@ -498,6 +597,11 @@ function dateOnly(timestamp: number): string {
               </n-list-item>
             </n-list>
           </n-card>
+        </n-tab-pane>
+
+        <n-tab-pane v-if="recurringEnabled" name="recurring">
+          <template #tab><span data-testid="settings-recurring-tab">周期任务</span></template>
+          <RecurringTabPanel :project-id="pid" :statuses="statuses" />
         </n-tab-pane>
       </n-tabs>
 
@@ -533,6 +637,12 @@ function dateOnly(timestamp: number): string {
           </n-form-item>
           <n-form-item label="触发条件">
             <n-select v-model:value="ruleTrigger" :options="triggerOptions" />
+          </n-form-item>
+          <n-form-item v-if="ruleTrigger === 'schedule.due_soon'" label="提前提醒窗口（小时）">
+            <n-input-number v-model:value="ruleWithinHours" :min="1" :max="720" style="width: 100%" />
+          </n-form-item>
+          <n-form-item v-else-if="ruleTrigger === 'schedule.stale'" label="无更新停滞天数">
+            <n-input-number v-model:value="ruleStaleDays" :min="1" :max="365" style="width: 100%" />
           </n-form-item>
 
           <div class="rule-builder">
@@ -579,6 +689,23 @@ function dateOnly(timestamp: number): string {
                 size="small"
                 placeholder="选择严重度"
                 :options="[1,2,3,4].map((value) => ({ label: `S${value}`, value: String(value) }))"
+              />
+              <n-select
+                v-else-if="action.type === 'move_status'"
+                v-model:value="action.value"
+                :consistent-menu-width="false"
+                size="small"
+                placeholder="选择目标状态"
+                :options="statusOptions"
+              />
+              <n-tag v-else-if="action.type === 'set_sprint_active'" size="small" :bordered="false" type="info">
+                自动加入当前活跃迭代
+              </n-tag>
+              <n-input
+                v-else-if="action.type === 'apply_template_checklist'"
+                v-model:value="action.value"
+                size="small"
+                placeholder="清单项（逗号分隔，如：自测通过，更新文档）"
               />
               <n-input v-else-if="action.type === 'set_field'" v-model:value="action.value" size="small" placeholder="字段值" />
               <n-input v-else v-model:value="action.value" size="small" :placeholder="action.type === 'add_label' ? '标签名称' : '评论内容'" />

@@ -12,6 +12,11 @@ import type {
 import type { SlaRepo } from "../repos/sla-repo.js";
 import { calculateDueDates, projectSla } from "./sla-service.js";
 import { activityActor, type Actor } from "../types/actor.js";
+import {
+  AgentChangeRepo,
+  snapshotFromRecord,
+  snapshotFromRow,
+} from "../repos/agent-change-repo.js";
 import type { FieldRepo } from "../repos/field-repo.js";
 import type { AutomationRepo } from "../repos/automation-repo.js";
 
@@ -33,6 +38,9 @@ export interface CreateItemCommand {
  * 状态存在性、排序位置、版本锁等与库强相关的规则在仓储的事务内完成。
  */
 export class ItemService {
+  private readonly agentChanges: AgentChangeRepo;
+  private onItemCompleted?: (projectId: string, itemId: string) => void;
+
   public constructor(
     private readonly items: ItemRepo,
     private readonly clock: Clock,
@@ -41,17 +49,21 @@ export class ItemService {
     private sla?: SlaRepo,
     private fields?: FieldRepo,
     private automation?: AutomationRepo,
-  ) {}
+  ) {
+    this.agentChanges = new AgentChangeRepo(activities);
+  }
 
-  /** 供可插拔业务模块（SLA / 自定义字段 / 自动化）在启用时反向挂载扩展能力。 */
+  /** 供可插拔业务模块（SLA / 自定义字段 / 自动化 / 周期任务）在启用时反向挂载扩展能力。 */
   public attachExtensions(extensions: {
     sla?: SlaRepo;
     fields?: FieldRepo;
     automation?: AutomationRepo;
+    onItemCompleted?: (projectId: string, itemId: string) => void;
   }): void {
     if (extensions.sla) this.sla = extensions.sla;
     if (extensions.fields) this.fields = extensions.fields;
     if (extensions.automation) this.automation = extensions.automation;
+    if (extensions.onItemCompleted) this.onItemCompleted = extensions.onItemCompleted;
   }
 
   public list(projectId: string, filters: ItemFilters = {}): ItemRecord[] {
@@ -112,6 +124,17 @@ export class ItemService {
           data: { key: record.key },
           createdAt: record.createdAt,
         });
+        if (actor.type === "agent") {
+          this.agentChanges.record(database, {
+            itemId: record.id,
+            itemKey: record.key,
+            actorId: actor.id ?? "agent",
+            verb: "item.created",
+            before: null,
+            after: snapshotFromRecord(record),
+            createdAt: record.createdAt,
+          });
+        }
         this.automation?.run(database,projectId,record,"item.created",[],record.createdAt);
       },
     );
@@ -148,7 +171,7 @@ export class ItemService {
           : {}),
       },
       this.clock.now().toISOString(),
-      (database, record) => {
+      (database, record, previous) => {
         const changedFields = fields && this.fields ? this.fields.saveValues(database,record.id,fields,record.updatedAt) : [];
         this.activities.append(database, {
           projectId,
@@ -158,6 +181,17 @@ export class ItemService {
           data: changes,
           createdAt: record.updatedAt,
         });
+        if (actor.type === "agent") {
+          this.agentChanges.record(database, {
+            itemId: record.id,
+            itemKey: record.key,
+            actorId: actor.id ?? "agent",
+            verb: "item.updated",
+            before: snapshotFromRow(previous),
+            after: snapshotFromRecord(record),
+            createdAt: record.updatedAt,
+          });
+        }
         if(changedFields.length) this.automation?.run(database,projectId,record,"item.field_changed",changedFields,record.updatedAt);
       },
     );
@@ -195,6 +229,7 @@ export class ItemService {
     input: MoveItemInput,
     actor: Actor = { type: "user" },
   ): ItemRecord {
+    let transitionedToCompleted = false;
     const record = this.items.move(
       projectId,
       key,
@@ -209,7 +244,40 @@ export class ItemService {
           data: { from: previous.status_id, to: record.statusId },
           createdAt: record.updatedAt,
         });
-        if(previous.status_id!==record.statusId) this.automation?.run(database,projectId,record,"item.status_changed",[],record.updatedAt);
+        if (actor.type === "agent") {
+          this.agentChanges.record(database, {
+            itemId: record.id,
+            itemKey: record.key,
+            actorId: actor.id ?? "agent",
+            verb: "item.moved",
+            before: snapshotFromRow(previous),
+            after: snapshotFromRecord(record),
+            createdAt: record.updatedAt,
+          });
+        }
+        if (previous.status_id !== record.statusId) {
+          const prevCat = (
+            database.prepare("SELECT category FROM statuses WHERE id=?").get(previous.status_id) as
+              | { category: string }
+              | undefined
+          )?.category;
+          const nextCat = (
+            database.prepare("SELECT category FROM statuses WHERE id=?").get(record.statusId) as
+              | { category: string }
+              | undefined
+          )?.category;
+          if (prevCat !== "completed" && nextCat === "completed") {
+            transitionedToCompleted = true;
+          }
+          this.automation?.run(
+            database,
+            projectId,
+            record,
+            "item.status_changed",
+            [],
+            record.updatedAt,
+          );
+        }
       },
     );
     this.bus.publish({
@@ -223,6 +291,9 @@ export class ItemService {
         version: record.version,
       },
     });
+    if (transitionedToCompleted) {
+      this.onItemCompleted?.(projectId, record.id);
+    }
     return record;
   }
 
@@ -250,6 +321,17 @@ export class ItemService {
           data: { fromParentId: previous.parent_id, toParentId: record.parentId, parentKey },
           createdAt: record.updatedAt,
         });
+        if (actor.type === "agent") {
+          this.agentChanges.record(database, {
+            itemId: record.id,
+            itemKey: record.key,
+            actorId: actor.id ?? "agent",
+            verb: "item.parent_changed",
+            before: snapshotFromRow(previous),
+            after: snapshotFromRecord(record),
+            createdAt: record.updatedAt,
+          });
+        }
       },
     );
     this.bus.publish({
@@ -268,11 +350,12 @@ export class ItemService {
 
   public archive(projectId: string, key: string, actor: Actor = { type: "user" }): void {
     let archivedId = key;
+    const now = this.clock.now().toISOString();
     this.items.archive(
       projectId,
       key,
-      this.clock.now().toISOString(),
-      (database, itemId) => {
+      now,
+      (database, itemId, previous) => {
         archivedId = itemId;
         this.activities.append(database, {
           projectId,
@@ -280,8 +363,20 @@ export class ItemService {
           ...activityActor(actor),
           verb: "item.archived",
           data: { key },
-          createdAt: this.clock.now().toISOString(),
+          createdAt: now,
         });
+        if (actor.type === "agent") {
+          const before = snapshotFromRow(previous);
+          this.agentChanges.record(database, {
+            itemId,
+            itemKey: previous.key,
+            actorId: actor.id ?? "agent",
+            verb: "item.archived",
+            before,
+            after: { ...before, archivedAt: now },
+            createdAt: now,
+          });
+        }
       },
     );
     this.bus.publish({

@@ -14,3 +14,8 @@ export const slaWebModule: WebModule = {
   id: "mod.sla",
   name: "缺陷 SLA 扩展",
 };
+
+export const recurringWebModule: WebModule = {
+  id: "mod.recurring",
+  name: "周期性任务",
+};

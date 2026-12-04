@@ -27,9 +27,11 @@ import type { CollaborationService } from "../services/collaboration-service.js"
 import type { BulkService } from "../services/bulk-service.js";
 import type { TrashService } from "../services/trash-service.js";
 import type { DashboardService } from "../services/dashboard-service.js";
+import type { RecurringService } from "../services/recurring-service.js";
 import type { TemplateService } from "../services/template-service.js";
 import type { McpTokenService } from "../services/mcp-token-service.js";
 import type { McpToolService } from "../mcp/service.js";
+import type { AgentChangeService } from "../services/agent-change-service.js";
 import {
   createCoreKernel,
   ModuleRegistry,
@@ -82,9 +84,11 @@ export interface ServicesContainer {
   bulkService: BulkService | undefined;
   trashService: TrashService | undefined;
   dashboardService: DashboardService | undefined;
+  recurringService: RecurringService | undefined;
   templateService: TemplateService | undefined;
   tokenService: McpTokenService | undefined;
   mcpToolService: McpToolService | undefined;
+  agentChangeService: AgentChangeService | undefined;
   dispose(): void;
 }
 
@@ -134,9 +138,11 @@ export function createServicesContainer(options: ContainerOptions): ServicesCont
     bulkService: services.optional(TOKENS.bulkService),
     trashService: services.optional(TOKENS.trashService),
     dashboardService: services.optional(TOKENS.dashboardService),
+    recurringService: services.optional(TOKENS.recurringService),
     templateService: services.optional(TOKENS.templateService),
     tokenService: services.optional(TOKENS.mcpTokenService),
     mcpToolService: services.optional(TOKENS.mcpToolService),
+    agentChangeService: services.optional(TOKENS.agentChangeService),
     dispose() {
       modules.dispose();
     },

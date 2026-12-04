@@ -11,7 +11,7 @@ import { settingsWebModule } from "./settings";
 import { trashWebModule } from "./trash";
 import { backupsWebModule } from "./backups";
 import { mcpWebModule } from "./mcp";
-import { attachmentsWebModule, gitWebModule, slaWebModule } from "./extensions";
+import { attachmentsWebModule, gitWebModule, recurringWebModule, slaWebModule } from "./extensions";
 
 export const BUILTIN_WEB_MODULES: readonly WebModule[] = [
   projectsWebModule,
@@ -30,6 +30,7 @@ export const BUILTIN_WEB_MODULES: readonly WebModule[] = [
   attachmentsWebModule,
   gitWebModule,
   slaWebModule,
+  recurringWebModule,
 ];
 
 export const webModules = new WebModuleRegistry(BUILTIN_WEB_MODULES);

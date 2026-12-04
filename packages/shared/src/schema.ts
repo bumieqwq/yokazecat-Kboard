@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
-export const APP_VERSION = "2.3.0";
+export const APP_VERSION = "2.4.0";
 
 /**
  * 条目类型。与数据模型 `items.kind` 的取值保持一致。
@@ -184,6 +184,9 @@ export const DOMAIN_ERROR_CODES = {
   STATUS_NAME_TAKEN: "STATUS_NAME_TAKEN",
   PARENT_NOT_FOUND: "PARENT_NOT_FOUND",
   PARENT_CYCLE_DETECTED: "PARENT_CYCLE_DETECTED",
+  RECURRING_RULE_NOT_FOUND: "RECURRING_RULE_NOT_FOUND",
+  AGENT_CHANGE_NOT_FOUND: "AGENT_CHANGE_NOT_FOUND",
+  AGENT_CHANGE_ALREADY_ROLLED_BACK: "AGENT_CHANGE_ALREADY_ROLLED_BACK",
 } as const;
 
 export type DomainErrorCode =
@@ -517,5 +520,85 @@ export const DashboardTodayQuerySchema = z.object({
 }).strict();
 
 export type DashboardTodayQuery = z.infer<typeof DashboardTodayQuerySchema>;
+
+export const RECURRING_FREQUENCIES = [
+  "daily",
+  "weekly",
+  "monthly",
+  "after_complete",
+] as const;
+
+export type RecurringFrequency = (typeof RECURRING_FREQUENCIES)[number];
+
+export const AUTOMATION_TRIGGERS = [
+  "item.created",
+  "item.status_changed",
+  "item.field_changed",
+  "schedule.due_soon",
+  "schedule.stale",
+] as const;
+
+export type AutomationTrigger = (typeof AUTOMATION_TRIGGERS)[number];
+
+export const RecurringRuleCreateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    enabled: z.boolean().optional(),
+    frequency: z.enum(RECURRING_FREQUENCIES),
+    intervalValue: z.number().int().min(1).max(365).optional(),
+    dayOfWeek: z.number().int().min(0).max(6).nullable().optional(),
+    dayOfMonth: z.number().int().min(1).max(31).nullable().optional(),
+    nextRunAt: z.string().datetime().nullable().optional(),
+    sourceItemKey: z.string().regex(ITEM_KEY_PATTERN).nullable().optional(),
+    titleTemplate: z.string().trim().min(1).max(200),
+    kind: z.enum(ITEM_KINDS).optional(),
+    statusId: z.string().min(1).optional(),
+    priority: z
+      .union([
+        z.literal(0),
+        z.literal(1),
+        z.literal(2),
+        z.literal(3),
+        z.literal(4),
+      ])
+      .optional(),
+    body: z.string().max(100000).optional(),
+    checklist: z.array(z.string().trim().min(1).max(500)).max(50).optional(),
+  })
+  .strict();
+
+export const RecurringRulePatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    enabled: z.boolean().optional(),
+    frequency: z.enum(RECURRING_FREQUENCIES).optional(),
+    intervalValue: z.number().int().min(1).max(365).optional(),
+    dayOfWeek: z.number().int().min(0).max(6).nullable().optional(),
+    dayOfMonth: z.number().int().min(1).max(31).nullable().optional(),
+    nextRunAt: z.string().datetime().nullable().optional(),
+    sourceItemKey: z.string().regex(ITEM_KEY_PATTERN).nullable().optional(),
+    titleTemplate: z.string().trim().min(1).max(200).optional(),
+    kind: z.enum(ITEM_KINDS).optional(),
+    statusId: z.string().min(1).optional(),
+    priority: z
+      .union([
+        z.literal(0),
+        z.literal(1),
+        z.literal(2),
+        z.literal(3),
+        z.literal(4),
+      ])
+      .optional(),
+    body: z.string().max(100000).optional(),
+    checklist: z.array(z.string().trim().min(1).max(500)).max(50).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0);
+
+export const AgentChangeRollbackSchema = z
+  .object({
+    projectId: z.string().min(1),
+  })
+  .strict();
 
 export type Item = z.infer<typeof ItemSchema>;

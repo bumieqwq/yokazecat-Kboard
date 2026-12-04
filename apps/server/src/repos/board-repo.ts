@@ -14,6 +14,9 @@ export interface BoardItemRecord extends ItemRecord {
   customFieldValues: Record<string, string>;
   parentKey: string | null;
   subtaskProgress: SubtaskProgressDto;
+  modifiedByAgent: boolean;
+  lastAgentActor: string | null;
+  recurringRuleId: string | null;
 }
 
 export interface BoardColumnMeta {
@@ -119,6 +122,32 @@ export class BoardRepo {
         .prepare("SELECT id, key FROM items WHERE archived_at IS NULL")
         .all() as Array<{ id: string; key: string }>;
 
+      const agentRows = database
+        .prepare(
+          `SELECT s.item_id, s.actor_id
+           FROM agent_change_snapshots s
+           JOIN items i ON i.id = s.item_id
+           WHERE i.archived_at IS NULL AND s.rolled_back_at IS NULL
+           ORDER BY s.created_at DESC, s.rowid DESC`,
+        )
+        .all() as Array<{ item_id: string; actor_id: string }>;
+
+      const recurringRows = database
+        .prepare(
+          "SELECT source_item_id, id FROM recurring_rules WHERE enabled=1 AND source_item_id IS NOT NULL",
+        )
+        .all() as Array<{ source_item_id: string; id: string }>;
+
+      const lastAgentByItem = new Map<string, string>();
+      for (const row of agentRows) {
+        if (!lastAgentByItem.has(row.item_id)) {
+          lastAgentByItem.set(row.item_id, row.actor_id);
+        }
+      }
+      const recurringByItem = new Map<string, string>(
+        recurringRows.map((row) => [row.source_item_id, row.id]),
+      );
+
       const keyById = new Map<string, string>(parentKeyRows.map((row) => [row.id, row.key]));
       const subtaskByParent = new Map<string, SubtaskProgressDto>(
         subtaskRows.map((row) => [row.parentId, { total: row.total, done: row.done ?? 0 }]),
@@ -156,6 +185,9 @@ export class BoardRepo {
           customFieldValues: fieldsByItem.get(row.id) ?? {},
           parentKey: mapped.parentId ? (keyById.get(mapped.parentId) ?? null) : null,
           subtaskProgress: subtaskByParent.get(row.id) ?? { total: 0, done: 0 },
+          modifiedByAgent: lastAgentByItem.has(row.id),
+          lastAgentActor: lastAgentByItem.get(row.id) ?? null,
+          recurringRuleId: recurringByItem.get(row.id) ?? null,
         });
         itemsByStatus.set(row.status_id, bucket);
       }

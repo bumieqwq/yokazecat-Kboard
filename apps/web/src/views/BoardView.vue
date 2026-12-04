@@ -18,6 +18,8 @@ import {
   type BoardSwimlaneBy,
 } from "../composables/useBoardProjection";
 import { kbApi } from "../api";
+import { webModules } from "../modules";
+import AgentChangesDrawer from "../components/AgentChangesDrawer.vue";
 import BoardColumn from "../components/BoardColumn.vue";
 import BoardColumnManagerModal from "../components/BoardColumnManagerModal.vue";
 import BulkActionPanel from "../components/BulkActionPanel.vue";
@@ -485,6 +487,13 @@ async function openItemByKey(key: string): Promise<void> {
 
 const multiSelectMode = ref(false);
 const selectedBoardKeys = ref<string[]>([]);
+const agentReviewOpen = ref(false);
+const mcpEnabled = computed(() => webModules.isEnabled("mod.mcp"));
+const agentModifiedCount = computed(() =>
+  board.columns.value
+    .flatMap((column) => column.items)
+    .filter((item) => item.modifiedByAgent).length,
+);
 
 function toggleBoardSelectMode(): void {
   multiSelectMode.value = !multiSelectMode.value;
@@ -519,6 +528,7 @@ function createShortcut(): void { openCreate(board.columns.value[0]?.id ?? ""); 
 function refreshShortcut(): void { void board.load(); }
 function escapeShortcut(): void {
   if (drawer.value) onDrawerShowChange(false);
+  if (agentReviewOpen.value) agentReviewOpen.value = false;
   if (createDialog.value && !createSubmitting.value) createDialog.value = false;
   if (columnManagerOpen.value) columnManagerOpen.value = false;
   if (saveViewOpen.value) saveViewOpen.value = false;
@@ -557,6 +567,16 @@ onBeforeUnmount(() => {
           >
             <template #icon><KbIcon name="iconoven:check-square" :size="16" /></template>
             {{ multiSelectMode ? `退出多选（${selectedBoardKeys.length}）` : "多选" }}
+          </n-button>
+          <n-button
+            v-if="mcpEnabled"
+            secondary
+            data-testid="board-agent-review-button"
+            aria-label="审阅 Agent 变更"
+            @click="agentReviewOpen = true"
+          >
+            <template #icon><KbIcon name="iconoven:robot" :size="16" /></template>
+            {{ agentModifiedCount > 0 ? `Agent 审阅（${agentModifiedCount}）` : "Agent 审阅" }}
           </n-button>
           <n-tooltip>
             <template #trigger>
@@ -851,5 +871,13 @@ onBeforeUnmount(() => {
     />
 
     <ItemDrawer :show="drawer" :project-id="projectId" :item="selected" @update:show="onDrawerShowChange" @changed="board.load()" @navigate="openItemByKey" />
+    <AgentChangesDrawer
+      v-if="mcpEnabled"
+      :show="agentReviewOpen"
+      :project-id="projectId"
+      @update:show="agentReviewOpen = $event"
+      @rolled-back="board.load()"
+      @open-item="(_pid, key) => { agentReviewOpen = false; void openItemByKey(key); }"
+    />
   </n-layout-content>
 </template>

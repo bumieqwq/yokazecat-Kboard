@@ -21,12 +21,14 @@ import type { AttachmentService } from "../services/attachment-service.js";
 import type { BulkService } from "../services/bulk-service.js";
 import type { TrashService } from "../services/trash-service.js";
 import type { DashboardService } from "../services/dashboard-service.js";
+import type { RecurringService } from "../services/recurring-service.js";
 import type { GitService } from "../services/git-service.js";
 import type { BackupService } from "../services/backup-service.js";
 import type { BackupScheduler } from "../services/backup-scheduler.js";
 import type { VaultService } from "../services/vault-service.js";
 import type { McpTokenService } from "../services/mcp-token-service.js";
 import type { McpToolService } from "../mcp/service.js";
+import type { AgentChangeService } from "../services/agent-change-service.js";
 
 export const TOKENS = {
   projectService: createServiceToken<ProjectService>("core.projects.service"),
@@ -51,10 +53,12 @@ export const TOKENS = {
   bulkService: createServiceToken<BulkService>("mod.bulk.service"),
   trashService: createServiceToken<TrashService>("mod.trash.service"),
   dashboardService: createServiceToken<DashboardService>("mod.dashboard.service"),
+  recurringService: createServiceToken<RecurringService>("mod.recurring.service"),
   gitService: createServiceToken<GitService>("mod.git.service"),
   backupService: createServiceToken<BackupService>("mod.backups.service"),
   backupScheduler: createServiceToken<BackupScheduler>("mod.backups.scheduler"),
   vaultService: createServiceToken<VaultService>("mod.backups.vault"),
   mcpTokenService: createServiceToken<McpTokenService>("mod.mcp.tokens"),
   mcpToolService: createServiceToken<McpToolService>("mod.mcp.tools"),
+  agentChangeService: createServiceToken<AgentChangeService>("mod.mcp.agentChanges"),
 } as const;

@@ -1,7 +1,9 @@
 import { APP_VERSION } from "@kboard/shared";
 import { McpTokenRepo } from "../../repos/mcp-token-repo.js";
 import { McpAuditRepo } from "../../repos/mcp-audit-repo.js";
+import { AgentChangeRepo } from "../../repos/agent-change-repo.js";
 import { McpTokenService } from "../../services/mcp-token-service.js";
+import { AgentChangeService } from "../../services/agent-change-service.js";
 import { McpToolService } from "../../mcp/service.js";
 import { registerMcpRoutes } from "../../http/routes/mcp.js";
 import { TOKENS, type ServerModule } from "../../kernel/index.js";
@@ -21,6 +23,14 @@ export const mcpModule: ServerModule = {
   register(ctx) {
     const tokenService = new McpTokenService(new McpTokenRepo(ctx.kernel.registryDb));
     const mcpAudit = new McpAuditRepo(ctx.kernel.registryDb);
+    const agentChangeService = new AgentChangeService(
+      ctx.kernel.projectDb,
+      ctx.kernel.registryRepo,
+      new AgentChangeRepo(ctx.kernel.activityRepo),
+      ctx.kernel.clock,
+      ctx.kernel.bus,
+      { warn: (fields, message) => ctx.kernel.logger.warn(fields, message) },
+    );
     const backupService = ctx.services.optional(TOKENS.backupService);
     const sprintService = ctx.services.optional(TOKENS.sprintService);
     const releaseService = ctx.services.optional(TOKENS.releaseService);
@@ -64,8 +74,9 @@ export const mcpModule: ServerModule = {
 
     ctx.services.provide(TOKENS.mcpTokenService, tokenService);
     ctx.services.provide(TOKENS.mcpToolService, mcpToolService);
+    ctx.services.provide(TOKENS.agentChangeService, agentChangeService);
     ctx.registerRoutes((app) => {
-      registerMcpRoutes(app, mcpToolService, tokenService);
+      registerMcpRoutes(app, mcpToolService, tokenService, agentChangeService);
     });
   },
 };

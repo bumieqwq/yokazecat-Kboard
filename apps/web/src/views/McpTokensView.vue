@@ -2,11 +2,15 @@
 import { computed, h, onMounted, ref, watch } from "vue";
 import { NButton, NCode, NDropdown, NTag, useMessage } from "naive-ui";
 import type { DataTableColumns, DropdownOption } from "naive-ui";
+import { useRouter } from "vue-router";
 import { kbApi } from "../api";
 import type { McpTokenEntry as TokenEntry, McpTokenScope as Scope, Project } from "../api/types";
+import AgentChangesDrawer from "../components/AgentChangesDrawer.vue";
 import EmptyState from "../components/EmptyState.vue";
 
+const router = useRouter();
 const message = useMessage();
+const agentReviewOpen = ref(false);
 const tokens = ref<TokenEntry[]>([]);
 const projects = ref<Project[]>([]);
 const loading = ref(false);
@@ -199,6 +203,15 @@ onMounted(() => { void load(); });
               </template>
               重新加载令牌列表
             </n-tooltip>
+            <n-button
+              secondary
+              data-testid="mcp-agent-review-button"
+              aria-label="打开 Agent 变更审阅"
+              @click="agentReviewOpen = true"
+            >
+              <template #icon><KbIcon name="iconoven:robot" :size="16" /></template>
+              Agent 变更审阅
+            </n-button>
             <n-button data-testid="token-create-button" aria-label="创建令牌" type="primary" @click="createOpen = true">
               <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>创建令牌
             </n-button>
@@ -320,6 +333,12 @@ onMounted(() => { void load(); });
           </n-space>
         </n-space>
       </n-modal>
+
+      <AgentChangesDrawer
+        :show="agentReviewOpen"
+        @update:show="agentReviewOpen = $event"
+        @open-item="(targetPid, key) => { agentReviewOpen = false; void router.push({ path: `/projects/${targetPid}/board`, query: { item: key } }); }"
+      />
     </n-space>
   </n-layout-content>
 </template>

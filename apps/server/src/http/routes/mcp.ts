@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { DomainError } from "@kboard/shared";
+import { AgentChangeRollbackSchema, DomainError } from "@kboard/shared";
 import type { McpTokenService, VerifiedMcpToken } from "../../services/mcp-token-service.js";
+import type { AgentChangeService } from "../../services/agent-change-service.js";
 import { isAllowedOrigin } from "../../infra/http-origin.js";
 import type { McpToolService } from "../../mcp/service.js";
 import { createMcpServer } from "../../mcp/server-factory.js";
@@ -16,7 +17,12 @@ interface Session {
   lastActiveAt: number;
 }
 
-export function registerMcpRoutes(app: FastifyInstance, tools: McpToolService, tokens: McpTokenService): void {
+export function registerMcpRoutes(
+  app: FastifyInstance,
+  tools: McpToolService,
+  tokens: McpTokenService,
+  agentChanges?: AgentChangeService,
+): void {
   app.post<{ Body: { name?: unknown; scope?: unknown; projects?: unknown; expiresAt?: unknown } }>("/api/v1/mcp/tokens", async (request, reply) => {
     assertSameOrigin(request.headers.origin, request.raw.socket.localPort);
     const body = request.body;
@@ -41,6 +47,38 @@ export function registerMcpRoutes(app: FastifyInstance, tools: McpToolService, t
     tokens.revoke(request.params.id);
     return reply.code(204).send();
   });
+
+  if (agentChanges) {
+    app.get<{ Querystring: { projectId?: string; limit?: string } }>(
+      "/api/v1/mcp/changes",
+      async (request) => {
+        if (request.headers.origin !== undefined) {
+          assertSameOrigin(request.headers.origin, request.raw.socket.localPort);
+        }
+        const limitRaw = request.query.limit ? Number(request.query.limit) : undefined;
+        const limit =
+          limitRaw !== undefined && Number.isFinite(limitRaw) ? Math.floor(limitRaw) : undefined;
+        return {
+          changes: agentChanges.list({
+            ...(request.query.projectId ? { projectId: request.query.projectId } : {}),
+            ...(limit !== undefined ? { limit } : {}),
+          }),
+        };
+      },
+    );
+
+    app.post<{ Params: { id: string } }>(
+      "/api/v1/mcp/changes/:id/rollback",
+      async (request) => {
+        if (request.headers.origin !== undefined) {
+          assertSameOrigin(request.headers.origin, request.raw.socket.localPort);
+        }
+        const parsed = AgentChangeRollbackSchema.safeParse(request.body);
+        if (!parsed.success) throw validation("projectId");
+        return agentChanges.rollback(parsed.data.projectId, request.params.id);
+      },
+    );
+  }
 
   const activeSessions = new Map<string, Session>();
   const sweeper = setInterval(() => {

@@ -1,5 +1,6 @@
 import type {
   ActivityDto,
+  AgentChangeDto,
   AttachmentDto,
   AutomationRuleDto,
   BackupEntryDto,
@@ -26,6 +27,8 @@ import type {
   ModuleManifestDto,
   Priority,
   ProjectDto,
+  RecurringFrequency,
+  RecurringRuleDto,
   ReleaseChangelogGroupsDto,
   ReleaseDto,
   RestorePreviewDto,
@@ -398,6 +401,47 @@ export function createResources(transport: HttpTransport) {
         ),
       delete: (projectId: string, ruleId: string) =>
         transport.delete<void>(`${projectBase(projectId)}/automation/${enc(ruleId)}`),
+      runScheduled: (projectId: string) =>
+        transport.post<{ matched: number; actionsRun: number }>(
+          `${projectBase(projectId)}/automation/run-scheduled`,
+          {},
+        ),
+    },
+
+    recurring: {
+      list: (projectId: string) =>
+        transport.get<{ rules: RecurringRuleDto[] }>(`${projectBase(projectId)}/recurring`),
+      create: (
+        projectId: string,
+        input: {
+          name: string;
+          enabled?: boolean;
+          frequency: RecurringFrequency;
+          intervalValue?: number;
+          dayOfWeek?: number | null;
+          dayOfMonth?: number | null;
+          nextRunAt?: string | null;
+          sourceItemKey?: string | null;
+          titleTemplate: string;
+          kind?: ItemKind;
+          statusId?: string;
+          priority?: Priority;
+          body?: string;
+          checklist?: string[];
+        },
+      ) => transport.post<{ rule: RecurringRuleDto }>(`${projectBase(projectId)}/recurring`, input),
+      patch: (projectId: string, ruleId: string, input: Record<string, unknown>) =>
+        transport.patch<{ rule: RecurringRuleDto }>(
+          `${projectBase(projectId)}/recurring/${enc(ruleId)}`,
+          input,
+        ),
+      delete: (projectId: string, ruleId: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/recurring/${enc(ruleId)}`),
+      runNow: (projectId: string, ruleId: string) =>
+        transport.post<{ item: ItemDto; rule: RecurringRuleDto }>(
+          `${projectBase(projectId)}/recurring/${enc(ruleId)}/run`,
+          {},
+        ),
     },
 
     templates: {
@@ -460,6 +504,13 @@ export function createResources(transport: HttpTransport) {
       createToken: (input: { name: string; scope: McpTokenScope; projects: "*" | string[] }) =>
         transport.post<{ token: string; name: string }>("/api/v1/mcp/tokens", input),
       revokeToken: (tokenId: string) => transport.delete<void>(`/api/v1/mcp/tokens/${enc(tokenId)}`),
+      listChanges: (query: { projectId?: string; limit?: number } = {}) =>
+        transport.get<{ changes: AgentChangeDto[] }>(`/api/v1/mcp/changes${buildQuery(query)}`),
+      rollbackChange: (changeId: string, projectId: string) =>
+        transport.post<{ change: AgentChangeDto; item: ItemDto }>(
+          `/api/v1/mcp/changes/${enc(changeId)}/rollback`,
+          { projectId },
+        ),
     },
 
     realtime: {

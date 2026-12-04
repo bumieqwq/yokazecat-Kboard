@@ -90,7 +90,7 @@ describe("runMigrations", () => {
     database.close();
   });
 
-  it("旧项目库从 10 迁移到 12 并创建附件表、父子列与引用表", async () => {
+  it("旧项目库从 10 迁移到 13 并创建附件表、父子列、引用表、周期任务表与 Agent 变更快照表", async () => {
     const database = await createDatabase();
     const migrations = MIGRATIONS.map((entry) => ({
       version: entry.version,
@@ -98,13 +98,18 @@ describe("runMigrations", () => {
     }));
     expect(runMigrations(database, migrations.slice(0, 10))).toBe(10);
     expect(runMigrations(database, migrations.slice(0, 11))).toBe(11);
-    expect(runMigrations(database, migrations)).toBe(12);
-    expect(CURRENT_SCHEMA_VERSION).toBe(12);
+    expect(runMigrations(database, migrations.slice(0, 12))).toBe(12);
+    expect(runMigrations(database, migrations)).toBe(13);
+    expect(CURRENT_SCHEMA_VERSION).toBe(13);
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='attachments'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_attachments_item'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='item_references'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_items_parent'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_item_refs_target'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='recurring_rules'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_recurring_next_run'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='agent_change_snapshots'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_agent_changes_created'").get()).toBeDefined();
     database.close();
   });
 });

@@ -125,3 +125,43 @@
 }
 .token-secret-dialog { width: 600px; max-width: calc(100vw - 32px); }
 .n-base-select-menu { max-width: min(360px, calc(100vw - 32px)); }
+
+.drawer-action-strip {
+  padding: 2px 0;
+}
+.agent-diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.agent-diff-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 16px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  padding: 6px 8px;
+  background: var(--kb-bg-subtle);
+  border: 1px solid var(--kb-border);
+}
+.agent-diff-field {
+  color: var(--kb-text-muted);
+  font-weight: 500;
+}
+.agent-diff-before {
+  color: var(--kb-text-muted);
+  text-decoration: line-through;
+  word-break: break-word;
+}
+.agent-diff-arrow {
+  text-align: center;
+  color: var(--kb-text-muted);
+}
+.agent-diff-after {
+  color: var(--kb-text);
+  font-weight: 500;
+  word-break: break-word;
+}
+.recurring-meta-row {
+  line-height: 1.5;
+}
