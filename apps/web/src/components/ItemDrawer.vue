@@ -744,6 +744,46 @@ async function saveItemRecurring(): Promise<void> {
           </n-timeline>
         </n-card>
 
+        <n-card
+          v-if="data.detail.value.githubLinks && data.detail.value.githubLinks.length > 0"
+          size="small"
+          data-testid="item-github-links-section"
+        >
+          <template #header>
+            <n-flex align="center" :size="6">
+              <KbIcon name="iconoven:git-branch" :size="16" />
+              <span>GitHub 关联</span>
+            </n-flex>
+          </template>
+          <n-space vertical :size="6">
+            <n-flex
+              v-for="link in data.detail.value.githubLinks"
+              :key="link.id"
+              align="center"
+              justify="space-between"
+              :size="8"
+              wrap
+            >
+              <n-flex align="center" :size="6">
+                <n-tag size="tiny" :bordered="false" type="info">
+                  {{ link.githubKind === "pr" ? "PR" : "Issue" }} #{{ link.githubNumber }}
+                </n-tag>
+                <n-tag
+                  size="tiny"
+                  :bordered="false"
+                  :type="link.githubState === 'merged' ? 'info' : link.githubState === 'closed' ? 'success' : 'warning'"
+                >
+                  {{ link.githubState === "merged" ? "已合并" : link.githubState === "closed" ? "已关闭" : "进行中" }}
+                </n-tag>
+                <n-ellipsis :line-clamp="1" style="max-width: 240px">{{ link.githubTitle }}</n-ellipsis>
+              </n-flex>
+              <a :href="link.githubUrl" target="_blank" rel="noopener noreferrer" class="github-ext-link">
+                查看 GitHub
+              </a>
+            </n-flex>
+          </n-space>
+        </n-card>
+
         <n-card v-if="gitEnabled" size="small" title="关联提交">
           <n-text v-if="data.commits.value.length === 0" depth="3">没有关联提交</n-text>
           <div v-else>

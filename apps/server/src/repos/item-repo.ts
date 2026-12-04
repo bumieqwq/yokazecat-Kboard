@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import {
   DomainError,
+  type GithubItemLinkDto,
   type ItemKind,
   type ItemReferencesDto,
   type ItemSummaryDto,
@@ -221,6 +222,7 @@ export class ItemRepo {
     modifiedByAgent: boolean;
     lastAgentActor: string | null;
     recurringRuleId: string | null;
+    githubLinks: GithubItemLinkDto[];
   } {
     return this.projects.withConnection(projectId, (database) => {
       const row = database
@@ -282,6 +284,33 @@ export class ItemRepo {
           "SELECT id FROM recurring_rules WHERE enabled=1 AND source_item_id=? ORDER BY created_at DESC LIMIT 1",
         )
         .get(row.id) as { id: string } | undefined;
+      const githubLinkRows = database
+        .prepare(
+          `SELECT id, item_id, github_number, github_kind, github_state, github_url, github_title, github_updated_at, last_synced_at
+           FROM github_item_links WHERE item_id=? ORDER BY github_number ASC`,
+        )
+        .all(row.id) as Array<{
+        id: string;
+        item_id: string;
+        github_number: number;
+        github_kind: "issue" | "pr";
+        github_state: "open" | "closed" | "merged";
+        github_url: string;
+        github_title: string;
+        github_updated_at: string | null;
+        last_synced_at: string;
+      }>;
+      const githubLinks: GithubItemLinkDto[] = githubLinkRows.map((entry) => ({
+        id: entry.id,
+        itemId: entry.item_id,
+        githubNumber: entry.github_number,
+        githubKind: entry.github_kind,
+        githubState: entry.github_state,
+        githubUrl: entry.github_url,
+        githubTitle: entry.github_title,
+        githubUpdatedAt: entry.github_updated_at,
+        lastSyncedAt: entry.last_synced_at,
+      }));
       return {
         ...mapItem(row),
         labels,
@@ -296,6 +325,7 @@ export class ItemRepo {
         modifiedByAgent: Boolean(agentRow),
         lastAgentActor: agentRow?.actor_id ?? null,
         recurringRuleId: recurringRow?.id ?? null,
+        githubLinks,
       };
     });
   }

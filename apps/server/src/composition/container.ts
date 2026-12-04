@@ -28,6 +28,8 @@ import type { BulkService } from "../services/bulk-service.js";
 import type { TrashService } from "../services/trash-service.js";
 import type { DashboardService } from "../services/dashboard-service.js";
 import type { RecurringService } from "../services/recurring-service.js";
+import type { ExportService } from "../services/export-service.js";
+import type { GithubSyncService } from "../services/github-sync-service.js";
 import type { TemplateService } from "../services/template-service.js";
 import type { McpTokenService } from "../services/mcp-token-service.js";
 import type { McpToolService } from "../mcp/service.js";
@@ -85,6 +87,8 @@ export interface ServicesContainer {
   trashService: TrashService | undefined;
   dashboardService: DashboardService | undefined;
   recurringService: RecurringService | undefined;
+  exportService: ExportService | undefined;
+  githubSyncService: GithubSyncService | undefined;
   templateService: TemplateService | undefined;
   tokenService: McpTokenService | undefined;
   mcpToolService: McpToolService | undefined;
@@ -139,6 +143,8 @@ export function createServicesContainer(options: ContainerOptions): ServicesCont
     trashService: services.optional(TOKENS.trashService),
     dashboardService: services.optional(TOKENS.dashboardService),
     recurringService: services.optional(TOKENS.recurringService),
+    exportService: services.optional(TOKENS.exportService),
+    githubSyncService: services.optional(TOKENS.githubSyncService),
     templateService: services.optional(TOKENS.templateService),
     tokenService: services.optional(TOKENS.mcpTokenService),
     mcpToolService: services.optional(TOKENS.mcpToolService),

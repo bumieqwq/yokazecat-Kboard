@@ -3,7 +3,9 @@ import { computed, onMounted, ref } from "vue";
 import { useMessage } from "naive-ui";
 import { useRoute } from "vue-router";
 import { kbApi } from "../api";
-import type { Milestone, Release, ReleaseChangelogGroups as Groups } from "../api/types";
+import type { ExportFormat, Milestone, Release, ReleaseChangelogGroups as Groups } from "../api/types";
+import { webModules } from "../modules";
+import { downloadExportFile } from "../utils/fileDownload";
 import EmptyState from "../components/EmptyState.vue";
 
 const route = useRoute();
@@ -147,6 +149,25 @@ function releasedAtLabel(value: string | null): string {
   return `发布于 ${date.getFullYear()}/${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+const exportEnabled = computed(() => webModules.isEnabled("mod.export"));
+const releaseExportOptions = [
+  { label: "导出 Markdown", key: "markdown" },
+  { label: "导出 CSV", key: "csv" },
+  { label: "导出 JSON", key: "json" },
+];
+async function exportRelease(release: Release, format: string): Promise<void> {
+  try {
+    const res = await kbApi.export.exportProject(pid.value, {
+      format: format as ExportFormat,
+      releaseId: release.id,
+    });
+    downloadExportFile(res);
+    message.success(`已导出版本「${release.name}」的 ${res.count} 条条目`);
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "导出版本失败");
+  }
+}
+
 onMounted(load);
 </script>
 
@@ -198,6 +219,17 @@ onMounted(load);
           </n-flex>
 
           <n-flex align="center" :size="8">
+            <n-dropdown
+              v-if="exportEnabled"
+              trigger="click"
+              :options="releaseExportOptions"
+              @select="(fmt: string) => exportRelease(r, fmt)"
+            >
+              <n-button size="small" quaternary aria-label="导出版本条目">
+                <template #icon><KbIcon name="iconoven:download" :size="14" /></template>
+                导出
+              </n-button>
+            </n-dropdown>
             <n-popconfirm
               v-if="r.status === 'planned'"
               positive-text="确认发布"

@@ -13,6 +13,7 @@ import { kbApi } from "../api";
 import type {
   BoardColumn,
   CustomField,
+  ExportFormat,
   Item,
   ItemSortField,
   Label,
@@ -20,9 +21,12 @@ import type {
   SavedView,
   SavedViewQuery as Query,
 } from "../api/types";
+import { webModules } from "../modules";
+import { downloadExportFile } from "../utils/fileDownload";
 import ItemDrawer from "../components/ItemDrawer.vue";
 import EmptyState from "../components/EmptyState.vue";
 import KbIcon from "../components/KbIcon.vue";
+import MarkdownImportModal from "../components/MarkdownImportModal.vue";
 import TableInlineCell from "../components/TableInlineCell.vue";
 import TableColumnConfigModal, {
   type TableColumnPreference,
@@ -738,6 +742,35 @@ const columnsTable = computed<DataTableColumns<Item>>(() => {
   return base;
 });
 
+const exportEnabled = computed(() => webModules.isEnabled("mod.export"));
+const importModalOpen = ref(false);
+const exporting = ref(false);
+const exportOptions: DropdownOption[] = [
+  { label: "导出为 Markdown 报告", key: "markdown" },
+  { label: "导出为 CSV 表格（Excel）", key: "csv" },
+  { label: "导出为 JSON 数据", key: "json" },
+];
+
+async function handleExport(format: string): Promise<void> {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    const res = await kbApi.export.exportProject(pid.value, {
+      format: format as ExportFormat,
+      ...(filters.value.sprintId ? { sprintId: filters.value.sprintId } : {}),
+      ...(filters.value.releaseId ? { releaseId: filters.value.releaseId } : {}),
+      ...(filters.value.statusId ? { statusId: filters.value.statusId } : {}),
+      ...(filters.value.includeArchived ? { includeArchived: true } : {}),
+    });
+    downloadExportFile(res);
+    message.success(`已导出 ${res.count} 条条目（${res.filename}）`);
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "导出失败");
+  } finally {
+    exporting.value = false;
+  }
+}
+
 const tableScrollX = computed(() =>
   columnsTable.value.reduce((sum, col) => sum + (typeof col.width === "number" ? col.width : 120), 20),
 );
@@ -761,6 +794,32 @@ const tableScrollX = computed(() =>
               </template>
               自定义显示列与顺序
             </n-tooltip>
+            <n-dropdown
+              v-if="exportEnabled"
+              trigger="click"
+              :options="exportOptions"
+              @select="handleExport"
+            >
+              <n-button
+                secondary
+                :loading="exporting"
+                data-testid="export-menu-button"
+                aria-label="导出条目"
+              >
+                <template #icon><KbIcon name="iconoven:download" :size="16" /></template>
+                导出
+              </n-button>
+            </n-dropdown>
+            <n-button
+              v-if="exportEnabled"
+              secondary
+              data-testid="import-markdown-button"
+              aria-label="从 Markdown 导入"
+              @click="importModalOpen = true"
+            >
+              <template #icon><KbIcon name="iconoven:upload" :size="16" /></template>
+              导入 MD
+            </n-button>
             <n-tooltip>
               <template #trigger>
                 <n-button secondary aria-label="刷新列表" :loading="loading" @click="load">
@@ -888,6 +947,16 @@ const tableScrollX = computed(() =>
         @update:show="onDrawerShowChange"
         @changed="load"
         @navigate="openItemByKey"
+      />
+      <MarkdownImportModal
+        v-if="exportEnabled"
+        :show="importModalOpen"
+        :project-id="pid"
+        :statuses="statuses.map((s) => ({ id: s.value, name: s.label }))"
+        :sprint-id="filters.sprintId ?? null"
+        :release-id="filters.releaseId ?? null"
+        @update:show="importModalOpen = $event"
+        @imported="load"
       />
     </div>
   </n-layout-content>

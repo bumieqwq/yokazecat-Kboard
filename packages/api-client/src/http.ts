@@ -39,6 +39,9 @@ const KNOWN_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   RECURRING_RULE_NOT_FOUND: "周期任务规则不存在或已被删除",
   AGENT_CHANGE_NOT_FOUND: "未找到对应的 Agent 变更记录",
   AGENT_CHANGE_ALREADY_ROLLED_BACK: "该条 Agent 变更已经回滚，无法重复操作",
+  EXPORT_IMPORT_EMPTY: "未从 Markdown 中解析到可导入的任务条目",
+  GITHUB_NOT_CONFIGURED: "尚未配置 GitHub 仓库或同步已关闭",
+  GITHUB_API_FAILED: "GitHub API 请求失败，请检查仓库名称、网络或访问令牌",
 };
 
 export function mapProblem(status: number, body: unknown): KboardError {

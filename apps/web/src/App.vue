@@ -10,8 +10,9 @@
       <RouterLoadingBar />
       <n-message-provider :max="2">
         <n-dialog-provider>
-          <n-layout has-sider class="app-layout">
+          <n-layout :has-sider="!isMobile" class="app-layout">
             <n-layout-sider
+              v-if="!isMobile"
               data-testid="app-sidebar"
               aria-label="应用侧栏"
               bordered
@@ -25,8 +26,19 @@
             >
               <AppSidebar :collapsed="sidebarCollapsed" />
             </n-layout-sider>
+            <n-drawer
+              v-if="isMobile"
+              v-model:show="mobileNavOpen"
+              placement="left"
+              width="min(264px, 84vw)"
+              data-testid="mobile-nav-drawer"
+            >
+              <n-drawer-content body-content-style="padding: 0">
+                <AppSidebar :collapsed="false" />
+              </n-drawer-content>
+            </n-drawer>
             <n-layout class="app-content">
-              <AppTopbar />
+              <AppTopbar :is-mobile="isMobile" @open-mobile-nav="mobileNavOpen = true" />
               <div class="app-main" :class="{ 'is-board': isBoardRoute }">
                 <RouterView :key="String(route.params.pid ?? route.path)" />
               </div>
@@ -55,6 +67,8 @@ const route = useRoute();
 const { isDark } = useTheme();
 const projectsData = useProjects();
 const sidebarCollapsed = ref(false);
+const isMobile = ref(false);
+const mobileNavOpen = ref(false);
 const routeProjectId = computed(() => (typeof route.params.pid === "string" ? route.params.pid : ""));
 const effectiveProjectId = computed(() => {
   if (routeProjectId.value) return routeProjectId.value;
@@ -73,9 +87,21 @@ watch(
   { immediate: true },
 );
 
+watch(
+  () => route.fullPath,
+  () => {
+    mobileNavOpen.value = false;
+  },
+);
+
 let compactMedia: MediaQueryList | null = null;
+let mobileMedia: MediaQueryList | null = null;
 function onCompactChange(event: MediaQueryListEvent): void {
   sidebarCollapsed.value = event.matches;
+}
+function onMobileChange(event: MediaQueryListEvent): void {
+  isMobile.value = event.matches;
+  if (!event.matches) mobileNavOpen.value = false;
 }
 
 onMounted(() => {
@@ -83,10 +109,14 @@ onMounted(() => {
     compactMedia = window.matchMedia("(max-width: 1080px)");
     sidebarCollapsed.value = compactMedia.matches;
     compactMedia.addEventListener("change", onCompactChange);
+    mobileMedia = window.matchMedia("(max-width: 767px)");
+    isMobile.value = mobileMedia.matches;
+    mobileMedia.addEventListener("change", onMobileChange);
   }
 });
 onUnmounted(() => {
   compactMedia?.removeEventListener("change", onCompactChange);
+  mobileMedia?.removeEventListener("change", onMobileChange);
 });
 
 const themeOverrides = computed<GlobalThemeOverrides>(() => {

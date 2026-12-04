@@ -1,5 +1,6 @@
 import type {
   AutomationTrigger,
+  ExportFormat,
   ItemKind,
   ItemSortField,
   Priority,
@@ -175,6 +176,7 @@ export interface ItemDetailDto extends ItemDto {
   children?: ItemSummaryDto[];
   subtaskProgress?: SubtaskProgressDto;
   references?: ItemReferencesDto;
+  githubLinks?: GithubItemLinkDto[];
 }
 
 export interface ItemTemplateDto {
@@ -518,4 +520,74 @@ export interface AgentChangeDto {
   after: AgentChangeSnapshotStateDto | null;
   rolledBackAt: string | null;
   createdAt: string;
+}
+
+export interface ExportResultDto {
+  format: ExportFormat;
+  filename: string;
+  mime: string;
+  content: string;
+  count: number;
+}
+
+export interface ImportPreviewItemDto {
+  line: number;
+  title: string;
+  kind: ItemKind;
+  priority: Priority;
+  statusId: string;
+  done: boolean;
+  labels: string[];
+  body: string;
+}
+
+export interface ImportPreviewDto {
+  items: ImportPreviewItemDto[];
+  warnings: string[];
+  createdKeys?: string[];
+}
+
+export interface GithubConfigDto {
+  enabled: boolean;
+  owner: string;
+  repo: string;
+  apiBaseUrl: string;
+  hasToken: boolean;
+  tokenHint: string;
+  lastSyncedAt: string | null;
+  lastError: string | null;
+}
+
+export interface GithubItemLinkDto {
+  id: string;
+  itemId: string;
+  githubNumber: number;
+  githubKind: "issue" | "pr";
+  githubState: "open" | "closed" | "merged";
+  githubUrl: string;
+  githubTitle: string;
+  githubUpdatedAt: string | null;
+  lastSyncedAt: string;
+}
+
+export interface GithubSyncLogDto {
+  id: string;
+  direction: "pull" | "push" | "full";
+  status: "ok" | "error";
+  pulledCount: number;
+  createdCount: number;
+  updatedCount: number;
+  pushedCount: number;
+  message: string;
+  createdAt: string;
+}
+
+export interface GithubSyncResultDto {
+  status: "ok" | "error";
+  pulledCount: number;
+  createdCount: number;
+  updatedCount: number;
+  pushedCount: number;
+  message: string;
+  syncedAt: string;
 }

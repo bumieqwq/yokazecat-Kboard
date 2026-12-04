@@ -61,6 +61,9 @@ const STATUS_BY_CODE: Readonly<Record<DomainErrorCode, number>> = {
   RECURRING_RULE_NOT_FOUND: 404,
   AGENT_CHANGE_NOT_FOUND: 404,
   AGENT_CHANGE_ALREADY_ROLLED_BACK: 409,
+  EXPORT_IMPORT_EMPTY: 400,
+  GITHUB_NOT_CONFIGURED: 400,
+  GITHUB_API_FAILED: 502,
 };
 
 function isClientError(status: number): boolean {

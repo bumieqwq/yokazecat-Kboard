@@ -6,6 +6,7 @@ import { kbApi } from "../api";
 import type { AutomationActionType as ActionType, AutomationRule, CustomField, FieldType, ItemKind, ItemTemplate } from "../api/types";
 import { webModules } from "../modules";
 import EmptyState from "../components/EmptyState.vue";
+import GithubSyncTabPanel from "../components/GithubSyncTabPanel.vue";
 import RecurringTabPanel from "../components/RecurringTabPanel.vue";
 
 interface RuleCondition { field: string; op: string; value: string }
@@ -15,7 +16,8 @@ const route = useRoute();
 const message = useMessage();
 const pid = computed(() => String(route.params.pid));
 const recurringEnabled = computed(() => webModules.isEnabled("mod.recurring"));
-const activeTab = ref<"fields" | "automation" | "recurring">("fields");
+const githubSyncEnabled = computed(() => webModules.isEnabled("mod.github-sync"));
+const activeTab = ref<"fields" | "automation" | "recurring" | "github">("fields");
 const fields = ref<CustomField[]>([]);
 const rules = ref<AutomationRule[]>([]);
 const templates = ref<ItemTemplate[]>([]);
@@ -407,7 +409,7 @@ function dateOnly(timestamp: number): string {
 <template>
   <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
     <n-space vertical :size="16">
-      <n-page-header title="项目设置" subtitle="项目配置 · 管理自定义字段、自动化、周期任务和条目模板">
+      <n-page-header title="项目设置" subtitle="项目配置 · 管理自定义字段、自动化、周期任务、GitHub 同步和条目模板">
         <template #extra>
           <n-tooltip>
             <template #trigger>
@@ -602,6 +604,11 @@ function dateOnly(timestamp: number): string {
         <n-tab-pane v-if="recurringEnabled" name="recurring">
           <template #tab><span data-testid="settings-recurring-tab">周期任务</span></template>
           <RecurringTabPanel :project-id="pid" :statuses="statuses" />
+        </n-tab-pane>
+
+        <n-tab-pane v-if="githubSyncEnabled" name="github">
+          <template #tab><span data-testid="settings-github-tab">GitHub 同步</span></template>
+          <GithubSyncTabPanel :project-id="pid" />
         </n-tab-pane>
       </n-tabs>
 

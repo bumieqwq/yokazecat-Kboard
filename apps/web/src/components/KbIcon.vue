@@ -48,6 +48,9 @@ addCollection({
     "check-square": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><rect width="16.5" height="16.5" x="3.75" y="3.75" rx="2"/><path d="m8.25 12.25l2.5 2.5l5-5.5"/></g>' },
     robot: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><rect width="15.5" height="11.5" x="4.25" y="7.75" rx="2.5"/><path d="M12 3.75v4m-2.5-4h5M2.25 12.5h2m15.5 0h2m-12.5 3.25h5.5"/><circle cx="9.25" cy="12.25" r=".75" fill="currentColor"/><circle cx="14.75" cy="12.25" r=".75" fill="currentColor"/></g>' },
     play: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7.25 5.25v13.5l11.25-6.75Z"/>' },
+    upload: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3.75 15.25v2.5a2.5 2.5 0 0 0 2.5 2.5h11.5a2.5 2.5 0 0 0 2.5-2.5v-2.5M12 15.25V3.75M7.75 8L12 3.75L16.25 8"/>' },
+    menu: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4.25 6.75h15.5M4.25 12h15.5M4.25 17.25h15.5"/>' },
+    "git-branch": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><circle cx="6.75" cy="6.25" r="2.25"/><circle cx="6.75" cy="17.75" r="2.25"/><circle cx="17.25" cy="9.25" r="2.25"/><path d="M6.75 8.5v7m10.5-4v.75a4.5 4.5 0 0 1-4.5 4.5H9"/></g>' },
   },
 });
 </script>

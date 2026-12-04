@@ -488,12 +488,50 @@ async function openItemByKey(key: string): Promise<void> {
 const multiSelectMode = ref(false);
 const selectedBoardKeys = ref<string[]>([]);
 const agentReviewOpen = ref(false);
+const isMobile = ref(false);
+const mobileFiltersOpen = ref(false);
+const mobileActiveColId = ref("");
 const mcpEnabled = computed(() => webModules.isEnabled("mod.mcp"));
 const agentModifiedCount = computed(() =>
   board.columns.value
     .flatMap((column) => column.items)
     .filter((item) => item.modifiedByAgent).length,
 );
+
+const activeMobileColumn = computed(() => {
+  if (!visibleColumns.value.length) return null;
+  return (
+    visibleColumns.value.find((col) => col.id === mobileActiveColId.value) ??
+    visibleColumns.value[0] ??
+    null
+  );
+});
+
+watch(
+  visibleColumns,
+  (cols) => {
+    if (!cols.length) {
+      mobileActiveColId.value = "";
+      return;
+    }
+    if (!cols.some((col) => col.id === mobileActiveColId.value)) {
+      mobileActiveColId.value = cols[0]!.id;
+    }
+  },
+  { immediate: true },
+);
+
+let mobileBoardMedia: MediaQueryList | null = null;
+function onMobileBoardChange(event: MediaQueryListEvent): void {
+  isMobile.value = event.matches;
+}
+onMounted(() => {
+  if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+    mobileBoardMedia = window.matchMedia("(max-width: 767px)");
+    isMobile.value = mobileBoardMedia.matches;
+    mobileBoardMedia.addEventListener("change", onMobileBoardChange);
+  }
+});
 
 function toggleBoardSelectMode(): void {
   multiSelectMode.value = !multiSelectMode.value;
@@ -539,6 +577,7 @@ window.addEventListener("kb:shortcut:refresh", refreshShortcut);
 window.addEventListener("kb:shortcut:escape", escapeShortcut);
 onBeforeUnmount(() => {
   topbar.clearRealtime();
+  mobileBoardMedia?.removeEventListener("change", onMobileBoardChange);
   window.removeEventListener("kb:shortcut:create", createShortcut);
   window.removeEventListener("kb:shortcut:refresh", refreshShortcut);
   window.removeEventListener("kb:shortcut:escape", escapeShortcut);
@@ -586,6 +625,17 @@ onBeforeUnmount(() => {
             </template>
             重新加载看板条目
           </n-tooltip>
+          <n-button
+            v-if="isMobile"
+            :type="mobileFiltersOpen || activeFilter ? 'primary' : 'default'"
+            :secondary="!(mobileFiltersOpen || activeFilter)"
+            data-testid="mobile-filters-toggle"
+            aria-label="展开或收起筛选栏"
+            @click="mobileFiltersOpen = !mobileFiltersOpen"
+          >
+            <template #icon><KbIcon name="iconoven:sliders" :size="16" /></template>
+            筛选
+          </n-button>
           <n-button data-testid="new-item-button" aria-label="新建条目" type="primary" @click="openCreate(board.columns.value[0]?.id ?? '')">
             <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>新建条目
           </n-button>
@@ -593,7 +643,7 @@ onBeforeUnmount(() => {
       </template>
     </n-page-header>
 
-    <div class="board-controls" data-testid="board-toolbar">
+    <div v-show="!isMobile || mobileFiltersOpen" class="board-controls" data-testid="board-toolbar">
       <n-flex align="center" :size="8" wrap>
         <n-input
           v-model:value="filters.q"
@@ -721,6 +771,45 @@ onBeforeUnmount(() => {
       action-label="清除筛选"
       @action="clearFilters"
     />
+
+    <div
+      v-else-if="isMobile && visibleColumns.length && activeMobileColumn"
+      class="board-mobile-shell"
+      data-testid="board-mobile-view"
+    >
+      <div class="board-mobile-tabs" data-testid="mobile-column-tabs">
+        <n-button
+          v-for="column in visibleColumns"
+          :key="column.id"
+          size="small"
+          :type="activeMobileColumn.id === column.id ? 'primary' : 'default'"
+          :secondary="activeMobileColumn.id !== column.id"
+          :data-testid="`mobile-col-tab-${column.id}`"
+          @click="mobileActiveColId = column.id"
+        >
+          {{ column.name }}（{{ column.items.length }}）
+        </n-button>
+      </div>
+      <div class="board-mobile-column-wrap">
+        <BoardColumn
+          :key="activeMobileColumn.id"
+          :column="activeMobileColumn"
+          :filtered="activeFilter"
+          :collapsible="false"
+          :collapsed="false"
+          :inline-create-enabled="true"
+          :status-options="statusOptions"
+          :select-mode="multiSelectMode"
+          :selected-keys="selectedBoardKeys"
+          @create="openCreate"
+          @inline-create="handleInlineCreate"
+          @open="selected = $event; drawer = true"
+          @drop="move"
+          @quick-action="handleCardQuickAction"
+          @toggle-select="toggleSelectBoardItem"
+        />
+      </div>
+    </div>
 
     <n-scrollbar
       v-else-if="swimlaneBy !== 'none'"

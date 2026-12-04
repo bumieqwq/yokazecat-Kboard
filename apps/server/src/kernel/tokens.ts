@@ -22,6 +22,8 @@ import type { BulkService } from "../services/bulk-service.js";
 import type { TrashService } from "../services/trash-service.js";
 import type { DashboardService } from "../services/dashboard-service.js";
 import type { RecurringService } from "../services/recurring-service.js";
+import type { ExportService } from "../services/export-service.js";
+import type { GithubSyncService } from "../services/github-sync-service.js";
 import type { GitService } from "../services/git-service.js";
 import type { BackupService } from "../services/backup-service.js";
 import type { BackupScheduler } from "../services/backup-scheduler.js";
@@ -54,6 +56,8 @@ export const TOKENS = {
   trashService: createServiceToken<TrashService>("mod.trash.service"),
   dashboardService: createServiceToken<DashboardService>("mod.dashboard.service"),
   recurringService: createServiceToken<RecurringService>("mod.recurring.service"),
+  exportService: createServiceToken<ExportService>("mod.export.service"),
+  githubSyncService: createServiceToken<GithubSyncService>("mod.github-sync.service"),
   gitService: createServiceToken<GitService>("mod.git.service"),
   backupService: createServiceToken<BackupService>("mod.backups.service"),
   backupScheduler: createServiceToken<BackupScheduler>("mod.backups.scheduler"),

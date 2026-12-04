@@ -14,6 +14,13 @@ import type {
   CustomFieldType,
   DashboardTodayDto,
   DistributionRowDto,
+  ExportFormat,
+  ExportResultDto,
+  GithubConfigDto,
+  GithubItemLinkDto,
+  GithubSyncLogDto,
+  GithubSyncResultDto,
+  ImportPreviewDto,
   InboxResponseDto,
   ItemDetailDto,
   ItemDto,
@@ -516,6 +523,87 @@ export function createResources(transport: HttpTransport) {
     realtime: {
       createTicket: (projectId: string) =>
         transport.post<WsTicketDto>(`${projectBase(projectId)}/ws-ticket`),
+    },
+
+    export: {
+      exportProject: (
+        projectId: string,
+        query: {
+          format: ExportFormat;
+          sprintId?: string;
+          releaseId?: string;
+          statusId?: string;
+          includeArchived?: boolean;
+        },
+      ) =>
+        transport.get<ExportResultDto>(
+          `${projectBase(projectId)}/export${buildQuery({
+            format: query.format,
+            sprintId: query.sprintId,
+            releaseId: query.releaseId,
+            statusId: query.statusId,
+            includeArchived: query.includeArchived ? "true" : undefined,
+          })}`,
+        ),
+      previewMarkdown: (
+        projectId: string,
+        input: {
+          markdown: string;
+          defaultKind?: ItemKind;
+          defaultStatusId?: string;
+          sprintId?: string | null;
+          releaseId?: string | null;
+        },
+      ) =>
+        transport.post<ImportPreviewDto>(`${projectBase(projectId)}/import/markdown`, {
+          ...input,
+          dryRun: true,
+        }),
+      importMarkdown: (
+        projectId: string,
+        input: {
+          markdown: string;
+          defaultKind?: ItemKind;
+          defaultStatusId?: string;
+          sprintId?: string | null;
+          releaseId?: string | null;
+        },
+      ) =>
+        transport.post<ImportPreviewDto>(`${projectBase(projectId)}/import/markdown`, {
+          ...input,
+          dryRun: false,
+        }),
+    },
+
+    github: {
+      getConfig: (projectId: string) =>
+        transport.get<{ config: GithubConfigDto; logs: GithubSyncLogDto[] }>(
+          `${projectBase(projectId)}/github/config`,
+        ),
+      saveConfig: (
+        projectId: string,
+        input: {
+          enabled?: boolean;
+          owner?: string;
+          repo?: string;
+          apiBaseUrl?: string;
+          token?: string | null;
+        },
+      ) =>
+        transport.request<{ config: GithubConfigDto }>(
+          `${projectBase(projectId)}/github/config`,
+          { method: "PUT", body: JSON.stringify(input) },
+        ),
+      sync: (projectId: string, direction: "pull" | "push" | "full" = "full") =>
+        transport.post<{
+          result: GithubSyncResultDto;
+          config: GithubConfigDto;
+          logs: GithubSyncLogDto[];
+        }>(`${projectBase(projectId)}/github/sync`, { direction }),
+      listLinks: (projectId: string, key?: string) =>
+        transport.get<{ links: GithubItemLinkDto[] }>(
+          `${projectBase(projectId)}/github/links${buildQuery({ key })}`,
+        ),
     },
   };
 }

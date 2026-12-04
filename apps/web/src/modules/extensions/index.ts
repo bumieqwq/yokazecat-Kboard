@@ -19,3 +19,13 @@ export const recurringWebModule: WebModule = {
   id: "mod.recurring",
   name: "周期性任务",
 };
+
+export const exportWebModule: WebModule = {
+  id: "mod.export",
+  name: "数据导入与导出",
+};
+
+export const githubSyncWebModule: WebModule = {
+  id: "mod.github-sync",
+  name: "GitHub 轻量同步",
+};

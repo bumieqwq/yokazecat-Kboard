@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
-export const APP_VERSION = "2.4.0";
+export const APP_VERSION = "2.5.0";
 
 /**
  * 条目类型。与数据模型 `items.kind` 的取值保持一致。
@@ -187,6 +187,9 @@ export const DOMAIN_ERROR_CODES = {
   RECURRING_RULE_NOT_FOUND: "RECURRING_RULE_NOT_FOUND",
   AGENT_CHANGE_NOT_FOUND: "AGENT_CHANGE_NOT_FOUND",
   AGENT_CHANGE_ALREADY_ROLLED_BACK: "AGENT_CHANGE_ALREADY_ROLLED_BACK",
+  EXPORT_IMPORT_EMPTY: "EXPORT_IMPORT_EMPTY",
+  GITHUB_NOT_CONFIGURED: "GITHUB_NOT_CONFIGURED",
+  GITHUB_API_FAILED: "GITHUB_API_FAILED",
 } as const;
 
 export type DomainErrorCode =
@@ -598,6 +601,46 @@ export const RecurringRulePatchSchema = z
 export const AgentChangeRollbackSchema = z
   .object({
     projectId: z.string().min(1),
+  })
+  .strict();
+
+export const EXPORT_FORMATS = ["markdown", "csv", "json"] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+
+export const ExportQuerySchema = z
+  .object({
+    format: z.enum(EXPORT_FORMATS).default("markdown"),
+    sprintId: z.string().min(1).optional(),
+    releaseId: z.string().min(1).optional(),
+    statusId: z.string().min(1).optional(),
+    includeArchived: z.enum(["true", "false"]).optional(),
+  })
+  .strict();
+
+export const MarkdownImportSchema = z
+  .object({
+    markdown: z.string().min(1).max(200000),
+    defaultKind: z.enum(ITEM_KINDS).optional(),
+    defaultStatusId: z.string().min(1).optional(),
+    sprintId: z.string().min(1).nullable().optional(),
+    releaseId: z.string().min(1).nullable().optional(),
+    dryRun: z.boolean().default(true),
+  })
+  .strict();
+
+export const GithubConfigPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    owner: z.string().trim().max(100).optional(),
+    repo: z.string().trim().max(100).optional(),
+    apiBaseUrl: z.string().trim().url().max(300).optional(),
+    token: z.string().max(300).nullable().optional(),
+  })
+  .strict();
+
+export const GithubSyncRequestSchema = z
+  .object({
+    direction: z.enum(["pull", "push", "full"]).default("full"),
   })
   .strict();
 

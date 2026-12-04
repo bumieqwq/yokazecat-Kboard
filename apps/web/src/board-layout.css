@@ -195,3 +195,47 @@
 .legend-swatch { display: inline-block; width: 16px; height: 2px; vertical-align: middle; }
 .legend-swatch.actual { background: var(--kb-primary); height: 3px; }
 .legend-swatch.ideal { border-top: 2px dashed var(--kb-chart-ideal); height: 0; }
+
+.board-mobile-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 12px 12px;
+  gap: 10px;
+}
+.board-mobile-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  flex: 0 0 auto;
+}
+.board-mobile-column-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.board-mobile-column-wrap .board-column {
+  width: 100%;
+  max-width: 100%;
+}
+
+@media (max-width: 767px) {
+  .board-page-header {
+    padding: 12px 12px 8px;
+  }
+  .board-page-header .n-page-header-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .board-controls {
+    padding: 0 12px 8px;
+  }
+  .board-alert {
+    margin: 0 12px 8px;
+  }
+}

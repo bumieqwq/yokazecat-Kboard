@@ -7,6 +7,9 @@ import { useTopbar } from "../composables/useTopbar";
 import { useInboxSummary } from "../composables/useInboxSummary";
 import { webModules } from "../modules";
 
+const props = defineProps<{ isMobile?: boolean }>();
+const emit = defineEmits<{ (event: "open-mobile-nav"): void }>();
+
 const route = useRoute();
 const router = useRouter();
 const projectsData = useProjects();
@@ -58,8 +61,21 @@ function openCommandPalette(): void {
 <template>
   <n-layout-header bordered class="app-topbar" data-testid="app-topbar">
     <n-flex align="center" justify="space-between" :size="12" :wrap="false" class="topbar-inner">
-      <n-flex align="center" :size="12" :wrap="false" class="topbar-left">
-        <n-breadcrumb class="topbar-breadcrumb">
+      <n-flex align="center" :size="10" :wrap="false" class="topbar-left">
+        <n-button
+          v-if="props.isMobile"
+          quaternary
+          size="small"
+          data-testid="mobile-nav-trigger"
+          aria-label="打开导航菜单"
+          @click="emit('open-mobile-nav')"
+        >
+          <template #icon><KbIcon name="iconoven:menu" :size="20" /></template>
+        </n-button>
+        <n-text v-if="props.isMobile" strong class="topbar-mobile-title">
+          {{ breadcrumbs[breadcrumbs.length - 1]?.label ?? "Kboard" }}
+        </n-text>
+        <n-breadcrumb v-else class="topbar-breadcrumb">
           <n-breadcrumb-item
             v-for="(crumb, index) in breadcrumbs"
             :key="`${crumb.label}-${index}`"
@@ -70,7 +86,7 @@ function openCommandPalette(): void {
           </n-breadcrumb-item>
         </n-breadcrumb>
         <n-tag
-          v-if="realtime.active"
+          v-if="realtime.active && !props.isMobile"
           data-testid="realtime-status"
           size="small"
           round
@@ -96,7 +112,7 @@ function openCommandPalette(): void {
               @click="openCommandPalette"
             >
               <template #icon><KbIcon name="iconoven:search" :size="16" /></template>
-              <n-flex align="center" :size="10" :wrap="false">
+              <n-flex v-if="!props.isMobile" align="center" :size="10" :wrap="false">
                 <n-text depth="3">搜索条目或命令…</n-text>
                 <n-tag size="tiny" :bordered="false">Ctrl K</n-tag>
               </n-flex>
@@ -132,7 +148,7 @@ function openCommandPalette(): void {
               @click="cycle"
             >
               <template #icon><KbIcon :name="themeIcon" :size="18" /></template>
-              {{ themeLabel }}
+              <span v-if="!props.isMobile">{{ themeLabel }}</span>
             </n-button>
           </template>
           当前主题：{{ themeLabel }}（点击切换）

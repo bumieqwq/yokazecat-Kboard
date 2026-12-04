@@ -4,7 +4,9 @@ import { useMessage, type DataTableColumns } from "naive-ui";
 import { useRoute } from "vue-router";
 import type { EChartsCoreOption } from "echarts/core";
 import { kbApi } from "../api";
-import type { BurndownDay as Day, Sprint } from "../api/types";
+import type { BurndownDay as Day, ExportFormat, Sprint } from "../api/types";
+import { webModules } from "../modules";
+import { downloadExportFile } from "../utils/fileDownload";
 import { useRealtime } from "../composables/useRealtime";
 import EmptyState from "../components/EmptyState.vue";
 import EChartBox, { type ChartThemePalette } from "../components/EChartBox.vue";
@@ -241,6 +243,25 @@ async function expand(id: string): Promise<void> {
   await fetchBurndown(id);
 }
 
+const exportEnabled = computed(() => webModules.isEnabled("mod.export"));
+const sprintExportOptions = [
+  { label: "导出 Markdown", key: "markdown" },
+  { label: "导出 CSV", key: "csv" },
+  { label: "导出 JSON", key: "json" },
+];
+async function exportSprint(sprint: Sprint, format: string): Promise<void> {
+  try {
+    const res = await kbApi.export.exportProject(pid.value, {
+      format: format as ExportFormat,
+      sprintId: sprint.id,
+    });
+    downloadExportFile(res);
+    message.success(`已导出迭代「${sprint.name}」的 ${res.count} 条条目`);
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "导出迭代失败");
+  }
+}
+
 onMounted(load);
 useRealtime(pid.value, load);
 </script>
@@ -313,6 +334,17 @@ useRealtime(pid.value, load);
           </n-flex>
 
           <n-flex align="center" :size="8">
+            <n-dropdown
+              v-if="exportEnabled"
+              trigger="click"
+              :options="sprintExportOptions"
+              @select="(fmt: string) => exportSprint(s, fmt)"
+            >
+              <n-button size="small" quaternary aria-label="导出迭代条目">
+                <template #icon><KbIcon name="iconoven:download" :size="14" /></template>
+                导出
+              </n-button>
+            </n-dropdown>
             <n-button size="small" quaternary @click="expand(s.id)">{{ selected === s.id ? "收起燃尽" : "查看燃尽" }}</n-button>
             <n-button size="small" secondary @click="openCreate(s)">编辑</n-button>
             <n-button v-if="s.status === 'planned'" size="small" type="primary" :loading="busyId === s.id" :data-testid="`sprint-start-${s.id}`" @click="start(s)">开始</n-button>
