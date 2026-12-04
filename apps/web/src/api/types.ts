@@ -39,6 +39,7 @@ export type {
   SprintDto as Sprint,
   StatusCategory,
   ThroughputRowDto as ThroughputRow,
+  TrashedItemDto as TrashedItem,
   VelocityRowDto as VelocityRow,
   WsTicketDto as WsTicket,
 } from "@kboard/shared";

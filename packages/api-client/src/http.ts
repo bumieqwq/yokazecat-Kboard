@@ -31,6 +31,9 @@ const KNOWN_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   ATTACHMENT_TOO_LARGE: "单个附件不能超过 10 MB，请选择较小的文件",
   ATTACHMENT_NOT_FOUND: "附件不存在或已被删除",
   MODULE_DISABLED: "当前功能模块未启用",
+  STATUS_NOT_FOUND: "状态列不存在，请刷新后重试",
+  STATUS_IN_USE: "该状态列下仍有条目，请先移走或清空回收站后再删除",
+  STATUS_NAME_TAKEN: "状态列名称已存在，请更换名称",
 };
 
 export function mapProblem(status: number, body: unknown): KboardError {

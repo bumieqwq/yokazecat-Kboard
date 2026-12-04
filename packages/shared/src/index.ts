@@ -1,4 +1,7 @@
 export {
+  BoardColumnCreateSchema,
+  BoardColumnPatchSchema,
+  BoardColumnsReorderSchema,
   APP_VERSION,
   DOMAIN_ERROR_CODES,
   DomainError,
@@ -91,6 +94,7 @@ export type {
   SlaReportDto,
   SprintDto,
   ThroughputRowDto,
+  TrashedItemDto,
   VelocityRowDto,
   WsTicketDto,
 } from "./contracts.js";

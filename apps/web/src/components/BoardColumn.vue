@@ -1,18 +1,41 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import type { BoardColumn as Column, Item } from "../api/types";
-import ItemCard from "./ItemCard.vue";
+import ItemCard, { type CardQuickAction } from "./ItemCard.vue";
 import EmptyState from "./EmptyState.vue";
 
 let draggedKey = "";
 const dragOver = ref(false);
 const dragOverKey = ref<string | null>(null);
+const inlineEditing = ref(false);
+const inlineTitle = ref("");
+const inlineSubmitting = ref(false);
+const inlineInputRef = ref<{ focus: () => void } | null>(null);
 
-const props = defineProps<{ column: Column; filtered?: boolean }>();
+const props = withDefaults(
+  defineProps<{
+    column: Column;
+    filtered?: boolean;
+    collapsed?: boolean;
+    collapsible?: boolean;
+    inlineCreateEnabled?: boolean;
+    statusOptions?: Array<{ id: string; name: string }>;
+  }>(),
+  {
+    filtered: false,
+    collapsed: false,
+    collapsible: false,
+    inlineCreateEnabled: false,
+  },
+);
+
 const emit = defineEmits<{
   (event: "create", statusId: string): void;
+  (event: "inline-create", columnId: string, title: string): void;
+  (event: "toggle-collapse", columnId: string): void;
   (event: "open", item: Item): void;
-  (event: "drop", itemKey: string, statusId: string, beforeKey?: string): void;
+  (event: "drop", itemKey: string, columnId: string, beforeKey?: string): void;
+  (event: "quick-action", item: Item, action: CardQuickAction): void;
 }>();
 
 const wipExceeded = computed(() =>
@@ -48,6 +71,23 @@ function drop(beforeKey?: string, transfer?: DataTransfer | null): void {
   dragOverKey.value = null;
 }
 
+function openInline(): void {
+  inlineEditing.value = true;
+  void nextTick(() => inlineInputRef.value?.focus());
+}
+
+function submitInline(): void {
+  const clean = inlineTitle.value.trim();
+  if (!clean || inlineSubmitting.value) return;
+  emit("inline-create", props.column.id, clean);
+  inlineTitle.value = "";
+}
+
+function cancelInline(): void {
+  inlineTitle.value = "";
+  inlineEditing.value = false;
+}
+
 function computeSlaState(item: Item): string | null {
   if (item.kind !== "bug" || item.closedAt) return null;
   const due = item.slaResolveDue ?? item.slaResponseDue;
@@ -65,6 +105,29 @@ function computeSlaState(item: Item): string | null {
 
 <template>
   <n-card
+    v-if="collapsed"
+    class="board-column is-collapsed"
+    :class="{ 'drop-target': dragOver }"
+    size="small"
+    :data-testid="`board-column-${column.id}`"
+    :aria-label="`${column.name}（已折叠）`"
+    @click="emit('toggle-collapse', column.id)"
+    @dragover.prevent="dragOver = true"
+    @dragleave="onDragLeave"
+    @dragend="onDragEnd"
+    @drop.prevent="drop(undefined, $event.dataTransfer)"
+  >
+    <n-flex vertical align="center" :size="8">
+      <span class="column-status-dot" :style="{ backgroundColor: column.color || '#39C5BB' }" />
+      <n-tag size="small" round :bordered="false" :type="wipExceeded ? 'error' : 'default'">
+        {{ column.count }}
+      </n-tag>
+      <span class="board-column-collapsed-title">{{ column.name }}</span>
+    </n-flex>
+  </n-card>
+
+  <n-card
+    v-else
     class="board-column"
     :class="{ 'drop-target': dragOver }"
     size="small"
@@ -86,14 +149,31 @@ function computeSlaState(item: Item): string | null {
     </template>
 
     <template #header-extra>
-      <n-tooltip>
-        <template #trigger>
-          <n-button quaternary circle size="small" aria-label="新建条目" @click="emit('create', column.id)">
-            <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>
-          </n-button>
-        </template>
-        在此状态新建条目
-      </n-tooltip>
+      <n-flex align="center" :size="2" :wrap="false">
+        <n-tooltip>
+          <template #trigger>
+            <n-button quaternary circle size="small" aria-label="新建条目" @click="emit('create', column.id)">
+              <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>
+            </n-button>
+          </template>
+          在此列新建条目
+        </n-tooltip>
+        <n-tooltip v-if="collapsible">
+          <template #trigger>
+            <n-button
+              quaternary
+              circle
+              size="small"
+              :data-testid="`column-collapse-${column.id}`"
+              aria-label="折叠列"
+              @click="emit('toggle-collapse', column.id)"
+            >
+              <template #icon><KbIcon name="iconoven:chevron-down" :size="16" /></template>
+            </n-button>
+          </template>
+          折叠此列
+        </n-tooltip>
+      </n-flex>
     </template>
 
     <div class="column-list">
@@ -102,19 +182,61 @@ function computeSlaState(item: Item): string | null {
         :key="item.key"
         class="drop-slot"
         :class="{ 'is-over': dragOverKey === item.key }"
-        @dragover.prevent="dragOverKey = item.key"
-        @dragleave="dragOverKey === item.key && (dragOverKey = null)"
-        @drop.stop.prevent="drop(item.key, $event.dataTransfer)"
+        @dragover.prevent.stop="dragOver = true; dragOverKey = item.key"
+        @drop.prevent.stop="drop(item.key, $event.dataTransfer)"
       >
-        <ItemCard :item="item" :sla-state="computeSlaState(item)" @open="emit('open', $event)" @dragstart="start" />
+        <ItemCard
+          :item="item"
+          :sla-state="computeSlaState(item)"
+          :status-options="statusOptions"
+          @open="emit('open', $event)"
+          @dragstart="start"
+          @quick-action="(targetItem, action) => emit('quick-action', targetItem, action)"
+        />
       </div>
       <EmptyState
-        v-if="column.items.length === 0"
-        :description="filtered ? '当前迭代此列暂无条目' : '此列还没有条目'"
-        action-label="新建条目"
+        v-if="!column.items.length"
+        :description="filtered ? '此列暂无符合条件的条目' : '暂无条目'"
         size="small"
-        @action="emit('create', column.id)"
       />
+    </div>
+
+    <div v-if="inlineCreateEnabled" class="board-inline-create">
+      <n-flex v-if="inlineEditing" vertical :size="6">
+        <n-input
+          ref="inlineInputRef"
+          v-model:value="inlineTitle"
+          size="small"
+          placeholder="输入标题回车建卡，Esc 取消"
+          :data-testid="`inline-create-input-${column.id}`"
+          @keydown.enter.prevent="submitInline"
+          @keydown.esc.prevent="cancelInline"
+        />
+        <n-flex justify="end" :size="6">
+          <n-button size="tiny" quaternary @click="cancelInline">取消</n-button>
+          <n-button
+            size="tiny"
+            type="primary"
+            :disabled="!inlineTitle.trim()"
+            :data-testid="`inline-create-submit-${column.id}`"
+            @click="submitInline"
+          >
+            添加
+          </n-button>
+        </n-flex>
+      </n-flex>
+      <n-button
+        v-else
+        quaternary
+        size="small"
+        block
+        aria-label="快速建卡"
+        :data-testid="`inline-create-trigger-${column.id}`"
+        @click="openInline"
+      >
+        <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>
+        快速建卡
+      </n-button>
     </div>
   </n-card>
 </template>

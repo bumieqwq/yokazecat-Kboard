@@ -63,6 +63,19 @@ export interface ItemDto {
   releaseId: string | null;
   labels?: LabelDto[];
   commentCount?: number;
+  customFieldValues?: Record<string, string>;
+}
+
+export interface TrashedItemDto {
+  id: string;
+  key: string;
+  kind: ItemKind;
+  title: string;
+  statusId: string;
+  statusName: string;
+  priority: Priority;
+  archivedAt: string;
+  updatedAt: string;
 }
 
 export interface BoardColumnDto {

@@ -16,6 +16,7 @@ import { automationModule } from "./automation/index.js";
 import { templatesModule } from "./templates/index.js";
 import { attachmentsModule } from "./attachments/index.js";
 import { bulkModule } from "./bulk/index.js";
+import { trashModule } from "./trash/index.js";
 import { gitModule } from "./git/index.js";
 import { backupsModule } from "./backups/index.js";
 import { mcpModule } from "./mcp/index.js";
@@ -42,6 +43,7 @@ export const BUILTIN_SERVER_MODULES: readonly ServerModule[] = [
   templatesModule,
   attachmentsModule,
   bulkModule,
+  trashModule,
   gitModule,
   backupsModule,
   mcpModule,

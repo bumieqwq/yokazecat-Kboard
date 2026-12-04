@@ -31,7 +31,9 @@ import type {
   SavedViewQueryDto,
   SlaReportDto,
   SprintDto,
+  StatusCategory,
   ThroughputRowDto,
+  TrashedItemDto,
   VelocityRowDto,
   WsTicketDto,
 } from "@kboard/shared";
@@ -81,6 +83,50 @@ export function createResources(transport: HttpTransport) {
     board: {
       get: (projectId: string) =>
         transport.get<{ columns: BoardColumnDto[] }>(`${projectBase(projectId)}/board`),
+      createColumn: (
+        projectId: string,
+        input: { name: string; category: StatusCategory; color: string; wipLimit?: number | null },
+      ) =>
+        transport.post<{ column: Omit<BoardColumnDto, "count" | "items"> }>(
+          `${projectBase(projectId)}/board/columns`,
+          input,
+        ),
+      patchColumn: (
+        projectId: string,
+        columnId: string,
+        input: {
+          name?: string;
+          category?: StatusCategory;
+          color?: string;
+          wipLimit?: number | null;
+          position?: number;
+        },
+      ) =>
+        transport.patch<{ column: Omit<BoardColumnDto, "count" | "items"> }>(
+          `${projectBase(projectId)}/board/columns/${enc(columnId)}`,
+          input,
+        ),
+      reorderColumns: (projectId: string, orderedIds: string[]) =>
+        transport.post<{ columns: Array<Omit<BoardColumnDto, "count" | "items">> }>(
+          `${projectBase(projectId)}/board/columns/reorder`,
+          { orderedIds },
+        ),
+      deleteColumn: (projectId: string, columnId: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/board/columns/${enc(columnId)}`),
+    },
+
+    trash: {
+      list: (projectId: string) =>
+        transport.get<{ items: TrashedItemDto[] }>(`${projectBase(projectId)}/trash`),
+      restore: (projectId: string, key: string) =>
+        transport.post<{ item: ItemDto }>(
+          `${projectBase(projectId)}/trash/${enc(key)}/restore`,
+          {},
+        ),
+      purge: (projectId: string, key: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/trash/${enc(key)}`),
+      empty: (projectId: string) =>
+        transport.delete<{ deletedCount: number }>(`${projectBase(projectId)}/trash`),
     },
 
     items: {

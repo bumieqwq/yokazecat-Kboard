@@ -1,12 +1,24 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { Item, Label } from "../api/types";
+import type { DropdownOption } from "naive-ui";
+import type { Item, Label, Priority } from "../api/types";
 import SlaBadge from "./SlaBadge.vue";
 
-const props = defineProps<{ item: Item; slaState?: string | null }>();
+export type CardQuickAction =
+  | { type: "move"; statusId: string }
+  | { type: "priority"; priority: Priority }
+  | { type: "copy" }
+  | { type: "archive" };
+
+const props = defineProps<{
+  item: Item;
+  slaState?: string | null | undefined;
+  statusOptions?: Array<{ id: string; name: string }> | undefined;
+}>();
 const emit = defineEmits<{
   (event: "open", item: Item): void;
   (event: "dragstart", item: Item, transfer: DataTransfer | null): void;
+  (event: "quick-action", item: Item, action: CardQuickAction): void;
 }>();
 
 const priorities = ["无优先级", "紧急", "高", "中", "低"];
@@ -29,6 +41,52 @@ const priorityType = computed<"error" | "warning" | "info" | "default">(() => {
 
 const visibleLabels = computed<Label[]>(() => (props.item.labels ?? []).slice(0, 3));
 const extraLabelCount = computed(() => Math.max(0, (props.item.labels?.length ?? 0) - 3));
+
+const quickMenuOptions = computed<DropdownOption[]>(() => {
+  const options: DropdownOption[] = [];
+  if (props.statusOptions?.length) {
+    options.push({
+      label: "移动到列",
+      key: "move-group",
+      children: props.statusOptions
+        .filter((s) => s.id !== props.item.statusId)
+        .map((s) => ({ label: s.name, key: `move:${s.id}` })),
+    });
+  }
+  options.push(
+    {
+      label: "设置优先级",
+      key: "priority-group",
+      children: ([1, 2, 3, 4, 0] as const).map((p) => ({
+        label: priorities[p] ?? "无优先级",
+        key: `priority:${p}`,
+      })),
+    },
+    { label: "复制编号", key: "copy" },
+    { type: "divider", key: "div-archive" },
+    { label: "归档到回收站", key: "archive" },
+  );
+  return options;
+});
+
+function handleMenuSelect(key: string): void {
+  if (key.startsWith("move:")) {
+    emit("quick-action", props.item, { type: "move", statusId: key.slice(5) });
+    return;
+  }
+  if (key.startsWith("priority:")) {
+    const val = Number(key.slice(9)) as Priority;
+    emit("quick-action", props.item, { type: "priority", priority: val });
+    return;
+  }
+  if (key === "copy") {
+    emit("quick-action", props.item, { type: "copy" });
+    return;
+  }
+  if (key === "archive") {
+    emit("quick-action", props.item, { type: "archive" });
+  }
+}
 
 function labelColor(color: string): { color: string; borderColor: string; textColor?: string } {
   const clean = color.trim();
@@ -59,6 +117,26 @@ function labelColor(color: string): { color: string; borderColor: string; textCo
         <n-flex align="center" :size="4" :wrap="false">
           <n-tag v-if="item.kind === 'bug' && item.severity" size="tiny" :bordered="false" :type="item.severity <= 2 ? 'error' : 'warning'">S{{ item.severity }}</n-tag>
           <n-text depth="3" style="font-size: 11px">{{ kindLabels[item.kind] ?? item.kind }}</n-text>
+          <n-dropdown
+            v-if="statusOptions !== undefined"
+            trigger="click"
+            :options="quickMenuOptions"
+            placement="bottom-end"
+            @select="handleMenuSelect"
+          >
+            <n-button
+              quaternary
+              circle
+              size="tiny"
+              class="item-card-menu-btn"
+              :data-testid="`card-menu-${item.key}`"
+              aria-label="卡片快捷操作"
+              @click.stop
+              @keydown.stop
+            >
+              <template #icon><KbIcon name="iconoven:more-horizontal" :size="16" /></template>
+            </n-button>
+          </n-dropdown>
         </n-flex>
       </n-flex>
 

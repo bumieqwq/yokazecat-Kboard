@@ -124,11 +124,7 @@ export function createRealtimeConnection(options: RealtimeClientOptions): Realti
 }
 
 function isItemEvent(payload: unknown): boolean {
-  return (
-    typeof payload === "object" &&
-    payload !== null &&
-    "kind" in payload &&
-    typeof (payload as { kind?: unknown }).kind === "string" &&
-    ((payload as { kind: string }).kind).startsWith("item.")
-  );
+  if (typeof payload !== "object" || payload === null || !("kind" in payload)) return false;
+  const kind = (payload as { kind?: unknown }).kind;
+  return typeof kind === "string" && (kind.startsWith("item.") || kind === "board.updated");
 }

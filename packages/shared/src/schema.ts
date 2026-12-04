@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
-export const APP_VERSION = "2.0.0";
+export const APP_VERSION = "2.1.0";
 
 /**
  * 条目类型。与数据模型 `items.kind` 的取值保持一致。
@@ -163,6 +163,9 @@ export const DOMAIN_ERROR_CODES = {
   ATTACHMENT_TOO_LARGE: "ATTACHMENT_TOO_LARGE",
   ATTACHMENT_NOT_FOUND: "ATTACHMENT_NOT_FOUND",
   MODULE_DISABLED: "MODULE_DISABLED",
+  STATUS_NOT_FOUND: "STATUS_NOT_FOUND",
+  STATUS_IN_USE: "STATUS_IN_USE",
+  STATUS_NAME_TAKEN: "STATUS_NAME_TAKEN",
 } as const;
 
 export type DomainErrorCode =
@@ -435,5 +438,37 @@ export const ItemSchema = z.object({
   statusId: z.string().min(1),
   priority: z.number().int().min(0).max(4).default(0),
 });
+
+export const BoardColumnCreateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(32),
+    category: z.enum(STATUS_CATEGORIES),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .default("#39C5BB"),
+    wipLimit: z.number().int().min(1).max(999).nullable().optional(),
+  })
+  .strict();
+
+export const BoardColumnPatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(32).optional(),
+    category: z.enum(STATUS_CATEGORIES).optional(),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .optional(),
+    wipLimit: z.number().int().min(1).max(999).nullable().optional(),
+    position: z.number().finite().min(0).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0);
+
+export const BoardColumnsReorderSchema = z
+  .object({
+    orderedIds: z.array(z.string().min(1)).min(1),
+  })
+  .strict();
 
 export type Item = z.infer<typeof ItemSchema>;

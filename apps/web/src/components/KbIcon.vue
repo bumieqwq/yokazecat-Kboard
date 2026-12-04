@@ -38,6 +38,8 @@ addCollection({
     "chevron-down": { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="m6.5 9.25l5.5 5.5l5.5-5.5"/>' },
     copy: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><rect width="11.5" height="13.5" x="8.25" y="7.25" rx="2"/><path d="M15.75 7.25v-2a2 2 0 0 0-2-2h-7.5a2 2 0 0 0-2 2v9.5a2 2 0 0 0 2 2h2"/></g>' },
     check: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="m4.75 12.75l4.5 4.5l10-10.5"/>' },
+    "more-horizontal": { body: '<g fill="currentColor"><circle cx="6" cy="12" r="1.75"/><circle cx="12" cy="12" r="1.75"/><circle cx="18" cy="12" r="1.75"/></g>' },
+    undo: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8.25 7.25L4 11.5l4.25 4.25M4.5 11.5H14a5 5 0 0 1 0 10h-2.5"/>' },
   },
 });
 </script>

@@ -12,7 +12,7 @@ export const boardModule: ServerModule = {
   required: true,
   dependsOn: ["core.items"],
   register(ctx) {
-    const boardService = new BoardService(new BoardRepo(ctx.kernel.projectDb));
+    const boardService = new BoardService(new BoardRepo(ctx.kernel.projectDb), ctx.kernel.bus);
     ctx.services.provide(TOKENS.boardService, boardService);
     ctx.registerRoutes((app) => {
       registerBoardRoutes(app, boardService);
