@@ -1,10 +1,12 @@
-import { readFile, stat } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { DomainError } from "@kboard/shared";
 import { closeFixtures, createFixture } from "./backup-test-support.js";
 import { RegistryRepo } from "./repos/registry-repo.js";
 import { ProjectStore } from "./repos/project-store.js";
 import { resolveWorkspace } from "./infra/workspace.js";
+import { EventBus, type DomainEvent } from "./infra/event-bus.js";
 import { AttachmentRepo } from "./repos/attachment-repo.js";
 import { AttachmentService } from "./services/attachment-service.js";
 
@@ -13,7 +15,10 @@ afterEach(closeFixtures);
 describe("AttachmentService", () => {
   it("上传、列表、读取及删除附件，并清理穿越文件名", async () => {
     const f = await createFixture("kanban-attachment-service-");
-    const service = new AttachmentService(new AttachmentRepo(f.projects), new RegistryRepo(f.registry), new ProjectStore(resolveWorkspace(f.root)), { now: f.now });
+    const events: DomainEvent[] = [];
+    const bus = new EventBus();
+    bus.subscribe((event) => events.push(event));
+    const service = new AttachmentService(new AttachmentRepo(f.projects), new RegistryRepo(f.registry), new ProjectStore(resolveWorkspace(f.root)), { now: f.now }, bus);
     const result = await service.upload(f.projectId, "KB-1", { name: "../秘密\\note.txt", mime: "text/plain", data: Buffer.from("hello") });
     expect(result.name).toBe("..秘密note.txt");
     expect(service.list(f.projectId, "KB-1")).toEqual([result]);
@@ -24,6 +29,7 @@ describe("AttachmentService", () => {
     expect(service.list(f.projectId, "KB-1")).toEqual([]);
     await expect(stat(file.path)).rejects.toMatchObject({ code: "ENOENT" });
     expect((f.database.prepare("SELECT actor_type FROM activities WHERE verb='attachment.created'").get() as { actor_type: string }).actor_type).toBe("user");
+    expect(events.map((event) => event.kind)).toEqual(["attachment.created", "attachment.deleted"]);
   });
 
   it("拒绝超过 10 MB 的 Buffer 和不存在附件", async () => {
@@ -54,8 +60,13 @@ describe("attachment HTTP flow", () => {
     expect(list.json().attachments).toContainEqual(expect.objectContaining({ id: attachment.id, name: attachment.name, size: 15 }));
     const download = await f.app.inject({ method: "GET", url: `${base}/attachments/${attachment.id}` });
     expect(download.statusCode).toBe(200);
+    expect(download.headers["x-content-type-options"]).toBe("nosniff");
     expect(download.headers["content-disposition"]).toContain("filename*=UTF-8''hello%20world.txt");
     expect(download.body).toBe("attachment body");
+    await rm(join(f.root, "projects", "alpha", "attachments", `${attachment.id}-${attachment.name}`));
+    const missingFile = await f.app.inject({ method: "GET", url: `${base}/attachments/${attachment.id}` });
+    expect(missingFile.statusCode).toBe(404);
+    expect(missingFile.json()).toMatchObject({ code: "ATTACHMENT_NOT_FOUND" });
     const deleted = await f.app.inject({ method: "DELETE", url: `${base}/attachments/${attachment.id}` });
     expect(deleted.statusCode).toBe(204);
     expect((await f.app.inject({ method: "GET", url: `${base}/items/KB-1/attachments` })).json().attachments).toEqual([]);

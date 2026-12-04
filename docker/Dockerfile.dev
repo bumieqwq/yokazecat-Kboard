@@ -1,0 +1,37 @@
+FROM node:24-bookworm-slim
+
+# 含原生编译链（better-sqlite3）、Python 3（arch:lint / docs:lint）与 Git
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3 \
+    make \
+    g++ \
+    git \
+    ca-certificates \
+  && rm -rf /var/lib/apt/lists/* \
+  && ln -sf /usr/bin/python3 /usr/local/bin/python \
+  && npm install -g pnpm@12.21.0
+
+WORKDIR /app
+
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY apps/server/package.json apps/server/
+COPY apps/web/package.json apps/web/
+COPY packages/shared/package.json packages/shared/
+COPY packages/api-client/package.json packages/api-client/
+
+RUN pnpm install --frozen-lockfile
+
+COPY docker/dev-entrypoint.sh /usr/local/bin/dev-entrypoint.sh
+RUN sed -i 's/\r$//' /usr/local/bin/dev-entrypoint.sh && chmod +x /usr/local/bin/dev-entrypoint.sh
+
+ENV HOST=0.0.0.0 \
+    PORT=3100 \
+    VITE_HOST=0.0.0.0 \
+    VITE_PORT=5173 \
+    VITE_API_TARGET=http://127.0.0.1:3100 \
+    WORKSPACE_DIR=/data/workspace
+
+EXPOSE 5173 3100
+
+ENTRYPOINT ["/usr/local/bin/dev-entrypoint.sh"]
+CMD ["pnpm", "dev"]

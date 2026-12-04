@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { access } from "node:fs/promises";
 import type { FastifyInstance } from "fastify";
 import { DomainError } from "@kboard/shared";
 import type { AttachmentService } from "../../services/attachment-service.js";
@@ -24,8 +25,18 @@ export function registerAttachmentRoutes(app: FastifyInstance, service: Attachme
   });
   app.get<{ Params: { pid: string; id: string } }>("/api/v1/projects/:pid/attachments/:id", async (request, reply) => {
     const file = service.read(request.params.pid, request.params.id);
+    try {
+      await access(file.path);
+    } catch {
+      throw new DomainError("ATTACHMENT_NOT_FOUND", "附件文件不存在", { field: "id" });
+    }
     const encoded = encodeURIComponent(file.name).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
-    return reply.type(file.mime).header("Content-Length", file.size).header("Content-Disposition", `attachment; filename*=UTF-8''${encoded}`).send(createReadStream(file.path));
+    return reply
+      .type(file.mime)
+      .header("X-Content-Type-Options", "nosniff")
+      .header("Content-Length", file.size)
+      .header("Content-Disposition", `attachment; filename*=UTF-8''${encoded}`)
+      .send(createReadStream(file.path));
   });
   app.delete<{ Params: { pid: string; id: string } }>("/api/v1/projects/:pid/attachments/:id", async (request, reply) => {
     await service.delete(request.params.pid, request.params.id);

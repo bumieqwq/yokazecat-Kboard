@@ -1,0 +1,402 @@
+import type {
+  ActivityDto,
+  AttachmentDto,
+  AutomationRuleDto,
+  BackupEntryDto,
+  BoardColumnDto,
+  BulkPreviewResponseDto,
+  BurndownResponseDto,
+  ChecklistEntryDto,
+  CommentDto,
+  CommitDto,
+  CustomFieldDto,
+  CustomFieldType,
+  DistributionRowDto,
+  InboxResponseDto,
+  ItemDetailDto,
+  ItemDto,
+  ItemKind,
+  ItemTemplateDto,
+  LabelDto,
+  McpTokenEntryDto,
+  McpTokenScope,
+  MilestoneDto,
+  ModuleManifestDto,
+  Priority,
+  ProjectDto,
+  ReleaseChangelogGroupsDto,
+  ReleaseDto,
+  RestorePreviewDto,
+  SavedViewDto,
+  SavedViewQueryDto,
+  SlaReportDto,
+  SprintDto,
+  ThroughputRowDto,
+  VelocityRowDto,
+  WsTicketDto,
+} from "@kboard/shared";
+import type { HttpTransport } from "./http.js";
+
+function enc(value: string): string {
+  return encodeURIComponent(value);
+}
+
+function buildQuery(params: object): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (typeof value === "string" && value !== "") {
+      search.set(key, value);
+    } else if (typeof value === "number" || typeof value === "boolean") {
+      search.set(key, String(value));
+    }
+  }
+  const text = search.toString();
+  return text ? `?${text}` : "";
+}
+
+export function createResources(transport: HttpTransport) {
+  const projectBase = (projectId: string) => `/api/v1/projects/${enc(projectId)}`;
+
+  return {
+    modules: {
+      list: () => transport.get<{ modules: ModuleManifestDto[] }>("/api/v1/modules"),
+    },
+
+    projects: {
+      list: () => transport.get<{ projects: ProjectDto[] }>("/api/v1/projects"),
+      get: (projectId: string) => transport.get<{ project: ProjectDto }>(projectBase(projectId)),
+      create: (input: {
+        name: string;
+        color?: string;
+        keyPrefix?: string;
+        slug?: string;
+        templateProjectId?: string;
+      }) => transport.post<{ project: ProjectDto }>("/api/v1/projects", input),
+      patch: (projectId: string, input: Record<string, unknown>) =>
+        transport.patch<{ project: ProjectDto }>(projectBase(projectId), input),
+      archive: (projectId: string) =>
+        transport.post<{ archived: boolean }>(`${projectBase(projectId)}/archive`),
+    },
+
+    board: {
+      get: (projectId: string) =>
+        transport.get<{ columns: BoardColumnDto[] }>(`${projectBase(projectId)}/board`),
+    },
+
+    items: {
+      get: (projectId: string, key: string) =>
+        transport.get<{ item: ItemDetailDto }>(`${projectBase(projectId)}/items/${enc(key)}`),
+      create: (
+        projectId: string,
+        input: {
+          title: string;
+          kind: ItemKind;
+          priority?: Priority;
+          statusId?: string;
+          body?: string;
+          severity?: 1 | 2 | 3 | 4;
+          sprintId?: string | null;
+          releaseId?: string | null;
+        },
+      ) => transport.post<{ item: ItemDto }>(`${projectBase(projectId)}/items`, input),
+      patch: (projectId: string, key: string, changes: Record<string, unknown>) =>
+        transport.patch<{ item: ItemDetailDto }>(
+          `${projectBase(projectId)}/items/${enc(key)}`,
+          changes,
+        ),
+      move: (
+        projectId: string,
+        key: string,
+        input: { statusId: string; beforeKey?: string | undefined; afterKey?: string | undefined },
+      ) => transport.post<{ item: ItemDto }>(`${projectBase(projectId)}/items/${enc(key)}/move`, input),
+      archive: (projectId: string, key: string) =>
+        transport.post<{ archived: boolean }>(`${projectBase(projectId)}/items/${enc(key)}/archive`, {}),
+      search: (
+        projectId: string,
+        query: SavedViewQueryDto & { limit?: number },
+      ) =>
+        transport.get<{ items: ItemDto[] }>(
+          `${projectBase(projectId)}/items/search${buildQuery(query)}`,
+        ),
+      activity: (projectId: string, key: string, limit = 50) =>
+        transport.get<{ activities: ActivityDto[] }>(
+          `${projectBase(projectId)}/items/${enc(key)}/activity${buildQuery({ limit })}`,
+        ),
+    },
+
+    collaboration: {
+      listComments: (projectId: string, key: string) =>
+        transport.get<{ comments: CommentDto[] }>(
+          `${projectBase(projectId)}/items/${enc(key)}/comments`,
+        ),
+      addComment: (projectId: string, key: string, body: string) =>
+        transport.post<{ comment: CommentDto }>(
+          `${projectBase(projectId)}/items/${enc(key)}/comments`,
+          { body },
+        ),
+      listChecklist: (projectId: string, key: string) =>
+        transport.get<{ checklist: ChecklistEntryDto[] }>(
+          `${projectBase(projectId)}/items/${enc(key)}/checklist`,
+        ),
+      addChecklist: (projectId: string, key: string, content: string) =>
+        transport.post<{ item: ChecklistEntryDto }>(
+          `${projectBase(projectId)}/items/${enc(key)}/checklist`,
+          { content },
+        ),
+      patchChecklist: (
+        projectId: string,
+        key: string,
+        entryId: string,
+        changes: { done?: boolean; content?: string; position?: number },
+      ) =>
+        transport.patch<{ item: ChecklistEntryDto }>(
+          `${projectBase(projectId)}/items/${enc(key)}/checklist/${enc(entryId)}`,
+          changes,
+        ),
+      listLabels: (projectId: string) =>
+        transport.get<{ labels: LabelDto[] }>(`${projectBase(projectId)}/labels`),
+      createLabel: (projectId: string, input: { name: string; color: string }) =>
+        transport.post<{ label: LabelDto }>(`${projectBase(projectId)}/labels`, input),
+      toggleItemLabel: (
+        projectId: string,
+        key: string,
+        input: { labelId: string; action: "attach" | "detach" },
+      ) =>
+        transport.post<unknown>(`${projectBase(projectId)}/items/${enc(key)}/labels`, input),
+    },
+
+    views: {
+      list: (projectId: string) =>
+        transport.get<{ views: SavedViewDto[] }>(`${projectBase(projectId)}/views`),
+      create: (projectId: string, input: { name: string; query: SavedViewQueryDto }) =>
+        transport.post<{ view: SavedViewDto }>(`${projectBase(projectId)}/views`, input),
+      delete: (projectId: string, viewId: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/views/${enc(viewId)}`),
+    },
+
+    bulk: {
+      preview: (
+        projectId: string,
+        input: { keys: string[]; action: string; payload: Record<string, unknown> },
+      ) =>
+        transport.post<BulkPreviewResponseDto>(`${projectBase(projectId)}/items/bulk`, {
+          keys: input.keys,
+          action: input.action,
+          payload: input.payload,
+          dry_run: true,
+        }),
+      execute: (
+        projectId: string,
+        input: { keys: string[]; action: string; payload: Record<string, unknown> },
+      ) =>
+        transport.post<{ changed: string[]; failures: Array<{ key: string; code: string }> }>(
+          `${projectBase(projectId)}/items/bulk`,
+          {
+            keys: input.keys,
+            action: input.action,
+            payload: input.payload,
+            dry_run: false,
+          },
+        ),
+    },
+
+    sprints: {
+      list: (projectId: string) =>
+        transport.get<{ sprints: SprintDto[] }>(`${projectBase(projectId)}/sprints`),
+      create: (
+        projectId: string,
+        input: { name: string; startDate: string | null; endDate: string | null; goal: string | null },
+      ) => transport.post<{ sprint: SprintDto }>(`${projectBase(projectId)}/sprints`, input),
+      patch: (projectId: string, sprintId: string, input: Record<string, unknown>) =>
+        transport.patch<{ sprint: SprintDto }>(
+          `${projectBase(projectId)}/sprints/${enc(sprintId)}`,
+          input,
+        ),
+      start: (projectId: string, sprintId: string) =>
+        transport.post<{ sprint: SprintDto }>(
+          `${projectBase(projectId)}/sprints/${enc(sprintId)}/start`,
+        ),
+      complete: (projectId: string, sprintId: string, carryTo: string | null) =>
+        transport.post<unknown>(
+          `${projectBase(projectId)}/sprints/${enc(sprintId)}/complete`,
+          { carryTo },
+        ),
+      burndown: (projectId: string, sprintId: string) =>
+        transport.get<BurndownResponseDto>(
+          `${projectBase(projectId)}/sprints/${enc(sprintId)}/burndown`,
+        ),
+    },
+
+    releases: {
+      list: (projectId: string) =>
+        transport.get<{ releases: ReleaseDto[] }>(`${projectBase(projectId)}/releases`),
+      create: (projectId: string, input: { name: string; targetDate: string | null }) =>
+        transport.post<{ release: ReleaseDto }>(`${projectBase(projectId)}/releases`, input),
+      publish: (projectId: string, releaseId: string) =>
+        transport.post<{ release: ReleaseDto }>(
+          `${projectBase(projectId)}/releases/${enc(releaseId)}/release`,
+        ),
+      changelog: (projectId: string, releaseId: string) =>
+        transport.get<{ groups: ReleaseChangelogGroupsDto }>(
+          `${projectBase(projectId)}/releases/${enc(releaseId)}/changelog`,
+        ),
+    },
+
+    milestones: {
+      list: (projectId: string) =>
+        transport.get<{ milestones: MilestoneDto[] }>(`${projectBase(projectId)}/milestones`),
+      create: (projectId: string, input: { name: string; dueDate: string | null }) =>
+        transport.post<{ milestone: MilestoneDto }>(`${projectBase(projectId)}/milestones`, input),
+      patch: (projectId: string, milestoneId: string, input: Record<string, unknown>) =>
+        transport.patch<{ milestone: MilestoneDto }>(
+          `${projectBase(projectId)}/milestones/${enc(milestoneId)}`,
+          input,
+        ),
+      delete: (projectId: string, milestoneId: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/milestones/${enc(milestoneId)}`),
+    },
+
+    inbox: {
+      listBugs: (query: {
+        state?: "open" | "overdue" | "all";
+        projectId?: string | null;
+        severity?: string | number | null;
+        limit?: number;
+        refresh?: boolean;
+      } = {}) =>
+        transport.get<InboxResponseDto>(
+          `/api/v1/inbox/bugs${buildQuery({
+            state: query.state,
+            projectId: query.projectId,
+            severity: query.severity,
+            limit: query.limit,
+            refresh: query.refresh ? "1" : undefined,
+          })}`,
+        ),
+    },
+
+    reports: {
+      sla: (query: { from: string; to: string; projectId?: string }) =>
+        transport.get<SlaReportDto>(`/api/v1/reports/sla${buildQuery(query)}`),
+      velocity: (projectId: string) =>
+        transport.get<{ sprints: VelocityRowDto[] }>(`${projectBase(projectId)}/reports/velocity`),
+      throughput: (projectId: string, query: { from: string; to: string }) =>
+        transport.get<{ points: ThroughputRowDto[] }>(
+          `${projectBase(projectId)}/reports/throughput${buildQuery(query)}`,
+        ),
+      distribution: (projectId: string) =>
+        transport.get<{
+          byKind: DistributionRowDto[];
+          byPriority: DistributionRowDto[];
+          bySeverity: DistributionRowDto[];
+          missingEstimate: number;
+        }>(`${projectBase(projectId)}/reports/distribution`),
+    },
+
+    fields: {
+      list: (projectId: string) =>
+        transport.get<{ fields: CustomFieldDto[] }>(`${projectBase(projectId)}/fields`),
+      create: (
+        projectId: string,
+        input: {
+          key: string;
+          name: string;
+          type: CustomFieldType;
+          options: string[];
+          required: boolean;
+          position?: number;
+        },
+      ) => transport.post<{ field: CustomFieldDto }>(`${projectBase(projectId)}/fields`, input),
+      patch: (projectId: string, fieldId: string, input: Record<string, unknown>) =>
+        transport.patch<{ field: CustomFieldDto }>(
+          `${projectBase(projectId)}/fields/${enc(fieldId)}`,
+          input,
+        ),
+      delete: (projectId: string, fieldId: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/fields/${enc(fieldId)}`),
+    },
+
+    automation: {
+      list: (projectId: string) =>
+        transport.get<{ rules: AutomationRuleDto[] }>(`${projectBase(projectId)}/automation`),
+      create: (projectId: string, input: Record<string, unknown>) =>
+        transport.post<{ rule: AutomationRuleDto }>(`${projectBase(projectId)}/automation`, input),
+      patch: (projectId: string, ruleId: string, input: Record<string, unknown>) =>
+        transport.patch<{ rule: AutomationRuleDto }>(
+          `${projectBase(projectId)}/automation/${enc(ruleId)}`,
+          input,
+        ),
+      delete: (projectId: string, ruleId: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/automation/${enc(ruleId)}`),
+    },
+
+    templates: {
+      list: (projectId: string) =>
+        transport.get<{ templates: ItemTemplateDto[] }>(`${projectBase(projectId)}/templates`),
+      create: (projectId: string, input: Record<string, unknown>) =>
+        transport.post<{ template: ItemTemplateDto }>(`${projectBase(projectId)}/templates`, input),
+      delete: (projectId: string, templateId: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/templates/${enc(templateId)}`),
+    },
+
+    attachments: {
+      list: (projectId: string, itemKey: string) =>
+        transport.get<{ attachments: AttachmentDto[] }>(
+          `${projectBase(projectId)}/items/${enc(itemKey)}/attachments`,
+        ),
+      upload: (projectId: string, itemKey: string, form: FormData) =>
+        transport.upload<{ attachment: AttachmentDto }>(
+          `${projectBase(projectId)}/items/${enc(itemKey)}/attachments`,
+          form,
+        ),
+      delete: (projectId: string, attachmentId: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/attachments/${enc(attachmentId)}`),
+      contentUrl: (projectId: string, attachmentId: string) =>
+        transport.resolveUrl(`${projectBase(projectId)}/attachments/${enc(attachmentId)}`),
+    },
+
+    git: {
+      commits: (projectId: string, key: string) =>
+        transport.get<{ commits: CommitDto[] }>(
+          `${projectBase(projectId)}/items/${enc(key)}/commits`,
+        ),
+    },
+
+    backups: {
+      list: (projectId: string) =>
+        transport.get<{ backups: BackupEntryDto[] }>(`${projectBase(projectId)}/backups`),
+      export: (projectId: string, includeAttachments: boolean) =>
+        transport.post<{ backup: BackupEntryDto }>(`${projectBase(projectId)}/backups`, {
+          includeAttachments,
+        }),
+      verify: (projectId: string, name: string) =>
+        transport.post<unknown>(`${projectBase(projectId)}/backups/${enc(name)}/verify`),
+      delete: (projectId: string, name: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/backups/${enc(name)}`),
+      previewRestore: (projectId: string, name: string) =>
+        transport.post<RestorePreviewDto>(`${projectBase(projectId)}/restore/preview`, { name }),
+      restore: (
+        projectId: string,
+        input: { name: string; token: string },
+      ) =>
+        transport.post<{ restored: true; previousDirectory: string }>(
+          `${projectBase(projectId)}/restore`,
+          input,
+        ),
+    },
+
+    mcp: {
+      listTokens: () => transport.get<{ tokens: McpTokenEntryDto[] }>("/api/v1/mcp/tokens"),
+      createToken: (input: { name: string; scope: McpTokenScope; projects: "*" | string[] }) =>
+        transport.post<{ token: string; name: string }>("/api/v1/mcp/tokens", input),
+      revokeToken: (tokenId: string) => transport.delete<void>(`/api/v1/mcp/tokens/${enc(tokenId)}`),
+    },
+
+    realtime: {
+      createTicket: (projectId: string) =>
+        transport.post<WsTicketDto>(`${projectBase(projectId)}/ws-ticket`),
+    },
+  };
+}
+
+export type KboardResources = ReturnType<typeof createResources>;

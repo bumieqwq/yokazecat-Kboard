@@ -1,14 +1,20 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { DomainError, ITEM_KINDS, z } from "@kboard/shared";
+import { DomainError } from "@kboard/shared";
 import type { McpTokenService, VerifiedMcpToken } from "../../services/mcp-token-service.js";
 import { isAllowedOrigin } from "../../infra/http-origin.js";
-import { MCP_TOOLS, type McpToolName } from "../../mcp/tools.js";
-import { McpToolService, type McpInput } from "../../mcp/service.js";
+import type { McpToolService } from "../../mcp/service.js";
+import { createMcpServer } from "../../mcp/server-factory.js";
 
-interface Session { transport: StreamableHTTPServerTransport; tokenId: string }
+const SESSION_IDLE_TTL_MS = 30 * 60 * 1000;
+const SESSION_SWEEP_MS = 5 * 60 * 1000;
+
+interface Session {
+  transport: StreamableHTTPServerTransport;
+  tokenId: string;
+  lastActiveAt: number;
+}
 
 export function registerMcpRoutes(app: FastifyInstance, tools: McpToolService, tokens: McpTokenService): void {
   app.post<{ Body: { name?: unknown; scope?: unknown; projects?: unknown; expiresAt?: unknown } }>("/api/v1/mcp/tokens", async (request, reply) => {
@@ -37,6 +43,23 @@ export function registerMcpRoutes(app: FastifyInstance, tools: McpToolService, t
   });
 
   const activeSessions = new Map<string, Session>();
+  const sweeper = setInterval(() => {
+    const cutoff = Date.now() - SESSION_IDLE_TTL_MS;
+    for (const [id, session] of activeSessions) {
+      if (session.lastActiveAt < cutoff) {
+        activeSessions.delete(id);
+        void session.transport.close();
+      }
+    }
+  }, SESSION_SWEEP_MS);
+  sweeper.unref();
+  app.addHook("onClose", async () => {
+    clearInterval(sweeper);
+    const pending = [...activeSessions.values()].map((session) => session.transport.close());
+    activeSessions.clear();
+    await Promise.allSettled(pending);
+  });
+
   for (const method of ["POST", "GET", "DELETE"] as const) {
     app.route({ method, url: "/mcp", handler: async (request, reply) => {
       const token = await authenticate(request.headers.authorization, tokens, reply);
@@ -46,8 +69,9 @@ export function registerMcpRoutes(app: FastifyInstance, tools: McpToolService, t
       if (typeof sessionId === "string") {
         session = activeSessions.get(sessionId);
         if (!session || session.tokenId !== token.tokenId) return reply.code(404).send({ code: "SESSION_NOT_FOUND" });
+        session.lastActiveAt = Date.now();
       } else if (method === "POST") {
-        session = createSession(tools, token, activeSessions);
+        session = await createSession(tools, token, activeSessions);
       }
       if (!session) return reply.code(400).send({ code: "SESSION_REQUIRED" });
       await session.transport.handleRequest(request.raw, reply.raw, request.body);
@@ -58,24 +82,12 @@ export function registerMcpRoutes(app: FastifyInstance, tools: McpToolService, t
   }
 }
 
-function createSession(tools: McpToolService, token: VerifiedMcpToken, active: Map<string, Session>): Session {
+async function createSession(tools: McpToolService, token: VerifiedMcpToken, active: Map<string, Session>): Promise<Session> {
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: randomUUID });
-  const server = new McpServer({ name: "kboard", version: "0.1.0" });
-  const schema = z.object({
-    action: z.string().optional(), projectId: z.string().optional(), id: z.string().optional(), key: z.string().optional(), name: z.string().optional(), slug: z.string().optional(), icon: z.string().optional(), color: z.string().optional(), title: z.string().optional(), content: z.string().optional(), kind: z.enum(ITEM_KINDS).optional(), statusId: z.string().optional(), version: z.number().optional(), body: z.string().optional(), query: z.string().optional(), filters: z.record(z.string(), z.unknown()).optional(), dueDate: z.string().nullable().optional(), startDate: z.string().nullable().optional(), endDate: z.string().nullable().optional(), targetDate: z.string().nullable().optional(), goal: z.string().nullable().optional(), status: z.string().optional(), done: z.boolean().optional(), labelIds: z.array(z.string()).optional(), sprintId: z.string().nullable().optional(), releaseId: z.string().nullable().optional(), dry_run: z.boolean().optional(), keys: z.array(z.string()).optional(), changes: z.record(z.string(), z.unknown()).optional(),
-  }).passthrough();
-  for (const [name, description] of MCP_TOOLS) {
-    server.registerTool(name, { description, inputSchema: schema, annotations: { destructiveHint: name === "kb_bulk" || name === "kb_item" || name === "kb_backup" } }, async (input) => {
-      try { return { content: [{ type: "text", text: JSON.stringify(await tools.call(name as McpToolName, input as McpInput, token)) }] }; }
-      catch (error: unknown) {
-        const code = error instanceof DomainError ? error.code : "INTERNAL_ERROR";
-        return { content: [{ type: "text", text: JSON.stringify({ code, field: error instanceof DomainError ? error.field : undefined, message: error instanceof Error ? error.message : "工具调用失败", ...(code === "NOT_IMPLEMENTED" ? { availableActions: error instanceof DomainError ? error.availableActions : [] } : {}), suggestion: error instanceof DomainError ? error.suggestion : undefined }) }], isError: true };
-      }
-    });
-  }
-  const session = { transport, tokenId: token.tokenId };
+  const server = createMcpServer(tools, token);
+  const session: Session = { transport, tokenId: token.tokenId, lastActiveAt: Date.now() };
   transport.onclose = () => { if (transport.sessionId) active.delete(transport.sessionId); };
-  void server.connect(transport);
+  await server.connect(transport);
   return session;
 }
 

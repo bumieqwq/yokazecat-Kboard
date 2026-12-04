@@ -11,6 +11,8 @@ export const EVENT_KINDS = [
   "checklist.added",
   "checklist.toggled",
   "checklist.removed",
+  "attachment.created",
+  "attachment.deleted",
 ] as const;
 
 export type DomainEventKind = (typeof EVENT_KINDS)[number];

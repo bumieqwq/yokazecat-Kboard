@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rename, rm, unlink } from "node:fs/promises";
+import { mkdir, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { DomainError } from "@kboard/shared";
 import type { Clock } from "../infra/clock.js";
+import type { EventBus } from "../infra/event-bus.js";
 import type { AttachmentRepo, AttachmentRecord } from "../repos/attachment-repo.js";
 import type { RegistryRepo } from "../repos/registry-repo.js";
 import type { ProjectStore } from "../repos/project-store.js";
@@ -12,7 +13,13 @@ export type AttachmentUploadInput = { name: string; mime: string; data: Buffer }
 type AttachmentMeta = Omit<AttachmentRecord, "itemId">;
 
 export class AttachmentService {
-  public constructor(private readonly repo: AttachmentRepo, private readonly registry: RegistryRepo, private readonly store: ProjectStore, private readonly clock: Clock) {}
+  public constructor(
+    private readonly repo: AttachmentRepo,
+    private readonly registry: RegistryRepo,
+    private readonly store: ProjectStore,
+    private readonly clock: Clock,
+    private readonly bus?: EventBus,
+  ) {}
 
   public list(projectId: string, itemKey: string): AttachmentMeta[] {
     const itemId = this.requireItem(projectId, itemKey);
@@ -35,11 +42,11 @@ export class AttachmentService {
     const path = join(directory, `${id}-${name}`);
     const temporary = `${path}.tmp`;
     try {
-      const { writeFile } = await import("node:fs/promises");
       await writeFile(temporary, input.data, { flag: "wx" });
       await rename(temporary, path);
       const record: AttachmentRecord = { id, itemId, name, mime: input.mime.trim().slice(0, 255), size: input.data.length, createdAt: this.clock.now().toISOString() };
       this.repo.create(projectId, record);
+      this.bus?.publish({ projectId, kind: "attachment.created", entityId: id, data: { itemId, itemKey, name, size: record.size } });
       const { itemId: _itemId, ...meta } = record;
       return meta;
     } catch (error) {
@@ -54,6 +61,7 @@ export class AttachmentService {
     const path = this.filePath(projectId, record);
     try { await unlink(path); } catch (error) { if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error; }
     this.repo.delete(projectId, record, this.clock.now().toISOString());
+    this.bus?.publish({ projectId, kind: "attachment.deleted", entityId: attachmentId, data: { itemId: record.itemId, name: record.name, size: record.size } });
     return { name: record.name, size: record.size };
   }
 

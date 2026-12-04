@@ -1,0 +1,41 @@
+name: kboard-dev
+
+services:
+  dev:
+    container_name: kboard-dev
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.dev
+    init: true
+    working_dir: /app
+    ports:
+      - "127.0.0.1:${KBOARD_DEV_WEB_PORT:-5173}:5173"
+      - "127.0.0.1:${KBOARD_DEV_API_PORT:-3101}:3100"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3100"
+      VITE_HOST: "0.0.0.0"
+      VITE_PORT: "5173"
+      VITE_API_TARGET: "http://127.0.0.1:3100"
+      WORKSPACE_DIR: "/data/workspace"
+      DISABLED_MODULES: "${DISABLED_MODULES:-}"
+      WS_ALLOWED_ORIGINS: "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:3101,http://localhost:3101,http://127.0.0.1:3100,http://localhost:3100"
+    volumes:
+      # 宿主机源码挂载，实现热重载迭代
+      - .:/app
+      # 隔离 Linux 容器 node_modules，防止与 Windows 宿主机原生模块冲突
+      - kboard_dev_root_nm:/app/node_modules
+      - kboard_dev_server_nm:/app/apps/server/node_modules
+      - kboard_dev_web_nm:/app/apps/web/node_modules
+      - kboard_dev_shared_nm:/app/packages/shared/node_modules
+      - kboard_dev_apiclient_nm:/app/packages/api-client/node_modules
+      # 独立开发数据卷，与生产数据物理隔离
+      - kboard_dev_workspace:/data/workspace
+
+volumes:
+  kboard_dev_root_nm:
+  kboard_dev_server_nm:
+  kboard_dev_web_nm:
+  kboard_dev_shared_nm:
+  kboard_dev_apiclient_nm:
+  kboard_dev_workspace:

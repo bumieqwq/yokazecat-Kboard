@@ -1,0 +1,19 @@
+{
+  "name": "@kboard/api-client",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@kboard/shared": "workspace:*"
+  }
+}

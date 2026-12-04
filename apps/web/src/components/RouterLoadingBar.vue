@@ -1,17 +1,24 @@
 <script setup lang="ts">
 import { onUnmounted } from "vue";
-import { useLoadingBar } from "naive-ui";
 import { useRouter } from "vue-router";
+import { useLoadingBar } from "naive-ui";
 
-const loadingBar = useLoadingBar();
 const router = useRouter();
-const removeBeforeEach = router.beforeEach(() => loadingBar.start());
-const removeAfterEach = router.afterEach(() => loadingBar.finish());
-
+const loadingBar = useLoadingBar();
+const removeBefore = router.beforeEach(() => {
+  loadingBar.start();
+});
+const removeAfter = router.afterEach(() => {
+  loadingBar.finish();
+});
+const removeError = router.onError(() => {
+  loadingBar.error();
+});
 onUnmounted(() => {
-  removeBeforeEach();
-  removeAfterEach();
+  removeBefore();
+  removeAfter();
+  removeError();
 });
 </script>
 
-<template><span hidden /></template>
+<template><span style="display: none" /></template>

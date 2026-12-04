@@ -106,6 +106,7 @@ export async function createFixture(
       currentTime += milliseconds;
     },
     close: async () => {
+      projects.closeAll();
       if (database.open) database.close();
       await app.close();
       if (registry.open) registry.close();

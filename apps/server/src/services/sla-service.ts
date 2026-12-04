@@ -1,4 +1,26 @@
+import type { SlaPolicy } from "@kboard/shared";
 import type { Clock } from "../infra/clock.js";
+import type { SlaRepo } from "../repos/sla-repo.js";
+
+export class SlaService {
+  public constructor(
+    private readonly repo: SlaRepo,
+    private readonly clock: Clock,
+  ) {}
+
+  public listPolicies(projectId: string): SlaPolicy[] {
+    return this.repo.listPolicies(projectId);
+  }
+
+  public updatePolicy(projectId: string, policy: SlaPolicy): SlaPolicy {
+    this.repo.updatePolicy(projectId, policy);
+    return policy;
+  }
+
+  public overdue(projectId: string): Array<{ key: string; responseDue: string | null; resolveDue: string | null }> {
+    return this.repo.overdue(projectId, this.clock.now().toISOString());
+  }
+}
 
 export interface SlaPolicyValue { severity: number; responseMinutes: number; resolveMinutes: number; }
 export interface SlaFields { severity: number | null; createdAt: string; closedAt: string | null; firstResponseAt: string | null; responseDue: string | null; resolveDue: string | null; }

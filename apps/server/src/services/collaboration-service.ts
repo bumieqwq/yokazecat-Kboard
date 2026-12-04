@@ -19,8 +19,13 @@ export class CollaborationService {
     private readonly activities: ActivityRepo,
     private readonly clock: Clock,
     private readonly bus: EventBus = new EventBus(),
-    private readonly sla?: SlaRepo,
+    private sla?: SlaRepo,
   ) {}
+
+  /** 供可插拔 SLA 模块在启用时反向挂载首响记录能力。 */
+  public attachSla(sla: SlaRepo): void {
+    this.sla = sla;
+  }
   public commentsFor(projectId: string, key: string, includeDeleted = false) {
     return this.projects.transaction(projectId, (db) =>
       this.comments.list(db, this.itemId(db, key), includeDeleted),

@@ -1,8 +1,13 @@
-import { request } from "./client";
+import { createKboardClient } from "@kboard/api-client";
 
-export const api = {
-  get: <T>(path: string) => request<T>(path),
-  post: <T>(path: string, body?: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body ?? {}) }),
-  patch: <T>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
-  delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
-};
+const envBase =
+  typeof import.meta !== "undefined" &&
+  typeof (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL === "string"
+    ? (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL
+    : "";
+
+export const kbApi = createKboardClient({
+  ...(envBase ? { baseUrl: envBase } : {}),
+});
+
+export { KboardError, mapProblem } from "@kboard/api-client";

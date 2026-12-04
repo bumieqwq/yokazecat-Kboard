@@ -1,7 +1,6 @@
 import type {FastifyInstance } from "fastify";
 import { DomainError } from "@kboard/shared";
-import type { AutomationService } from "../../services/automation-service.js";
-import type { AutomationRule, RuleAction, RuleTrigger } from "../../repos/automation-repo.js";
+import type { AutomationRule, AutomationService, RuleAction, RuleTrigger } from "../../services/automation-service.js";
 export function registerAutomationRoutes(app:FastifyInstance,s:AutomationService):void{
  app.get<{Params:{pid:string}}>("/api/v1/projects/:pid/automation",async r=>({rules:s.list(r.params.pid)}));
  app.post<{Params:{pid:string}}>("/api/v1/projects/:pid/automation",async(r,reply)=>reply.code(201).send({rule:s.create(r.params.pid,parse(r.body))}));

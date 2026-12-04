@@ -11,6 +11,8 @@ if (typeof window !== "undefined") {
   media?.addEventListener("change", (event) => { systemDark.value = event.matches; });
   watch([mode, activeTheme], ([selected, active]) => {
     document.documentElement.dataset.theme = active;
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (meta) meta.content = active === "dark" ? "#0F1115" : "#F5F7F9";
     try { window.localStorage.setItem("kb.theme", selected); } catch { /* Storage may be unavailable in private contexts. */ }
   }, { immediate: true });
 }

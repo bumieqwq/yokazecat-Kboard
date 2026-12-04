@@ -2,6 +2,7 @@ import { DomainError } from "@kboard/shared";
 import type { Clock } from "../infra/clock.js";
 import type { ProjectDbRepo } from "../repos/project-db.js";
 import { AutomationRepo, type AutomationRule, type RuleAction, type RuleTrigger } from "../repos/automation-repo.js";
+export type { AutomationRule, RuleAction, RuleTrigger };
 export class AutomationService {
  public constructor(private readonly projects:ProjectDbRepo,private readonly repo:AutomationRepo,private readonly clock:Clock){}
  public list(pid:string):AutomationRule[]{return this.projects.transaction(pid,db=>this.repo.list(db));}

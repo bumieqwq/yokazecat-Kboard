@@ -16,7 +16,7 @@ export function registerProjectRoutes(
     if (!query.success) {
       throw validationError("state");
     }
-    const projects = service.list(query.data.state);
+    const projects = service.listWithMeta(query.data.state);
     return {
       projects,
       counts: {

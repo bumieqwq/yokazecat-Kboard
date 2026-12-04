@@ -4,10 +4,12 @@ import ItemCard from "./ItemCard.vue";
 import BoardColumn from "./BoardColumn.vue";
 import CreateItemDialog from "./CreateItemDialog.vue";
 import { mapProblem } from "../api/client";
+import { kbApi } from "../api";
+import { useProjects } from "../composables/useProjects";
 
 const item = { id: "1", seq: 1, key: "KB-1", kind: "bug" as const, title: "失败重试", body: "", statusId: "started", priority: 2 as const, dueDate: null, rank: "a", version: 1, createdAt: "2026-01-01", updatedAt: "2026-01-01", closedAt: null, severity: 2, slaResponseDue: null, slaResolveDue: null, firstResponseAt: null, sprintId: null, releaseId: null };
 const column = { id: "started", name: "进行中", category: "started" as const, color: "#39C5BB", position: 1, wipLimit: null, isDefault: false, count: 1, items: [item] };
-const globalStubs = { KbIcon: true, "n-card": { template: "<div><header><slot name='header' /><slot name='header-extra' /></header><slot /></div>" }, "n-text": { template: "<span><slot /></span>" }, "n-ellipsis": { template: "<span><slot /></span>" }, "n-flex": { template: "<div><slot /></div>" }, "n-space": { template: "<div><slot /></div>" }, "n-h3": { template: "<h3><slot /></h3>" }, "n-layout-content": { template: "<div><slot /></div>" }, "n-tag": { template: "<span><slot /></span>" }, "n-p": { template: "<p><slot /></p>" }, "n-button": { template: "<button @click='$emit(\"click\", $event)'><slot /></button>", emits: ["click"] }, "n-tooltip": { template: "<div><slot name='trigger' /><slot /></div>" }, "n-empty": { template: "<div><slot /><slot name='extra' /></div>" }, "n-modal": { template: "<div><slot /></div>" }, "n-form": { template: "<div><slot /></div>" }, "n-form-item": { template: "<div><slot /></div>" }, "n-input": { template: "<input />" }, "n-input-number": { template: "<input type='number' />" }, "n-date-picker": { template: "<input type='date' />" }, "n-select": { template: "<div role='combobox' />" } };
+const globalStubs = { KbIcon: true, "n-alert": { template: "<div><slot /></div>" }, "n-grid": { template: "<div><slot /></div>" }, "n-grid-item": { template: "<div><slot /></div>" }, "n-divider": { template: "<hr />" }, "n-card": { template: "<div><header><slot name='header' /><slot name='header-extra' /></header><slot /></div>" }, "n-text": { template: "<span><slot /></span>" }, "n-ellipsis": { template: "<span><slot /></span>" }, "n-flex": { template: "<div><slot /></div>" }, "n-space": { template: "<div><slot /></div>" }, "n-h3": { template: "<h3><slot /></h3>" }, "n-layout-content": { template: "<div><slot /></div>" }, "n-tag": { template: "<span><slot /></span>" }, "n-p": { template: "<p><slot /></p>" }, "n-button": { template: "<button @click='$emit(\"click\", $event)'><slot /></button>", emits: ["click"] }, "n-tooltip": { template: "<div><slot name='trigger' /><slot /></div>" }, "n-empty": { template: "<div><slot /><slot name='extra' /></div>" }, "n-modal": { template: "<div><slot /></div>" }, "n-form": { template: "<div><slot /></div>" }, "n-form-item": { template: "<div><slot /></div>" }, "n-input": { template: "<input />" }, "n-input-number": { template: "<input type='number' />" }, "n-date-picker": { template: "<input type='date' />" }, "n-select": { template: "<div role='combobox' />" } };
 
 describe("看板交互", () => {
   it("只对临期或超期缺陷显示 SLA 徽标", () => {
@@ -42,5 +44,27 @@ describe("看板交互", () => {
     expect(state.valid).toBe(false);
     state.title = "  修复故障  "; expect(state.valid).toBe(true); state.submit();
     expect(wrapper.emitted("submit")?.[0]?.[0]).toMatchObject({ title: "修复故障", statusId: "started" });
+  });
+
+  it("useProjects 持久化当前选中项目，并在项目失效或缺失时自动清理", async () => {
+    const store = useProjects();
+    store.setSelectedProjectId("proj-keep");
+    expect(store.selectedProjectId.value).toBe("proj-keep");
+    expect(window.localStorage.getItem("kb.currentProjectId")).toBe("proj-keep");
+
+    const spy = vi.spyOn(kbApi.projects, "list");
+    spy.mockResolvedValueOnce({
+      projects: [{ id: "proj-keep", name: "测试项目", path: "projects/test", state: "active", createdAt: "2026-01-01", lastOpenedAt: null }],
+    });
+    await store.load();
+    expect(store.selectedProjectId.value).toBe("proj-keep");
+
+    spy.mockResolvedValueOnce({
+      projects: [{ id: "proj-keep", name: "测试项目", path: "projects/test", state: "missing", createdAt: "2026-01-01", lastOpenedAt: null }],
+    });
+    await store.load();
+    expect(store.selectedProjectId.value).toBe("");
+    expect(window.localStorage.getItem("kb.currentProjectId")).toBeNull();
+    spy.mockRestore();
   });
 });

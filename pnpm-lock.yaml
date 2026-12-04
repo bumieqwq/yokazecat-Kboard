@@ -233,12 +233,15 @@ importers:
 
   apps/web:
     dependencies:
-      '@iconify-json/ic':
-        specifier: 1.2.4
-        version: 1.2.4
       '@iconify/vue':
         specifier: 5.0.5
         version: 5.0.5(vue@3.5.46(typescript@5.9.3))
+      '@kboard/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
+      '@kboard/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       naive-ui:
         specifier: 2.45.3
         version: 2.45.3(vue@3.5.46(typescript@5.9.3))
@@ -264,6 +267,12 @@ importers:
       vue-tsc:
         specifier: 3.3.14
         version: 3.3.14(typescript@5.9.3)
+
+  packages/api-client:
+    dependencies:
+      '@kboard/shared':
+        specifier: workspace:*
+        version: link:../shared
 
   packages/shared:
     dependencies:
@@ -529,9 +538,6 @@ packages:
     engines: {node: '>=20'}
     peerDependencies:
       hono: ^4 || ^5.0.0-0
-
-  '@iconify-json/ic@1.2.4':
-    resolution: {integrity: sha512-pzPMmrZrBQuwT7nmtrYdkttun8KalRGgZPIL1Ny9KpF2zjRGIUPN+npTfuD3lrgO/OnSwAoJWuekQwBpt/Cqrw==}
 
   '@iconify/types@2.0.0':
     resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
@@ -2248,10 +2254,6 @@ snapshots:
   '@hono/node-server@2.1.11(hono@4.13.23)':
     dependencies:
       hono: 4.13.23
-
-  '@iconify-json/ic@1.2.4':
-    dependencies:
-      '@iconify/types': 2.0.0
 
   '@iconify/types@2.0.0': {}
 

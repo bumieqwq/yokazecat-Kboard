@@ -1,0 +1,32 @@
+name: kboard-prod
+
+services:
+  kboard:
+    container_name: kboard-prod
+    image: kboard:${KBOARD_VERSION:-2.0.0}
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.prod
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${KBOARD_PORT:-3100}:3100"
+    environment:
+      NODE_ENV: "production"
+      HOST: "0.0.0.0"
+      PORT: "3100"
+      WORKSPACE_DIR: "/data/workspace"
+      SERVE_WEB: "${SERVE_WEB:-true}"
+      WEB_DIST_DIR: "/app/web/dist"
+      PROJECT_DB_POOL_SIZE: "${PROJECT_DB_POOL_SIZE:-4}"
+      DISABLED_MODULES: "${DISABLED_MODULES:-}"
+      WS_ALLOWED_ORIGINS: "${WS_ALLOWED_ORIGINS:-http://127.0.0.1:${KBOARD_PORT:-3100},http://localhost:${KBOARD_PORT:-3100}}"
+      CORS_ORIGINS: "${CORS_ORIGINS:-}"
+    volumes:
+      # 生产数据持久化卷（升级镜像或重建容器时数据完整保留）
+      - kboard_prod_workspace:/data/workspace
+      # 可选：若需在生产容器内启用 Git 提交关联，可取消注释并配置宿主机仓库只读挂载
+      # - ${KBOARD_GIT_REPOS_DIR}:/repos:ro
+
+volumes:
+  kboard_prod_workspace:

@@ -1,0 +1,359 @@
+import type { ItemKind, Priority, StatusCategory } from "./schema.js";
+
+/** RFC 7807 Problem Details 响应契约。 */
+export interface ProblemDetails {
+  type?: string;
+  title?: string;
+  status?: number;
+  detail?: string;
+  code?: string;
+  field?: string;
+  suggestion?: string;
+}
+
+/** 运行态模块清单项，由 GET /api/v1/modules 返回。 */
+export interface ModuleManifestDto {
+  id: string;
+  name: string;
+  version: string;
+  category: "core" | "feature" | "integration";
+  required: boolean;
+  enabled: boolean;
+  dependsOn: string[];
+  mcpTools: string[];
+}
+
+export interface ProjectDto {
+  id: string;
+  path: string;
+  name: string;
+  state: "active" | "missing" | "archived";
+  createdAt: string;
+  lastOpenedAt: string | null;
+  color?: string;
+  keyPrefix?: string;
+}
+
+export interface LabelDto {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface ItemDto {
+  id: string;
+  seq: number;
+  key: string;
+  kind: ItemKind;
+  title: string;
+  body: string;
+  statusId: string;
+  priority: Priority;
+  dueDate: string | null;
+  rank: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  closedAt: string | null;
+  severity: number | null;
+  slaResponseDue: string | null;
+  slaResolveDue: string | null;
+  firstResponseAt: string | null;
+  sprintId: string | null;
+  releaseId: string | null;
+  labels?: LabelDto[];
+  commentCount?: number;
+}
+
+export interface BoardColumnDto {
+  id: string;
+  name: string;
+  category: StatusCategory;
+  color: string;
+  position: number;
+  wipLimit: number | null;
+  isDefault: boolean;
+  count: number;
+  items: ItemDto[];
+}
+
+export type CustomFieldType = "text" | "number" | "select" | "date";
+
+export interface CustomFieldDto {
+  id: string;
+  key: string;
+  name: string;
+  type: CustomFieldType;
+  options: string[];
+  required: boolean;
+  position: number;
+}
+
+export interface ItemFieldValueDto {
+  id: string;
+  key: string;
+  name: string;
+  type: CustomFieldType;
+  value: string | null;
+}
+
+export interface ItemDetailDto extends ItemDto {
+  labels: LabelDto[];
+  checklistProgress: { total: number; done: number };
+  commentCount: number;
+  sprint: { id: string; name: string } | null;
+  release: { id: string; name: string } | null;
+  sla: {
+    severity: number | null;
+    responseDue: string | null;
+    resolveDue: string | null;
+    firstResponseAt: string | null;
+    responseState: string | null;
+    resolveState: string | null;
+    state: string | null;
+  };
+  fields?: ItemFieldValueDto[];
+}
+
+export interface ItemTemplateDto {
+  id: string;
+  name: string;
+  kind: ItemKind;
+  titlePattern: string;
+  body: string;
+  fieldValues: Record<string, unknown>;
+  labelNames: string[];
+}
+
+export interface CommentDto {
+  id: string;
+  body: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ChecklistEntryDto {
+  id: string;
+  content: string;
+  done: boolean;
+  position: number;
+}
+
+export interface ActivityDto {
+  id: string;
+  verb: string;
+  data: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface CommitDto {
+  sha: string;
+  title: string;
+  author: string;
+  committedAt: string;
+}
+
+export interface AttachmentDto {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  createdAt: string;
+}
+
+export interface SprintDto {
+  id: string;
+  name: string;
+  status: string;
+  startDate: string | null;
+  endDate: string | null;
+  itemCount: number;
+  itemPoints?: number;
+  goal?: string | null;
+}
+
+export interface BurndownDayDto {
+  date: string;
+  remainingCount: number;
+  remainingPoints: number;
+  idealCount: number;
+  idealPoints: number;
+}
+
+export interface BurndownResponseDto {
+  days: BurndownDayDto[];
+  totals: { count: number; points: number; missingEstimate?: number };
+}
+
+export interface ReleaseDto {
+  id: string;
+  name: string;
+  status: string;
+  targetDate: string | null;
+  releasedAt: string | null;
+  itemCount: number;
+}
+
+export interface MilestoneDto {
+  id: string;
+  name: string;
+  dueDate: string | null;
+  releaseId: string | null;
+  status: string;
+}
+
+export interface ReleaseChangelogEntryDto {
+  key: string;
+  title: string;
+  kind: string;
+}
+
+export interface ReleaseChangelogGroupsDto {
+  added: ReleaseChangelogEntryDto[];
+  fixed: ReleaseChangelogEntryDto[];
+  changed: ReleaseChangelogEntryDto[];
+}
+
+export interface SavedViewQueryDto {
+  q?: string | undefined;
+  statusId?: string | undefined;
+  kind?: ItemKind | undefined;
+  priority?: number | undefined;
+  labelId?: string | undefined;
+  sprintId?: string | undefined;
+  releaseId?: string | undefined;
+  includeArchived?: boolean | undefined;
+}
+
+export interface SavedViewDto {
+  id: string;
+  name: string;
+  query: SavedViewQueryDto;
+}
+
+export type AutomationActionType =
+  | "set_priority"
+  | "set_severity"
+  | "set_field"
+  | "add_label"
+  | "comment";
+
+export interface AutomationRuleDto {
+  id: string;
+  name: string;
+  enabled: boolean;
+  trigger: string;
+  condition: { all: Array<{ field: string; op: string; value: unknown }> };
+  actions: Array<{
+    type: AutomationActionType;
+    priority?: number;
+    severity?: number;
+    field?: string;
+    value?: unknown;
+    label?: string;
+    body?: string;
+  }>;
+  position: number;
+}
+
+export interface BackupEntryDto {
+  name: string;
+  size: number;
+  exportedAt: string | null;
+  counts: Record<string, number> | null;
+  verified: boolean;
+}
+
+export interface RestorePreviewDto {
+  token: string;
+  backup: Record<string, number>;
+  current: Record<string, number>;
+  warnings: string[];
+}
+
+export interface InboxBugDto {
+  projectId: string;
+  projectName: string;
+  key: string;
+  title: string;
+  severity: number;
+  statusId: string;
+  statusName: string;
+  responseState: string | null;
+  resolveState: string | null;
+  state: string | null;
+  responseDue: string | null;
+  resolveDue: string | null;
+  updatedAt: string;
+}
+
+export interface InboxResponseDto {
+  items: InboxBugDto[];
+  warnings: Array<{ projectName: string; reason: string }>;
+}
+
+export interface SlaCountsDto {
+  bugs: number;
+  responseMet: number;
+  responseBreached: number;
+  resolveMet: number;
+  resolveBreached: number;
+}
+
+export interface SlaReportDto {
+  range: { from: string; to: string };
+  totals: SlaCountsDto & {
+    responded: number;
+    resolved: number;
+    avgResponseMinutes: number | null;
+  };
+  byProject: Array<SlaCountsDto & { projectId: string; projectName: string }>;
+  bySeverity: Array<SlaCountsDto & { severity: number }>;
+}
+
+export interface VelocityRowDto {
+  sprintId: string;
+  committedCount: number;
+  committedPoints: number;
+  completedCount: number;
+  completedPoints: number;
+  carriedCount: number;
+  missingEstimate: number;
+}
+
+export interface ThroughputRowDto {
+  week: string;
+  completedCount: number;
+  completedPoints: number;
+  missingEstimate: number;
+}
+
+export interface DistributionRowDto {
+  name: string;
+  count: number;
+  points: number;
+  missingEstimate: number;
+}
+
+export type McpTokenScope = "read" | "write" | "admin";
+
+export interface McpTokenEntryDto {
+  id: string;
+  name: string;
+  scope: McpTokenScope;
+  projects: "*" | string[];
+  createdAt: string;
+  lastUsedAt: string | null;
+  useCount: number;
+  revokedAt: string | null;
+}
+
+export interface WsTicketDto {
+  ticket: string;
+  expiresAt: string;
+}
+
+export interface BulkPreviewResponseDto {
+  planned: Array<{ key: string; before: unknown; after: unknown }>;
+  failures: Array<{ key: string; code: string }>;
+}

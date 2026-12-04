@@ -2,240 +2,313 @@
 import { computed, h, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { NBadge, NIcon, NTag, type MenuNodeProps, type MenuOption } from "naive-ui";
+import { APP_VERSION } from "@kboard/shared";
 import KbIcon from "./KbIcon.vue";
-import { api } from "../api";
 import { useProjects } from "../composables/useProjects";
-import { useTheme } from "../composables/useTheme";
+import { useInboxSummary } from "../composables/useInboxSummary";
+import { contrastForeground } from "../composables/colorContrast";
+import { webModules } from "../modules";
 
 const props = defineProps<{ collapsed: boolean }>();
-
-interface InboxSummary {
-  count: number | null;
-  overdue: number;
-  fetchedAt: number;
-}
-interface InboxResponse {
-  items: Array<{ state: string | null }>;
-}
-const INBOX_CACHE_MS = 60_000;
-let inboxCache: InboxSummary | null = null;
-let inboxRequest: Promise<InboxSummary> | null = null;
 
 const route = useRoute();
 const router = useRouter();
 const projectsData = useProjects();
-const { mode, cycle } = useTheme();
-const inboxSummary = ref<InboxSummary | null>(inboxCache);
-const inboxCount = computed(() => inboxSummary.value?.count ?? 0);
-const inboxOverdue = computed(() => inboxSummary.value?.overdue ?? 0);
-const inboxBadgeType = computed(() => inboxOverdue.value > 0 ? "error" : "default");
-const projects = computed(() => projectsData.active.value);
-const projectId = computed(() => typeof route.params.pid === "string" ? route.params.pid : "");
-const selectedProject = computed(() => projects.value.find((project) => project.id === projectId.value));
+const inbox = useInboxSummary();
+
+const GROUP_STORAGE_KEY = "kb.sidebar.groups";
+function readGroupState(): { workspace: boolean; project: boolean } {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(GROUP_STORAGE_KEY) ?? "{}") as {
+      workspace?: unknown;
+      project?: unknown;
+    };
+    return {
+      workspace: typeof raw.workspace === "boolean" ? raw.workspace : true,
+      project: typeof raw.project === "boolean" ? raw.project : true,
+    };
+  } catch {
+    return { workspace: true, project: true };
+  }
+}
+
+const groupOpen = ref(readGroupState());
+function toggleGroup(group: "workspace" | "project"): void {
+  groupOpen.value = { ...groupOpen.value, [group]: !groupOpen.value[group] };
+  try {
+    window.localStorage.setItem(GROUP_STORAGE_KEY, JSON.stringify(groupOpen.value));
+  } catch {
+    /* Storage may be unavailable in private contexts. */
+  }
+}
+
+const activeProjects = computed(() => projectsData.active.value);
+const allProjects = computed(() => projectsData.projects.value);
+const routeProjectId = computed(() => (typeof route.params.pid === "string" ? route.params.pid : ""));
+const projectId = computed(() => routeProjectId.value || projectsData.selectedProjectId.value);
+const selectedProject = computed(() =>
+  allProjects.value.find((project) => project.id === projectId.value && project.state !== "missing"),
+);
 const selectedProjectInitial = computed(() => Array.from(selectedProject.value?.name ?? "?")[0] ?? "?");
-const projectKeys = ref<Record<string, string>>({});
-const themeName = computed(() => mode.value === "system" ? "跟随系统" : mode.value === "dark" ? "深色" : "浅色");
-type IconName = `${string}:${string}`;
-const suffixes = new Set(["board", "list", "sprints", "releases", "reports", "settings", "backups"]);
+const selectedAvatarStyle = computed(() => {
+  const bg = selectedProject.value?.color ?? "#39C5BB";
+  return { backgroundColor: bg, color: contrastForeground(bg), cursor: "pointer" };
+});
+
+const shortVersion = `v${APP_VERSION.split(".").slice(0, 2).join(".")}`;
 const currentSuffix = computed(() => {
   if (!route.path.startsWith("/projects/")) return "board";
   const suffix = route.path.split("/").at(-1) ?? "board";
-  return suffixes.has(suffix) ? suffix : "board";
+  return webModules.projectSuffixes.value.has(suffix) ? suffix : "board";
 });
-const workspaceItems: Array<{ label: string; key: string; icon: IconName; testid: string }> = [
-  { label: "主页", key: "workspace-home", icon: "iconoven:home", testid: "nav-home" },
-  { label: "收件箱", key: "workspace-inbox", icon: "iconoven:inbox", testid: "nav-inbox" },
-  { label: "SLA 报表", key: "workspace-reports", icon: "iconoven:chart-bar", testid: "nav-reports" },
-  { label: "设置", key: "workspace-settings", icon: "iconoven:settings", testid: "nav-settings" },
-];
-const projectItems: Array<{ label: string; suffix: string; icon: IconName; testid: string }> = [
-  { label: "看板", suffix: "board", icon: "iconoven:kanban-board", testid: "nav-board" },
-  { label: "列表", suffix: "list", icon: "iconoven:list", testid: "nav-list" },
-  { label: "迭代", suffix: "sprints", icon: "iconoven:repeat", testid: "nav-sprints" },
-  { label: "版本", suffix: "releases", icon: "iconoven:flag", testid: "nav-releases" },
-  { label: "项目报表", suffix: "reports", icon: "iconoven:chart-bar", testid: "nav-project-reports" },
-  { label: "项目设置", suffix: "settings", icon: "iconoven:fine-tune", testid: "nav-project-settings" },
-  { label: "备份", suffix: "backups", icon: "iconoven:database-backup", testid: "project-backups-link" },
-];
-const projectOptions = computed(() => projects.value.map((project) => ({
-  label: `${project.name} · ${projectKeys.value[project.id] ?? "KEY"}`,
-  value: project.id,
-})));
-const menuOptions = computed<MenuOption[]>(() => {
-  const options: MenuOption[] = [
-    {
-      type: "group",
-      label: "工作区",
-      key: "workspace-group",
-      children: workspaceItems.map((item) => ({
-        label: item.key === "workspace-inbox" && !props.collapsed && inboxCount.value > 0
-          ? () => h("div", { style: "display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%" }, [
-            h("span", item.label),
-            h(NTag, {
-              size: "small",
-              round: true,
-              type: inboxBadgeType.value === "error" ? "error" : "default",
-              "data-testid": "inbox-badge",
-            }, { default: () => String(inboxCount.value) }),
-          ])
-          : item.label,
-        key: item.key,
-        props: { "data-testid": item.testid, "aria-label": item.label },
-        icon: () => {
-          const icon = h(NIcon, null, { default: () => h(KbIcon, { name: item.icon }) });
-          if (item.key !== "workspace-inbox" || !props.collapsed || inboxCount.value === 0) return icon;
-          return h(NBadge, {
-            dot: true,
-            show: true,
-            type: inboxBadgeType.value,
-            offset: [2, -2],
-            "data-testid": "inbox-badge-dot",
-          }, { default: () => icon });
+
+const workspaceItems = webModules.workspaceNavItems;
+const projectItems = webModules.projectNavItems;
+
+const projectOptions = computed(() => {
+  const list = [...activeProjects.value];
+  if (selectedProject.value && !list.some((project) => project.id === selectedProject.value?.id)) {
+    list.unshift(selectedProject.value);
+  }
+  return list.map((project) => ({
+    label: `${project.name} · ${project.keyPrefix ?? "KEY"}`,
+    value: project.id,
+  }));
+});
+
+function buildWorkspaceOptions(forCollapsed: boolean): MenuOption[] {
+  return workspaceItems.value.map((item) => ({
+    label:
+      item.badge === "inbox" && !forCollapsed && inbox.count.value > 0
+        ? () =>
+            h(
+              "div",
+              { style: "display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%" },
+              [
+                h("span", item.label),
+                h(
+                  NTag,
+                  {
+                    size: "small",
+                    round: true,
+                    type: inbox.badgeType.value === "error" ? "error" : "default",
+                    "data-testid": "inbox-badge",
+                  },
+                  { default: () => inbox.badgeText.value },
+                ),
+              ],
+            )
+        : item.label,
+    key: item.key,
+    props: { "data-testid": item.testid, "aria-label": item.label },
+    icon: () => {
+      const icon = h(NIcon, null, { default: () => h(KbIcon, { name: item.icon }) });
+      if (item.badge !== "inbox" || !forCollapsed || inbox.count.value === 0) return icon;
+      return h(
+        NBadge,
+        {
+          dot: true,
+          show: true,
+          type: inbox.badgeType.value,
+          offset: [2, -2],
+          "data-testid": "inbox-badge-dot",
         },
-      })),
+        { default: () => icon },
+      );
     },
-  ];
-  if (selectedProject.value) options.push({
-    type: "group",
-    label: "当前项目",
-    key: "project-group",
-    children: projectItems.map((item) => ({
-      label: item.label,
-      key: `project-${item.suffix}`,
-      props: { "data-testid": item.testid, "aria-label": item.label },
-      icon: () => h(NIcon, null, { default: () => h(KbIcon, { name: item.icon }) }),
-    })),
-  });
+  }));
+}
+
+function buildProjectOptions(): MenuOption[] {
+  return projectItems.value.map((item) => ({
+    label: item.label,
+    key: item.key,
+    props: { "data-testid": item.testid, "aria-label": item.label },
+    icon: () => h(NIcon, null, { default: () => h(KbIcon, { name: item.icon }) }),
+  }));
+}
+
+const expandedWorkspaceOptions = computed<MenuOption[]>(() => buildWorkspaceOptions(false));
+const expandedProjectOptions = computed<MenuOption[]>(() => (selectedProject.value ? buildProjectOptions() : []));
+const collapsedMenuOptions = computed<MenuOption[]>(() => {
+  const options: MenuOption[] = [...buildWorkspaceOptions(true)];
+  if (selectedProject.value) {
+    options.push({ type: "divider", key: "sidebar-divider" }, ...buildProjectOptions());
+  }
   return options;
 });
 
-async function loadInboxSummary(): Promise<void> {
-  if (inboxCache && Date.now() - inboxCache.fetchedAt < INBOX_CACHE_MS) {
-    inboxSummary.value = inboxCache;
-    return;
-  }
-  if (!inboxRequest) {
-    inboxRequest = api.get<InboxResponse>("/api/v1/inbox/bugs?state=open&limit=500")
-      .then((result) => {
-        inboxCache = {
-          count: result.items.length,
-          overdue: result.items.filter((item) => item.state === "breached").length,
-          fetchedAt: Date.now(),
-        };
-        return inboxCache;
-      })
-      .catch(() => {
-        inboxCache = { count: null, overdue: 0, fetchedAt: Date.now() };
-        return inboxCache;
-      })
-      .finally(() => { inboxRequest = null; });
-  }
-  inboxSummary.value = await inboxRequest;
-}
-
 const menuNodeProps: MenuNodeProps = (option) => ({ ...option.props }) as ReturnType<MenuNodeProps>;
-const activeMenuKey = computed(() => {
-  if (route.path === "/") return "workspace-home";
-  if (route.path === "/inbox") return "workspace-inbox";
-  if (route.path === "/reports/sla") return "workspace-reports";
-  if (route.path === "/settings/mcp") return "workspace-settings";
-  return `project-${currentSuffix.value}`;
+const activeMenuKey = computed<string | null>(() => {
+  const matchedWorkspace = workspaceItems.value.find((item) => item.path === route.path);
+  if (matchedWorkspace) return matchedWorkspace.key;
+  if (route.path.startsWith("/projects/")) return `project-${currentSuffix.value}`;
+  return null;
 });
 
 function navigateToProject(id: string | null): void {
-  if (id) void router.push(`/projects/${id}/${currentSuffix.value}`);
+  if (!id) return;
+  projectsData.setSelectedProjectId(id);
+  void router.push(`/projects/${id}/${currentSuffix.value}`);
 }
 function navigateToMenu(key: string): void {
-  const workspace = workspaceItems.find((item) => item.key === key);
-  if (workspace) {
-    const paths: Record<string, string> = {
-      "workspace-home": "/",
-      "workspace-inbox": "/inbox",
-      "workspace-reports": "/reports/sla",
-      "workspace-settings": "/settings/mcp",
-    };
-    const path = paths[key];
-    if (path) void router.push(path);
+  const workspace = workspaceItems.value.find((item) => item.key === key);
+  if (workspace?.path) {
+    void router.push(workspace.path);
     return;
   }
-  const project = projectItems.find((item) => `project-${item.suffix}` === key);
-  if (project && projectId.value) void router.push(`/projects/${projectId.value}/${project.suffix}`);
-}
-watch(() => route.params.pid, () => { void projectsData.load(); }, { immediate: true });
-watch(() => route.fullPath, () => { void loadInboxSummary(); }, { immediate: true });
-watch(projects, async (values) => {
-  for (const project of values) {
-    if (projectKeys.value[project.id]) continue;
-    try {
-      const response = await fetch(`/api/v1/projects/${project.id}`);
-      if (response.ok) {
-        const result = await response.json() as { manifest?: { keyPrefix?: string } };
-        if (result.manifest?.keyPrefix) projectKeys.value[project.id] = result.manifest.keyPrefix;
-      }
-    } catch { /* A failed key lookup leaves a readable generic key label. */ }
+  const project = projectItems.value.find((item) => item.key === key);
+  if (project?.suffix && selectedProject.value) {
+    void router.push(`/projects/${selectedProject.value.id}/${project.suffix}`);
   }
+}
+
+watch(() => route.params.pid, () => { void projectsData.load(); }, { immediate: true });
+watch(() => route.fullPath, () => {
+  if (webModules.isEnabled("mod.inbox")) void inbox.load();
 }, { immediate: true });
 </script>
 
 <template>
-  <n-flex vertical style="height: 100vh; padding: 12px 0">
-    <n-flex vertical style="padding: 12px">
-        <n-popselect
-          v-if="collapsed"
-          :value="projectId || null"
-          :options="projectOptions"
-          trigger="click"
-          @update:value="navigateToProject"
-        >
-          <n-tooltip placement="right">
-            <template #trigger>
-              <n-avatar
-                round
-                :size="36"
-                id="project-switcher"
-                data-testid="project-switcher"
-                :aria-label="selectedProject ? `当前项目：${selectedProject.name}` : '选择项目'"
-              >{{ selectedProjectInitial }}</n-avatar>
-            </template>
-            {{ selectedProject ? `${selectedProject.name} · ${projectKeys[selectedProject.id] ?? "KEY"}` : "选择项目" }}
-          </n-tooltip>
-        </n-popselect>
-        <n-select
-          v-else
-          id="project-switcher"
-          data-testid="project-switcher"
-          :value="projectId || null"
-          :options="projectOptions"
-          filterable
-          placeholder="选择项目"
-          aria-label="项目切换器"
-          @update:value="navigateToProject"
-        />
+  <n-flex vertical class="sidebar-shell" :size="0">
+    <n-flex vertical align="center" class="sidebar-switcher" :size="8">
+      <n-popselect
+        v-if="collapsed"
+        :value="selectedProject ? selectedProject.id : null"
+        :options="projectOptions"
+        scrollable
+        trigger="click"
+        @update:value="navigateToProject"
+      >
+        <n-tooltip placement="right">
+          <template #trigger>
+            <n-avatar
+              round
+              :size="36"
+              tabindex="0"
+              role="button"
+              id="project-switcher"
+              data-testid="project-switcher"
+              :style="selectedAvatarStyle"
+              :aria-label="selectedProject ? `当前项目：${selectedProject.name}` : '选择项目'"
+            >
+              {{ selectedProjectInitial }}
+            </n-avatar>
+          </template>
+          {{ selectedProject ? `${selectedProject.name} · ${selectedProject.keyPrefix ?? "KEY"}` : "选择项目" }}
+        </n-tooltip>
+      </n-popselect>
+
+      <n-select
+        v-else
+        id="project-switcher"
+        data-testid="project-switcher"
+        aria-label="切换项目"
+        :consistent-menu-width="false"
+        :value="selectedProject ? selectedProject.id : null"
+        :options="projectOptions"
+        placeholder="选择项目"
+        @update:value="navigateToProject"
+      />
+
+      <n-button
+        v-if="!collapsed && !projectsData.loading.value && !projectsData.error.value && activeProjects.length === 0"
+        secondary
+        size="small"
+        block
+        @click="router.push('/')"
+      >
+        <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>
+        新建项目
+      </n-button>
+      <n-button
+        v-else-if="!collapsed && projectsData.error.value && activeProjects.length === 0"
+        quaternary
+        size="tiny"
+        type="error"
+        block
+        @click="projectsData.load()"
+      >
+        加载失败，点击重试
+      </n-button>
     </n-flex>
-    <n-button v-if="!projects.length && !projectsData.loading.value" data-testid="sidebar-create-project" quaternary block @click="router.push('/')">新建项目</n-button>
-    <n-menu
-      :options="menuOptions"
-      :node-props="menuNodeProps"
-      :value="activeMenuKey"
-      :collapsed="collapsed"
-      :collapsed-width="64"
-      :collapsed-icon-size="22"
-      :indent="16"
-      style="flex: 1; min-height: 0; overflow-y: auto"
-      aria-label="应用导航"
-      @update:value="navigateToMenu"
-    />
-    <n-flex justify="space-between" align="center" style="margin-top: auto; padding: 12px 12px 44px">
-      <n-tooltip placement="right">
-        <template #trigger>
-          <n-button quaternary :circle="collapsed" :block="!collapsed" data-testid="theme-toggle" aria-label="切换主题" @click="cycle">
-            <template #icon><n-icon><KbIcon :name="mode === 'dark' ? 'iconoven:moon' : mode === 'light' ? 'iconoven:sun' : 'iconoven:contrast'" /></n-icon></template>
-            <span v-if="!collapsed">主题：{{ themeName }}</span>
+
+    <n-scrollbar class="sidebar-scroll">
+      <n-menu
+        v-if="collapsed"
+        :collapsed="true"
+        :collapsed-width="64"
+        :collapsed-icon-size="20"
+        :value="activeMenuKey"
+        :options="collapsedMenuOptions"
+        :node-props="menuNodeProps"
+        @update:value="navigateToMenu"
+      />
+
+      <div v-else class="sidebar-groups">
+        <div class="sidebar-group">
+          <n-button
+            quaternary
+            size="small"
+            class="sidebar-group-header"
+            data-testid="sidebar-group-workspace"
+            :aria-expanded="groupOpen.workspace"
+            @click="toggleGroup('workspace')"
+          >
+            <n-flex align="center" justify="space-between" :wrap="false" class="sidebar-group-title-row">
+              <n-text depth="3" class="sidebar-group-label">工作区</n-text>
+              <KbIcon
+                name="iconoven:chevron-down"
+                :size="16"
+                class="sidebar-chevron"
+                :class="{ 'is-collapsed': !groupOpen.workspace }"
+              />
+            </n-flex>
           </n-button>
-        </template>
-        当前主题：{{ themeName }}（点击切换）
-      </n-tooltip>
-      <n-text v-if="!collapsed" depth="3" title="版本 1.4.0">v1.4.0</n-text>
+          <n-menu
+            v-show="groupOpen.workspace"
+            :collapsed="false"
+            :value="activeMenuKey"
+            :options="expandedWorkspaceOptions"
+            :node-props="menuNodeProps"
+            @update:value="navigateToMenu"
+          />
+        </div>
+
+        <div v-if="selectedProject" class="sidebar-group">
+          <n-divider class="sidebar-group-divider" />
+          <n-button
+            quaternary
+            size="small"
+            class="sidebar-group-header"
+            data-testid="sidebar-group-project"
+            :aria-expanded="groupOpen.project"
+            @click="toggleGroup('project')"
+          >
+            <n-flex align="center" justify="space-between" :wrap="false" class="sidebar-group-title-row">
+              <n-text depth="3" class="sidebar-group-label">当前项目</n-text>
+              <KbIcon
+                name="iconoven:chevron-down"
+                :size="16"
+                class="sidebar-chevron"
+                :class="{ 'is-collapsed': !groupOpen.project }"
+              />
+            </n-flex>
+          </n-button>
+          <n-menu
+            v-show="groupOpen.project"
+            :collapsed="false"
+            :value="activeMenuKey"
+            :options="expandedProjectOptions"
+            :node-props="menuNodeProps"
+            @update:value="navigateToMenu"
+          />
+        </div>
+      </div>
+    </n-scrollbar>
+
+    <n-flex justify="center" align="center" class="sidebar-footer">
+      <n-text depth="3" class="sidebar-version">{{ collapsed ? shortVersion : `Kboard v${APP_VERSION}` }}</n-text>
     </n-flex>
   </n-flex>
 </template>

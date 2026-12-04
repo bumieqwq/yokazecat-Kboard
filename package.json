@@ -9,9 +9,14 @@
   "scripts": {
     "typecheck": "tsc --noEmit && pnpm --filter @kboard/web exec vue-tsc --noEmit",
     "test": "vitest run && pnpm --filter @kboard/web test",
-    "dev": "pnpm --parallel --filter @kboard/server --filter @kboard/web dev",
+    "dev": "pnpm --filter @kboard/shared --filter @kboard/api-client build && pnpm --parallel --filter @kboard/server --filter @kboard/web dev",
     "mcp": "pnpm --filter @kboard/server exec tsx src/mcp/stdio.ts",
-    "build": "pnpm --filter @kboard/web build"
+    "build": "pnpm --filter @kboard/shared build && pnpm --filter @kboard/api-client build && pnpm --filter @kboard/server build && pnpm --filter @kboard/web build",
+    "start": "pnpm --filter @kboard/server start",
+    "docker:dev": "docker compose -f docker-compose.dev.yml up --build",
+    "docker:prod:build": "docker compose -f docker-compose.prod.yml build",
+    "docker:prod:up": "docker compose -f docker-compose.prod.yml up -d --build",
+    "arch:lint": "python tools/arch-lint.py"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
@@ -22,6 +27,6 @@
     "typescript": "5.9.3",
     "vitest": "5.1.2"
   },
-  "version": "1.4.0",
+  "version": "2.0.0",
   "license": "Apache-2.0"
 }

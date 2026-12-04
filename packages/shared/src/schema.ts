@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
-export const APP_VERSION = "1.4.0";
+export const APP_VERSION = "2.0.0";
 
 /**
  * 条目类型。与数据模型 `items.kind` 的取值保持一致。
@@ -162,6 +162,7 @@ export const DOMAIN_ERROR_CODES = {
   TEMPLATE_NAME_TAKEN: "TEMPLATE_NAME_TAKEN",
   ATTACHMENT_TOO_LARGE: "ATTACHMENT_TOO_LARGE",
   ATTACHMENT_NOT_FOUND: "ATTACHMENT_NOT_FOUND",
+  MODULE_DISABLED: "MODULE_DISABLED",
 } as const;
 
 export type DomainErrorCode =

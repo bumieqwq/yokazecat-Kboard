@@ -1,12 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { DomainError } from "@kboard/shared";
-import type { RegistryRepo } from "../../repos/registry-repo.js";
+import type { ProjectService } from "../../services/project-service.js";
 import type { TicketStore } from "../../realtime/tickets.js";
 import { isAllowedOrigin } from "../../infra/http-origin.js";
 
 export function registerRealtimeRoutes(
   app: FastifyInstance,
-  registry: RegistryRepo,
+  projects: ProjectService,
   tickets: TicketStore,
 ): void {
   app.post<{ Params: { pid: string } }>(
@@ -19,12 +19,7 @@ export function registerRealtimeRoutes(
           field: "origin",
         });
       }
-      const project = registry.get(request.params.pid);
-      if (!project || project.state === "missing") {
-        throw new DomainError("PROJECT_NOT_FOUND", "项目不存在", {
-          field: "pid",
-        });
-      }
+      const project = projects.assertActive(request.params.pid);
       const issued = tickets.issue(project.id);
       reply.header(
         "set-cookie",

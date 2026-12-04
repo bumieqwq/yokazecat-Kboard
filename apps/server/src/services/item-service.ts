@@ -37,10 +37,21 @@ export class ItemService {
     private readonly clock: Clock,
     private readonly activities: ActivityRepo,
     private readonly bus: EventBus = new EventBus(),
-    private readonly sla?: SlaRepo,
-    private readonly fields?: FieldRepo,
-    private readonly automation?: AutomationRepo,
+    private sla?: SlaRepo,
+    private fields?: FieldRepo,
+    private automation?: AutomationRepo,
   ) {}
+
+  /** 供可插拔业务模块（SLA / 自定义字段 / 自动化）在启用时反向挂载扩展能力。 */
+  public attachExtensions(extensions: {
+    sla?: SlaRepo;
+    fields?: FieldRepo;
+    automation?: AutomationRepo;
+  }): void {
+    if (extensions.sla) this.sla = extensions.sla;
+    if (extensions.fields) this.fields = extensions.fields;
+    if (extensions.automation) this.automation = extensions.automation;
+  }
 
   public list(projectId: string, filters: ItemFilters = {}): ItemRecord[] {
     return this.items.list(projectId, filters);

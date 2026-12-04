@@ -10,15 +10,15 @@ export class AttachmentRepo {
   public constructor(private readonly projects: ProjectDbRepo) {}
 
   public itemId(projectId: string, key: string): string | undefined {
-    const { database } = this.projects.open(projectId);
-    try { return (database.prepare("SELECT id FROM items WHERE key=? AND archived_at IS NULL").get(key) as { id: string } | undefined)?.id; }
-    finally { database.close(); }
+    return this.projects.withConnection(projectId, (database) =>
+      (database.prepare("SELECT id FROM items WHERE key=? AND archived_at IS NULL").get(key) as { id: string } | undefined)?.id,
+    );
   }
 
   public list(projectId: string, itemId: string): AttachmentRecord[] {
-    const { database } = this.projects.open(projectId);
-    try { return (database.prepare("SELECT id,item_id AS itemId,name,mime,size,created_at AS createdAt FROM attachments WHERE item_id=? ORDER BY created_at,id").all(itemId) as AttachmentRecord[]); }
-    finally { database.close(); }
+    return this.projects.withConnection(projectId, (database) =>
+      database.prepare("SELECT id,item_id AS itemId,name,mime,size,created_at AS createdAt FROM attachments WHERE item_id=? ORDER BY created_at,id").all(itemId) as AttachmentRecord[],
+    );
   }
 
   public create(projectId: string, record: AttachmentRecord): void {
@@ -29,9 +29,9 @@ export class AttachmentRepo {
   }
 
   public get(projectId: string, id: string): AttachmentRecord | undefined {
-    const { database } = this.projects.open(projectId);
-    try { return database.prepare("SELECT id,item_id AS itemId,name,mime,size,created_at AS createdAt FROM attachments WHERE id=?").get(id) as AttachmentRecord | undefined; }
-    finally { database.close(); }
+    return this.projects.withConnection(projectId, (database) =>
+      database.prepare("SELECT id,item_id AS itemId,name,mime,size,created_at AS createdAt FROM attachments WHERE id=?").get(id) as AttachmentRecord | undefined,
+    );
   }
 
   public delete(projectId: string, record: AttachmentRecord, now: string): void {

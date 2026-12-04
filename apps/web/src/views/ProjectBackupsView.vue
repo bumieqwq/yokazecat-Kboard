@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from "vue";
-import { NButton, NDropdown, NSpace, NTag, useDialog, useMessage } from "naive-ui";
-import type { DataTableColumns } from "naive-ui";
+import { NButton, NDropdown, NTag, useDialog, useMessage } from "naive-ui";
+import type { DataTableColumns, DropdownOption } from "naive-ui";
 import { useRoute } from "vue-router";
-import { api } from "../api";
-import type { Project } from "../api/types";
+import { kbApi } from "../api";
+import type { BackupEntry, Project, RestorePreview } from "../api/types";
 import EmptyState from "../components/EmptyState.vue";
 
-interface BackupEntry { name: string; size: number; exportedAt: string | null; counts: Record<string, number> | null; verified: boolean; }
-interface RestorePreview { token: string; backup: Record<string, number>; current: Record<string, number>; warnings: string[]; }
 const route = useRoute();
 const pid = computed(() => String(route.params.pid));
 const message = useMessage();
@@ -16,142 +14,337 @@ const dialog = useDialog();
 const project = ref<Project | null>(null);
 const backups = ref<BackupEntry[]>([]);
 const loading = ref(false);
+const loadError = ref("");
 const busyName = ref("");
 const includeAttachments = ref(true);
 const preview = ref<RestorePreview | null>(null);
 const restoreName = ref("");
 const confirmation = ref("");
 const restoreOpen = ref(false);
+const restoreCompleted = ref(false);
 const result = ref("");
+
 const countKeys = ["items", "comments", "labels", "checklistItems", "activities", "attachments"] as const;
-const countLabels: Record<string, string> = { items: "条目", comments: "评论", labels: "标签", checklistItems: "清单项", activities: "活动记录", attachments: "附件" };
-const counts = computed(() => countKeys.map((key) => ({ key, label: countLabels[key], backup: preview.value?.backup[key] ?? 0, current: preview.value?.current[key] ?? 0 })));
+const countLabels: Record<string, string> = {
+  items: "条目",
+  comments: "评论",
+  labels: "标签",
+  checklistItems: "清单项",
+  activities: "活动记录",
+  attachments: "附件",
+};
+const counts = computed(() =>
+  countKeys.map((key) => {
+    const backup = preview.value?.backup[key] ?? 0;
+    const current = preview.value?.current[key] ?? 0;
+    return { key, label: countLabels[key], backup, current, delta: backup - current };
+  }),
+);
+
 const backupColumns: DataTableColumns<BackupEntry> = [
-  { title: "名称", key: "name", width: 220, render: (row) => h("code", null, row.name) },
-  { title: "大小", key: "size", width: 110, render: (row) => sizeLabel(row.size) },
-  { title: "创建时间", key: "exportedAt", width: 190, render: (row) => timeLabel(row.exportedAt) },
-  { title: "清单计数", key: "counts", width: 360, render: (row) => countSummary(row.counts) },
-  { title: "校验状态", key: "verified", width: 120, render: (row) => h(NTag, { type: row.verified ? "success" : "warning" }, { default: () => row.verified ? "可校验" : "未验证" }) },
-  { title: "操作", key: "actions", width: 110, fixed: "right", render: (row) => h(NDropdown, {
-    trigger: "click",
-    options: [
-      { label: "校验", key: "verify", props: { "data-testid": `backup-verify-${row.name}` } as never },
-      { label: "恢复", key: "restore", props: { "data-testid": `backup-restore-${row.name}` } as never },
-      { label: "删除", key: "delete", props: { "data-testid": `backup-delete-${row.name}` } as never },
-    ],
-    onSelect: (key: string) => {
-      if (key === "verify") void verify(row);
-      if (key === "restore") void previewRestore(row);
-      if (key === "delete") dialog.warning({ title: "删除备份", content: `确定删除备份“${row.name}”吗？`, positiveText: "删除备份", negativeText: "取消", onPositiveClick: () => deleteBackup(row) });
+  {
+    title: "名称",
+    key: "name",
+    width: 240,
+    ellipsis: { tooltip: true },
+    render: (row) => h("code", { class: "inline-code" }, row.name),
+  },
+  { title: "大小", key: "size", width: 100, align: "right", render: (row) => sizeLabel(row.size) },
+  { title: "创建时间", key: "exportedAt", width: 168, render: (row) => timeLabel(row.exportedAt) },
+  { title: "清单计数", key: "counts", width: 340, ellipsis: { tooltip: true }, render: (row) => countSummary(row.counts) },
+  {
+    title: "校验状态",
+    key: "verified",
+    width: 100,
+    render: (row) =>
+      h(NTag, { size: "small", bordered: false, type: row.verified ? "success" : "warning" }, { default: () => (row.verified ? "可校验" : "未验证") }),
+  },
+  {
+    title: "操作",
+    key: "actions",
+    width: 100,
+    fixed: "right",
+    render: (row) => {
+      const options: DropdownOption[] = [
+        { label: "校验", key: "verify", props: { "data-testid": `backup-verify-${row.name}` } as Record<string, unknown> },
+        { label: "恢复", key: "restore", props: { "data-testid": `backup-restore-${row.name}` } as Record<string, unknown> },
+        { label: "删除", key: "delete", props: { "data-testid": `backup-delete-${row.name}` } as Record<string, unknown> },
+      ];
+      return h(
+        NDropdown,
+        {
+          trigger: "click",
+          options,
+          disabled: Boolean(busyName.value),
+          onSelect: (key: string) => {
+            if (key === "verify") void verify(row);
+            if (key === "restore") void previewRestore(row);
+            if (key === "delete") {
+              dialog.warning({
+                title: "删除备份",
+                content: `确定删除备份“${row.name}”吗？`,
+                positiveText: "删除备份",
+                negativeText: "取消",
+                onPositiveClick: () => deleteBackup(row),
+              });
+            }
+          },
+        },
+        {
+          default: () =>
+            h(
+              NButton,
+              {
+                quaternary: true,
+                size: "small",
+                loading: busyName.value === row.name,
+                disabled: Boolean(busyName.value) && busyName.value !== row.name,
+                "aria-label": "更多操作",
+              },
+              { default: () => "更多" },
+            ),
+        },
+      );
     },
-  }, { default: () => h(NButton, { quaternary: true, size: "small", "aria-label": "更多操作" }, { default: () => "更多" }) }) },
+  },
 ];
+
 const restoreColumns: DataTableColumns<(typeof counts.value)[number]> = [
-  { title: "数据", key: "label", width: 180 },
-  { title: "备份", key: "backup", width: 100 },
-  { title: "当前", key: "current", width: 100 },
+  { title: "数据", key: "label", width: 160 },
+  { title: "备份", key: "backup", width: 96, align: "right", render: (row) => h("span", { class: "num-cell" }, String(row.backup)) },
+  { title: "当前", key: "current", width: 96, align: "right", render: (row) => h("span", { class: "num-cell" }, String(row.current)) },
+  {
+    title: "变化",
+    key: "delta",
+    width: 96,
+    align: "right",
+    render: (row) =>
+      row.delta === 0
+        ? h("span", { class: "num-cell num-zero" }, "0")
+        : h(NTag, { size: "small", bordered: false, type: row.delta < 0 ? "error" : "success" }, { default: () => (row.delta > 0 ? `+${row.delta}` : String(row.delta)) }),
+  },
 ];
 
 async function load(): Promise<void> {
   loading.value = true;
+  loadError.value = "";
   try {
     const [projectResponse, backupResponse] = await Promise.all([
-      api.get<{ project: Project }>(`/api/v1/projects/${pid.value}`),
-      api.get<{ backups: BackupEntry[] }>(`/api/v1/projects/${pid.value}/backups`),
+      kbApi.projects.get(pid.value),
+      kbApi.backups.list(pid.value),
     ]);
     project.value = projectResponse.project;
     backups.value = backupResponse.backups;
-  } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "读取备份失败"); }
-  finally { loading.value = false; }
+  } catch (cause: unknown) {
+    loadError.value = cause instanceof Error ? cause.message : "读取备份失败";
+    message.error(loadError.value);
+  } finally {
+    loading.value = false;
+  }
 }
 
 async function exportBackup(): Promise<void> {
   busyName.value = "export";
   try {
-    await api.post(`/api/v1/projects/${pid.value}/backups`, { includeAttachments: includeAttachments.value });
+    await kbApi.backups.export(pid.value, includeAttachments.value);
     message.success("备份已创建");
     await load();
-  } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "创建备份失败"); }
-  finally { busyName.value = ""; }
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "创建备份失败");
+  } finally {
+    busyName.value = "";
+  }
 }
 
 async function verify(backup: BackupEntry): Promise<void> {
   busyName.value = backup.name;
   try {
-    await api.post(`/api/v1/projects/${pid.value}/backups/${encodeURIComponent(backup.name)}/verify`);
+    await kbApi.backups.verify(pid.value, backup.name);
     backup.verified = true;
     message.success(`备份“${backup.name}”校验通过`);
-  } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "备份校验失败"); }
-  finally { busyName.value = ""; }
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "备份校验失败");
+  } finally {
+    busyName.value = "";
+  }
 }
 
 async function deleteBackup(backup: BackupEntry): Promise<void> {
   busyName.value = backup.name;
   try {
-    await api.delete(`/api/v1/projects/${pid.value}/backups/${encodeURIComponent(backup.name)}`);
+    await kbApi.backups.delete(pid.value, backup.name);
     backups.value = backups.value.filter((entry) => entry.name !== backup.name);
     message.success(`备份“${backup.name}”已删除`);
-  } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "删除备份失败"); }
-  finally { busyName.value = ""; }
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "删除备份失败");
+  } finally {
+    busyName.value = "";
+  }
 }
 
 async function previewRestore(backup: BackupEntry): Promise<void> {
+  if (!project.value) {
+    message.warning("项目信息尚未加载完成，请稍后重试");
+    return;
+  }
   busyName.value = backup.name;
   try {
-    preview.value = await api.post<RestorePreview>(`/api/v1/projects/${pid.value}/restore/preview`, { name: backup.name });
+    preview.value = await kbApi.backups.previewRestore(pid.value, backup.name);
     restoreName.value = backup.name;
     confirmation.value = "";
+    restoreCompleted.value = false;
     result.value = "";
     restoreOpen.value = true;
-  } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "恢复预演失败"); }
-  finally { busyName.value = ""; }
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "恢复预演失败");
+  } finally {
+    busyName.value = "";
+  }
 }
 
 async function executeRestore(): Promise<void> {
-  if (!preview.value || confirmation.value !== project.value?.name) return;
+  if (!preview.value || restoreCompleted.value || confirmation.value !== project.value?.name) return;
   busyName.value = restoreName.value;
   try {
-    const restored = await api.post<{ restored: true; previousDirectory: string }>(`/api/v1/projects/${pid.value}/restore`, { name: restoreName.value, token: preview.value.token });
+    const restored = await kbApi.backups.restore(pid.value, {
+      name: restoreName.value,
+      token: preview.value.token,
+    });
+    restoreCompleted.value = true;
     result.value = `恢复完成。原目录已保留：${restored.previousDirectory}`;
     message.success("项目恢复完成");
     await load();
-  } catch (cause: unknown) { message.error(cause instanceof Error ? cause.message : "恢复失败"); }
-  finally { busyName.value = ""; }
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "恢复失败");
+  } finally {
+    busyName.value = "";
+  }
 }
 
-function closeRestore(): void { restoreOpen.value = false; preview.value = null; confirmation.value = ""; }
-function countSummary(value: Record<string, number> | null): string { return value ? countKeys.map((key) => `${countLabels[key]} ${value[key] ?? 0}`).join(" · ") : "清单不可用"; }
-function sizeLabel(size: number): string { return size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1024 / 1024).toFixed(2)} MB`; }
-function timeLabel(value: string | null): string { return value ? new Date(value).toLocaleString("zh-CN") : "未知"; }
+function closeRestore(): void {
+  if (busyName.value && busyName.value === restoreName.value) return;
+  restoreOpen.value = false;
+  preview.value = null;
+  confirmation.value = "";
+  restoreCompleted.value = false;
+}
+
+function countSummary(value: Record<string, number> | null): string {
+  return value ? countKeys.map((key) => `${countLabels[key]} ${value[key] ?? 0}`).join(" · ") : "清单不可用";
+}
+function sizeLabel(size: number): string {
+  return size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1024 / 1024).toFixed(2)} MB`;
+}
+function timeLabel(value: string | null): string {
+  return value ? new Date(value).toLocaleString("zh-CN") : "未知";
+}
 onMounted(() => { void load(); });
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 24px; max-width: 1328px; margin: 0 auto"><n-space vertical :size="16">
-      <n-page-header :subtitle="`项目维护 · ${project?.name ?? '项目'} 的备份记录和恢复工具`"><template #title><n-h1>备份与恢复</n-h1></template><template #extra><n-space :size="12"><n-button secondary aria-label="刷新备份列表" :loading="loading" @click="load">刷新</n-button></n-space></template></n-page-header>
-      <n-card class="backup-warning-card"><n-alert type="warning" title="恢复会覆盖当前数据，旧目录保留" class="backup-warning">执行恢复前请确认备份内容和计数对比。恢复后，原项目目录会保留为 `.pre-restore-<时间戳>`。</n-alert></n-card>
-      <n-card class="backup-actions-card">
-        <n-flex align="center" :size="18" wrap><n-space vertical :size="4"><strong>立即创建备份</strong><n-text depth="3">创建可下载和恢复的项目归档。</n-text></n-space>
-        <n-checkbox v-model:checked="includeAttachments">包含附件</n-checkbox>
-        <n-button data-testid="backup-export-button" type="primary" :loading="busyName === 'export'" @click="exportBackup">立即备份</n-button>
+  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
+    <n-space vertical :size="16">
+      <n-page-header title="备份与恢复" :subtitle="`项目维护 · ${project?.name ?? '项目'} 的备份记录和恢复工具`">
+        <template #extra>
+          <n-tooltip>
+            <template #trigger>
+              <n-button secondary aria-label="刷新备份列表" :loading="loading" @click="load">
+                <template #icon><KbIcon name="iconoven:refresh" :size="16" /></template>刷新
+              </n-button>
+            </template>
+            重新加载备份列表
+          </n-tooltip>
+        </template>
+      </n-page-header>
+
+      <n-alert v-if="loadError" type="error" :title="loadError">
+        <n-button size="small" @click="load">重试</n-button>
+      </n-alert>
+
+      <n-alert type="warning" title="恢复会覆盖当前数据，旧目录保留">
+        执行恢复前请确认备份内容和计数对比。恢复后，原项目目录会保留为 <code class="inline-code">.pre-restore-&lt;时间戳&gt;</code>。
+      </n-alert>
+
+      <n-card size="small">
+        <n-flex align="center" justify="space-between" :size="16" wrap>
+          <div class="card-header-stack">
+            <span class="card-header-title">立即创建备份</span>
+            <n-text depth="3" class="card-header-sub">生成含清单校验的本地项目归档（ZIP 快照 + 可选附件）。</n-text>
+          </div>
+          <n-flex align="center" :size="14">
+            <n-checkbox v-model:checked="includeAttachments">包含附件</n-checkbox>
+            <n-button data-testid="backup-export-button" type="primary" :loading="busyName === 'export'" @click="exportBackup">
+              立即备份
+            </n-button>
+          </n-flex>
         </n-flex>
       </n-card>
+
       <n-card class="backup-list-panel">
-        <template #header><n-h3>备份记录</n-h3></template><n-text depth="3">备份清单包含项目数据计数与校验状态。</n-text>
+        <template #header>
+          <div class="card-header-stack">
+            <span class="card-header-title">备份记录</span>
+            <n-text depth="3" class="card-header-sub">备份清单包含项目数据计数与校验状态。</n-text>
+          </div>
+        </template>
         <n-skeleton v-if="loading && !backups.length" text :repeat="3" />
-        <EmptyState v-else-if="!backups.length" description="还没有项目备份" detail="创建备份后，可在这里校验或预演恢复。" />
-        <n-data-table v-else :columns="backupColumns" :data="backups" :row-key="(row:BackupEntry)=>row.name" :row-props="(row:BackupEntry)=>({ 'data-testid':`backup-row-${row.name}` })" :scroll-x="1150" />
+        <EmptyState
+          v-else-if="!backups.length && !loadError"
+          description="还没有项目备份"
+          detail="创建备份后，可在这里校验或预演恢复。"
+          size="small"
+        />
+        <n-data-table
+          v-else-if="backups.length"
+          :loading="loading"
+          :columns="backupColumns"
+          :data="backups"
+          :row-key="(row: BackupEntry) => row.name"
+          :row-props="(row: BackupEntry) => ({ 'data-testid': `backup-row-${row.name}` })"
+          :scroll-x="1050"
+        />
       </n-card>
-    <n-modal :show="restoreOpen" preset="card" title="恢复预演与确认" class="restore-dialog" :mask-closable="false" @update:show="!$event && closeRestore()">
-      <template v-if="preview">
-        <n-alert type="error" title="恢复会覆盖当前数据，旧目录保留">确认恢复“<span class="restore-backup-name">{{ restoreName }}</span>”吗？请先核对下面的备份与当前计数。</n-alert>
-        <n-data-table data-testid="restore-preview-counts" :columns="restoreColumns" :data="counts" :row-key="(row:(typeof counts)[number])=>row.key" :scroll-x="380" />
-        <ul v-if="preview.warnings.length" class="restore-warnings"><li v-for="warning in preview.warnings" :key="warning">{{ warning }}</li></ul>
-        <p>输入项目名称 <strong>{{ project?.name }}</strong> 以确认执行：</p>
-        <n-input data-testid="restore-confirm-input" v-model:value="confirmation" :placeholder="project?.name" autocomplete="off" />
-        <p v-if="result" class="restore-result" role="status">{{ result }}</p>
-        <n-space justify="end" :size="12" style="margin-top: 16px"><n-button @click="closeRestore">取消</n-button><n-button data-testid="restore-execute-button" type="error" :disabled="confirmation !== project?.name" :loading="busyName === restoreName" @click="executeRestore">执行恢复</n-button></n-space>
-      </template>
-    </n-modal>
-  </n-space></n-layout-content>
+
+      <n-modal :show="restoreOpen" preset="card" title="恢复预演与确认" class="restore-dialog" :mask-closable="false" @update:show="!$event && closeRestore()">
+        <n-space v-if="preview" vertical :size="14">
+          <n-alert type="error" title="恢复会覆盖当前数据，旧目录保留">
+            确认恢复“<span class="restore-backup-name">{{ restoreName }}</span>”吗？请先核对下面的备份与当前计数差异。
+          </n-alert>
+
+          <n-data-table
+            data-testid="restore-preview-counts"
+            :columns="restoreColumns"
+            :data="counts"
+            :row-key="(row: (typeof counts)[number]) => row.key"
+            :scroll-x="448"
+          />
+
+          <n-alert v-if="preview.warnings.length" type="warning" title="恢复注意事项">
+            <div v-for="warning in preview.warnings" :key="warning">{{ warning }}</div>
+          </n-alert>
+
+          <n-alert v-if="result" type="success" :title="result" class="restore-result" role="status" />
+
+          <template v-if="!restoreCompleted">
+            <n-text>输入项目名称 <strong>{{ project?.name }}</strong> 以确认执行：</n-text>
+            <n-input data-testid="restore-confirm-input" v-model:value="confirmation" :placeholder="project?.name" autocomplete="off" />
+          </template>
+
+          <n-space justify="end" :size="12">
+            <n-button @click="closeRestore">{{ restoreCompleted ? "关闭" : "取消" }}</n-button>
+            <n-button
+              v-if="!restoreCompleted"
+              data-testid="restore-execute-button"
+              type="error"
+              :disabled="confirmation !== project?.name"
+              :loading="busyName === restoreName"
+              @click="executeRestore"
+            >
+              执行恢复
+            </n-button>
+          </n-space>
+        </n-space>
+      </n-modal>
+    </n-space>
+  </n-layout-content>
 </template>

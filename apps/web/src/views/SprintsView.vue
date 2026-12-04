@@ -1,36 +1,412 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import { useMessage } from "naive-ui";
 import { useRoute } from "vue-router";
-import { api } from "../api";
+import { kbApi } from "../api";
+import type { BurndownDay as Day, Sprint } from "../api/types";
+import { useRealtime } from "../composables/useRealtime";
 import EmptyState from "../components/EmptyState.vue";
-interface Sprint { id: string; name: string; status: string; startDate: string | null; endDate: string | null; itemCount: number; itemPoints?: number; goal?: string | null }
-interface Day { date: string; remainingCount: number; remainingPoints: number; idealCount: number; idealPoints: number }
-const route = useRoute(); const pid = computed(() => String(route.params.pid));
-const sprints = ref<Sprint[]>([]); const selected = ref<string | null>(null); const days = ref<Day[]>([]); const totals = ref<{count:number;points:number;missingEstimate?:number}|null>(null);
-const points = ref(false); const error = ref(""); const modal = ref(false); const editing = ref(""); const name = ref(""); const startDate = ref(""); const endDate = ref(""); const goal = ref(""); const carryModal = ref(""); const carryTo = ref("");
-const choices = computed(() => sprints.value.filter((s) => s.status === "planned" && s.id !== carryModal.value));
-const chart = computed(() => { const values = days.value.map((d) => points.value ? [d.remainingPoints, d.idealPoints] : [d.remainingCount, d.idealCount]); const max = Math.max(1, ...values.flat()); const width=720, height=240, left=56, right=20, pad=28; const line=(index:number)=>values.map((v,i)=>`${i===0?'M':'L'} ${left+(values.length<2?0:i*(width-left-right)/(values.length-1))} ${height-pad-((v[index]??0)/max)*(height-pad*2)}`).join(" "); const yTicks=[0,max/2,max].map((value)=>({value,label:Number.isInteger(value)?String(value):value.toFixed(1),y:height-pad-(value/max)*(height-pad*2)})); return {remaining:line(0),ideal:line(1),width,height,left,yTicks}; });
-const url = (suffix="") => `/api/v1/projects/${pid.value}/sprints${suffix}`;
-async function load(): Promise<void> { try { sprints.value=(await api.get<{sprints:Sprint[]}>(url())).sprints; } catch (e) { error.value=e instanceof Error?e.message:"读取迭代失败"; } }
-function openCreate(sprint?: Sprint): void { editing.value=sprint?.id??""; name.value=sprint?.name??""; startDate.value=sprint?.startDate?.slice(0,10)??""; endDate.value=sprint?.endDate?.slice(0,10)??""; goal.value=sprint?.goal??""; modal.value=true; }
-async function save(): Promise<void> { const payload={name:name.value.trim(),startDate:startDate.value||null,endDate:endDate.value||null,goal:goal.value||null}; if(editing.value) await api.patch(url(`/${editing.value}`),payload); else await api.post(url(),payload); modal.value=false; await load(); }
-async function start(s: Sprint): Promise<void> { await api.post(url(`/${s.id}/start`)); await load(); }
-async function complete(s: Sprint): Promise<void> { await api.post(url(`/${s.id}/complete`),{carryTo:carryTo.value||null}); carryModal.value=""; await load(); if(selected.value===s.id) await expand(s.id); }
-function closeCarry(show:boolean): void { if(!show) carryModal.value=""; }
-async function expand(id:string): Promise<void> { selected.value=selected.value===id?null:id; days.value=[]; totals.value=null; if(selected.value) { try { const result=await api.get<{days:Day[];totals:{count:number;points:number;missingEstimate?:number}}>(url(`/${id}/burndown`)); days.value=result.days; totals.value=result.totals; error.value=""; } catch(e) { days.value=[]; totals.value=null; error.value=e instanceof Error?e.message:"无法读取燃尽数据"; } } }
+
+const route = useRoute();
+const message = useMessage();
+const pid = computed(() => String(route.params.pid));
+const sprints = ref<Sprint[]>([]);
+const selected = ref<string | null>(null);
+const days = ref<Day[]>([]);
+const totals = ref<{ count: number; points: number; missingEstimate?: number } | null>(null);
+const points = ref(false);
+const listLoading = ref(false);
+const listError = ref("");
+const burndownLoading = ref(false);
+const burndownError = ref("");
+const saving = ref(false);
+const busyId = ref("");
+
+const modal = ref(false);
+const editing = ref("");
+const name = ref("");
+const startDate = ref<number | null>(null);
+const endDate = ref<number | null>(null);
+const goal = ref("");
+
+const carrySprint = ref<Sprint | null>(null);
+const carryTo = ref("");
+const choices = computed(() => sprints.value.filter((s) => s.status === "planned" && s.id !== carrySprint.value?.id));
+
+function toDateStr(ts: number | null): string | null {
+  if (ts === null) return null;
+  const date = new Date(ts);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+function fromDateStr(val: string | null | undefined): number | null {
+  if (!val) return null;
+  const ts = Date.parse(`${val.slice(0, 10)}T00:00:00`);
+  return Number.isFinite(ts) ? ts : null;
+}
+
+const chart = computed(() => {
+  const values = days.value.map((d) => (points.value ? [d.remainingPoints, d.idealPoints] : [d.remainingCount, d.idealCount]));
+  const rawMax = Math.max(1, ...values.flat());
+  const max = Math.max(2, rawMax % 2 === 0 ? rawMax : rawMax + 1);
+  const width = 760;
+  const height = 240;
+  const left = 48;
+  const right = 24;
+  const top = 16;
+  const bottom = 32;
+  const plotW = width - left - right;
+  const plotH = height - top - bottom;
+  const xAt = (i: number) => (values.length < 2 ? left + plotW / 2 : left + (i * plotW) / (values.length - 1));
+  const yAt = (v: number) => top + plotH - (v / max) * plotH;
+
+  const line = (index: number) => values.map((v, i) => `${i === 0 ? "M" : "L"} ${xAt(i)} ${yAt(v[index] ?? 0)}`).join(" ");
+  const dots = values.map((v, i) => ({ x: xAt(i), y: yAt(v[0] ?? 0), date: days.value[i]?.date ?? "" }));
+  const yTicks = [0, max / 2, max].map((value) => ({
+    value,
+    label: Number.isInteger(value) ? String(value) : value.toFixed(1),
+    y: yAt(value),
+  }));
+  const midIdx = values.length >= 3 ? Math.floor((values.length - 1) / 2) : -1;
+  const xLabels =
+    values.length === 1
+      ? [{ x: xAt(0), text: days.value[0]?.date ?? "", anchor: "middle" as const }]
+      : [
+          { x: left, text: days.value[0]?.date ?? "", anchor: "start" as const },
+          ...(midIdx > 0 ? [{ x: xAt(midIdx), text: days.value[midIdx]?.date ?? "", anchor: "middle" as const }] : []),
+          { x: width - right, text: days.value[days.value.length - 1]?.date ?? "", anchor: "end" as const },
+        ];
+  return { remaining: line(0), ideal: line(1), dots, width, height, left, right, top, bottom, yTicks, xLabels };
+});
+
+async function load(): Promise<void> {
+  listLoading.value = true;
+  listError.value = "";
+  try {
+    sprints.value = (await kbApi.sprints.list(pid.value)).sprints;
+  } catch (e) {
+    listError.value = e instanceof Error ? e.message : "读取迭代失败";
+  } finally {
+    listLoading.value = false;
+  }
+}
+
+function openCreate(sprint?: Sprint): void {
+  editing.value = sprint?.id ?? "";
+  name.value = sprint?.name ?? "";
+  startDate.value = fromDateStr(sprint?.startDate);
+  endDate.value = fromDateStr(sprint?.endDate);
+  goal.value = sprint?.goal ?? "";
+  modal.value = true;
+}
+
+async function save(): Promise<void> {
+  if (!name.value.trim()) {
+    message.warning("请输入迭代名称");
+    return;
+  }
+  if (startDate.value !== null && endDate.value !== null && endDate.value < startDate.value) {
+    message.warning("结束日期不能早于开始日期");
+    return;
+  }
+  saving.value = true;
+  try {
+    const payload = {
+      name: name.value.trim(),
+      startDate: toDateStr(startDate.value),
+      endDate: toDateStr(endDate.value),
+      goal: goal.value.trim() || null,
+    };
+    if (editing.value) await kbApi.sprints.patch(pid.value, editing.value, payload);
+    else await kbApi.sprints.create(pid.value, payload);
+    modal.value = false;
+    message.success(editing.value ? "迭代已更新" : "迭代已创建");
+    await load();
+  } catch (e) {
+    message.error(e instanceof Error ? e.message : "保存迭代失败");
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function start(s: Sprint): Promise<void> {
+  busyId.value = s.id;
+  try {
+    await kbApi.sprints.start(pid.value, s.id);
+    message.success(`迭代“${s.name}”已开始`);
+    await load();
+  } catch (e) {
+    message.error(e instanceof Error ? e.message : "开始迭代失败");
+  } finally {
+    busyId.value = "";
+  }
+}
+
+async function complete(): Promise<void> {
+  const s = carrySprint.value;
+  if (!s) return;
+  busyId.value = s.id;
+  try {
+    await kbApi.sprints.complete(pid.value, s.id, carryTo.value || null);
+    carrySprint.value = null;
+    message.success(`迭代“${s.name}”已完成`);
+    await load();
+    if (selected.value === s.id) await fetchBurndown(s.id);
+  } catch (e) {
+    message.error(e instanceof Error ? e.message : "完成迭代失败");
+  } finally {
+    busyId.value = "";
+  }
+}
+
+async function fetchBurndown(id: string): Promise<void> {
+  burndownLoading.value = true;
+  burndownError.value = "";
+  try {
+    const result = await kbApi.sprints.burndown(pid.value, id);
+    days.value = result.days;
+    totals.value = result.totals;
+  } catch (e) {
+    days.value = [];
+    totals.value = null;
+    burndownError.value = e instanceof Error ? e.message : "无法读取燃尽数据";
+  } finally {
+    burndownLoading.value = false;
+  }
+}
+
+async function expand(id: string): Promise<void> {
+  if (selected.value === id) {
+    selected.value = null;
+    days.value = [];
+    totals.value = null;
+    burndownError.value = "";
+    return;
+  }
+  selected.value = id;
+  days.value = [];
+  totals.value = null;
+  await fetchBurndown(id);
+}
+
 onMounted(load);
+useRealtime(pid.value, load);
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 24px; max-width: 1328px; margin: 0 auto"><n-space vertical :size="16"><n-page-header title="迭代" subtitle="项目规划 · 管理迭代周期、目标与交付进度"><template #extra><n-space :size="12"><n-button data-testid="sprint-create-button" type="primary" @click="openCreate()">新建迭代</n-button></n-space></template></n-page-header>
-      <n-alert v-if="error && !selected" type="error" :title="error"/><EmptyState v-if="!sprints.length" description="还没有迭代" />
-      <n-card v-for="s in sprints" :key="s.id" :data-testid="`sprint-row-${s.name}`"><n-flex align="center" :size="16" wrap><n-button quaternary class="sprint-name" @click="expand(s.id)"><n-ellipsis :line-clamp="1" tooltip>{{ s.name }}</n-ellipsis></n-button><n-tag :type="s.status==='active'?'success':s.status==='completed'?'info':'default'">{{s.status==='active'?'进行中':s.status==='completed'?'已完成':'计划中'}}</n-tag><span>{{s.startDate?.slice(0,10)??'未设开始'}} – {{s.endDate?.slice(0,10)??'未设结束'}}</span><span>{{s.itemCount}} 个成员 · {{s.itemPoints??0}} 点</span><n-button quaternary @click="openCreate(s)">编辑</n-button><n-button v-if="s.status==='planned'" :data-testid="`sprint-start-${s.id}`" @click="start(s)">开始</n-button><n-button v-if="s.status==='active'" type="warning" :data-testid="`sprint-complete-${s.id}`" @click="carryModal=s.id;carryTo=''">完成</n-button></n-flex>
-        <n-card v-if="selected===s.id"><template #header><n-h3 class="sprint-chart-title">燃尽图 · <n-ellipsis :line-clamp="1" tooltip>{{s.name}}</n-ellipsis></n-h3></template><template #header-extra><n-button-group><n-button :type="!points?'primary':'default'" @click="points=false">数量</n-button><n-button data-testid="burndown-toggle-points" :type="points?'primary':'default'" @click="points=true">点数</n-button></n-button-group></template>
-          <svg v-if="days.length" data-testid="burndown-chart" class="burndown-chart" :viewBox="`0 0 ${chart.width} ${chart.height}`" role="img" aria-label="燃尽图"><path :d="chart.ideal" fill="none" stroke="#98a2b3" stroke-width="3" stroke-dasharray="8 7"/><path :d="chart.remaining" fill="none" stroke="#39C5BB" stroke-width="4"/><text v-for="tick in chart.yTicks" :key="tick.value" data-testid="burndown-y-tick" x="4" :y="tick.y+4" class="chart-label">{{tick.label}}</text><text :x="chart.left" y="18" class="chart-label">剩余 —　理想 - - -</text><text :x="chart.left" :y="chart.height-5" class="chart-label">{{days[0]?.date}}　→　{{days[days.length-1]?.date}}</text></svg>
-          <EmptyState v-else :description="error || '暂无燃尽数据；请检查迭代开始和结束日期'" size="small"/><p v-if="totals" class="approximation"><strong>近似口径：按当前迭代成员与时间戳重建，中途移入移出会失真；新增条目会让剩余量上升</strong><span>范围 {{points?totals.points:totals.count}}{{points?' 点':' 条'}}<template v-if="totals.missingEstimate"> · {{totals.missingEstimate}} 条未估点</template></span></p>
+  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
+    <n-space vertical :size="16">
+      <n-page-header title="迭代" subtitle="项目规划 · 管理迭代周期、目标与交付进度">
+        <template #extra>
+          <n-flex align="center" :size="10">
+            <n-tooltip>
+              <template #trigger>
+                <n-button secondary aria-label="刷新迭代列表" :loading="listLoading" @click="load">
+                  <template #icon><KbIcon name="iconoven:refresh" :size="16" /></template>刷新
+                </n-button>
+              </template>
+              重新加载迭代列表
+            </n-tooltip>
+            <n-button data-testid="sprint-create-button" aria-label="新建迭代" type="primary" @click="openCreate()">
+              <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>新建迭代
+            </n-button>
+          </n-flex>
+        </template>
+      </n-page-header>
+
+      <n-alert v-if="listError" type="error" :title="listError">
+        <n-button size="small" @click="load">重试</n-button>
+      </n-alert>
+
+      <n-skeleton v-if="listLoading && !sprints.length" text :repeat="4" />
+      <EmptyState
+        v-else-if="!sprints.length && !listError"
+        description="还没有迭代"
+        detail="创建一个时间盒迭代，按周期跟踪交付与燃尽。"
+        action-label="新建迭代"
+        action-type="primary"
+        @action="openCreate()"
+      />
+
+      <n-card v-for="s in sprints" :key="s.id" :data-testid="`sprint-row-${s.name}`">
+        <n-flex align="center" justify="space-between" :size="12" wrap>
+          <n-flex vertical :size="4" style="min-width: 0; flex: 1 1 360px">
+            <n-flex align="center" :size="10" wrap>
+              <n-button
+                quaternary
+                size="small"
+                class="sprint-name"
+                :aria-expanded="selected === s.id"
+                @click="expand(s.id)"
+              >
+                <n-flex align="center" :size="6" :wrap="false">
+                  <KbIcon
+                    name="iconoven:chevron-down"
+                    :size="16"
+                    class="sidebar-chevron"
+                    :class="{ 'is-collapsed': selected !== s.id }"
+                  />
+                  <n-ellipsis :line-clamp="1" tooltip><strong>{{ s.name }}</strong></n-ellipsis>
+                </n-flex>
+              </n-button>
+              <n-tag size="small" :bordered="false" :type="s.status === 'active' ? 'success' : s.status === 'completed' ? 'info' : 'default'">
+                {{ s.status === "active" ? "进行中" : s.status === "completed" ? "已完成" : "计划中" }}
+              </n-tag>
+              <n-text depth="3" style="font-size: 13px">
+                {{ s.startDate?.slice(0, 10) ?? "未设开始" }} – {{ s.endDate?.slice(0, 10) ?? "未设结束" }}
+              </n-text>
+              <n-tag size="small" round :bordered="false">{{ s.itemCount }} 个成员 · {{ s.itemPoints ?? 0 }} 点</n-tag>
+            </n-flex>
+            <n-text v-if="s.goal" depth="3" style="font-size: 12px; padding-left: 10px">目标：{{ s.goal }}</n-text>
+          </n-flex>
+
+          <n-flex align="center" :size="8">
+            <n-button size="small" quaternary @click="expand(s.id)">{{ selected === s.id ? "收起燃尽" : "查看燃尽" }}</n-button>
+            <n-button size="small" secondary @click="openCreate(s)">编辑</n-button>
+            <n-button v-if="s.status === 'planned'" size="small" type="primary" :loading="busyId === s.id" :data-testid="`sprint-start-${s.id}`" @click="start(s)">开始</n-button>
+            <n-button
+              v-if="s.status === 'active'"
+              size="small"
+              type="primary"
+              :loading="busyId === s.id"
+              :data-testid="`sprint-complete-${s.id}`"
+              @click="carrySprint = s; carryTo = ''"
+            >
+              完成
+            </n-button>
+          </n-flex>
+        </n-flex>
+
+        <n-card v-if="selected === s.id" size="small" style="margin-top: 14px">
+          <template #header>
+            <n-flex align="center" :size="8" :wrap="false" class="sprint-chart-title">
+              <n-text strong>燃尽图</n-text>
+              <n-text depth="3">·</n-text>
+              <n-ellipsis :line-clamp="1" tooltip>{{ s.name }}</n-ellipsis>
+            </n-flex>
+          </template>
+          <template #header-extra>
+            <n-flex align="center" :size="14" wrap>
+              <n-flex align="center" :size="12" style="font-size: 12px">
+                <n-flex align="center" :size="6"><span class="legend-swatch actual" /><n-text depth="3">剩余</n-text></n-flex>
+                <n-flex align="center" :size="6"><span class="legend-swatch ideal" /><n-text depth="3">理想</n-text></n-flex>
+              </n-flex>
+              <n-button-group size="small">
+                <n-button :type="!points ? 'primary' : 'default'" @click="points = false">数量</n-button>
+                <n-button data-testid="burndown-toggle-points" :type="points ? 'primary' : 'default'" @click="points = true">点数</n-button>
+              </n-button-group>
+            </n-flex>
+          </template>
+
+          <n-skeleton v-if="burndownLoading" text :repeat="4" />
+          <svg
+            v-else-if="days.length"
+            data-testid="burndown-chart"
+            class="burndown-chart"
+            :viewBox="`0 0 ${chart.width} ${chart.height}`"
+            role="img"
+            aria-label="燃尽图"
+          >
+            <line
+              v-for="tick in chart.yTicks"
+              :key="`grid-${tick.value}`"
+              :x1="chart.left"
+              :x2="chart.width - chart.right"
+              :y1="tick.y"
+              :y2="tick.y"
+              class="chart-grid-line"
+            />
+            <line :x1="chart.left" :x2="chart.left" :y1="chart.top" :y2="chart.height - chart.bottom" class="chart-axis-line" />
+            <line :x1="chart.left" :x2="chart.width - chart.right" :y1="chart.height - chart.bottom" :y2="chart.height - chart.bottom" class="chart-axis-line" />
+            <path v-if="days.length >= 2" :d="chart.ideal" fill="none" stroke="var(--kb-chart-ideal)" stroke-width="2" stroke-dasharray="6 5" />
+            <path v-if="days.length >= 2" :d="chart.remaining" fill="none" stroke="#39C5BB" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+            <circle
+              v-for="(dot, index) in chart.dots"
+              :key="`dot-${index}`"
+              :cx="dot.x"
+              :cy="dot.y"
+              r="3.5"
+              fill="#39C5BB"
+            />
+            <text
+              v-for="tick in chart.yTicks"
+              :key="tick.value"
+              data-testid="burndown-y-tick"
+              :x="chart.left - 10"
+              :y="tick.y + 4"
+              text-anchor="end"
+              class="chart-label"
+            >
+              {{ tick.label }}
+            </text>
+            <text
+              v-for="label in chart.xLabels"
+              :key="`x-${label.text}-${label.anchor}`"
+              :x="label.x"
+              :y="chart.height - 10"
+              :text-anchor="label.anchor"
+              class="chart-label"
+            >
+              {{ label.text }}
+            </text>
+          </svg>
+          <EmptyState v-else :description="burndownError || '暂无燃尽数据；请检查迭代开始和结束日期'" size="small" />
+
+          <div v-if="totals" class="approximation">
+            <span>近似口径：按当前迭代成员与时间戳重建，中途移入移出会失真；新增条目会让剩余量上升</span>
+            <n-tag size="small" :bordered="false">
+              范围 {{ points ? totals.points : totals.count }}{{ points ? " 点" : " 条" }}
+              <template v-if="totals.missingEstimate"> · {{ totals.missingEstimate }} 条未估点</template>
+            </n-tag>
+          </div>
         </n-card>
       </n-card>
-    <n-modal v-model:show="modal" preset="card" :title="editing?'编辑迭代':'新建迭代'" class="create-dialog"><n-form><n-form-item label="名称"><n-input v-model:value="name" data-testid="sprint-name-input"/></n-form-item><n-form-item label="开始日期"><n-input v-model:value="startDate" type="date"/></n-form-item><n-form-item label="结束日期"><n-input v-model:value="endDate" type="date"/></n-form-item><n-form-item label="目标"><n-input v-model:value="goal" type="textarea"/></n-form-item><n-space justify="end" :size="12" style="margin-top: 16px"><n-button @click="modal=false">取消</n-button><n-button type="primary" @click="save">保存</n-button></n-space></n-form></n-modal>
-    <n-modal :show="Boolean(carryModal)" preset="card" title="完成迭代并结转未完成条目" class="create-dialog" @update:show="closeCarry"><n-form-item label="结转目标"><n-select data-testid="sprint-carry-select" v-model:value="carryTo" clearable :options="[{label:'待排期',value:''},...choices.map(s=>({label:s.name,value:s.id}))]"/></n-form-item><n-space justify="end" :size="12" style="margin-top: 16px"><n-button @click="carryModal=''">取消</n-button><n-button type="primary" @click="complete(sprints.find(s=>s.id===carryModal)!)">完成并结转</n-button></n-space></n-modal>
-  </n-space></n-layout-content>
+
+      <n-modal v-model:show="modal" preset="card" :title="editing ? '编辑迭代' : '新建迭代'" class="create-dialog" :mask-closable="!saving">
+        <n-form @submit.prevent="save">
+          <n-form-item label="名称" required>
+            <n-input v-model:value="name" data-testid="sprint-name-input" placeholder="例如：Sprint 12" />
+          </n-form-item>
+          <n-grid :cols="2" :x-gap="12">
+            <n-grid-item>
+              <n-form-item label="开始日期">
+                <n-date-picker data-testid="sprint-start-date" v-model:value="startDate" type="date" clearable style="width: 100%" placeholder="选择开始日期" />
+              </n-form-item>
+            </n-grid-item>
+            <n-grid-item>
+              <n-form-item label="结束日期">
+                <n-date-picker data-testid="sprint-end-date" v-model:value="endDate" type="date" clearable style="width: 100%" placeholder="选择结束日期" />
+              </n-form-item>
+            </n-grid-item>
+          </n-grid>
+          <n-form-item label="目标">
+            <n-input v-model:value="goal" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }" placeholder="本迭代核心交付目标" />
+          </n-form-item>
+          <n-space justify="end" :size="12" style="margin-top: 8px">
+            <n-button :disabled="saving" @click="modal = false">取消</n-button>
+            <n-button type="primary" :loading="saving" :disabled="!name.trim()" @click="save">保存</n-button>
+          </n-space>
+        </n-form>
+      </n-modal>
+
+      <n-modal :show="Boolean(carrySprint)" preset="card" title="完成迭代并结转未完成条目" class="create-dialog" :mask-closable="!busyId" @update:show="!$event && (carrySprint = null)">
+        <n-form>
+          <n-text depth="3" style="display: block; margin-bottom: 12px">
+            即将完成迭代「{{ carrySprint?.name }}」，未关闭条目将自动结转至所选目标。
+          </n-text>
+          <n-form-item label="结转目标">
+            <n-select
+              data-testid="sprint-carry-select"
+              :consistent-menu-width="false"
+              v-model:value="carryTo"
+              :options="[{ label: '待排期', value: '' }, ...choices.map((s) => ({ label: s.name, value: s.id }))]"
+            />
+          </n-form-item>
+          <n-space justify="end" :size="12" style="margin-top: 8px">
+            <n-button :disabled="Boolean(busyId)" @click="carrySprint = null">取消</n-button>
+            <n-button type="primary" :loading="Boolean(busyId)" @click="complete">完成并结转</n-button>
+          </n-space>
+        </n-form>
+      </n-modal>
+    </n-space>
+  </n-layout-content>
 </template>

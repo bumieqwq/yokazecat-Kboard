@@ -1,13 +1,20 @@
+export function parseCsvEnv(raw: string | undefined): string[] {
+  return (raw ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
 export function isAllowedOrigin(
   origin: string | undefined,
   localPort?: number,
 ): boolean {
   if (!origin) return false;
-  const extra = (process.env.WS_ALLOWED_ORIGINS ?? "")
-    .split(",")
-    .map((value) => value.trim())
-    .filter(Boolean);
-  if (extra.includes(origin)) return true;
+  const extra = [
+    ...parseCsvEnv(process.env.WS_ALLOWED_ORIGINS),
+    ...parseCsvEnv(process.env.CORS_ORIGINS),
+  ];
+  if (extra.includes("*") || extra.includes(origin)) return true;
   try {
     const url = new URL(origin);
     const originPort = url.port
@@ -23,4 +30,10 @@ export function isAllowedOrigin(
   } catch {
     return false;
   }
+}
+
+export function isAllowedCorsOrigin(origin: string | undefined): boolean {
+  if (!origin) return false;
+  const allowed = parseCsvEnv(process.env.CORS_ORIGINS);
+  return allowed.includes("*") || allowed.includes(origin);
 }

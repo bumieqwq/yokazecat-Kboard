@@ -87,62 +87,54 @@ export class ItemRepo {
     now: string,
     onWrite?: (database: Database.Database, record: ItemRecord) => void,
   ): ItemRecord {
-    const { database, keyPrefix } = this.projects.open(projectId);
-    try {
-      return database
-        .transaction(() => {
-          const status = this.requireStatus(database, input.statusId);
-          const seq = this.nextSequence(database);
-          const last = database
-            .prepare(
-              "SELECT rank FROM items WHERE status_id=? AND archived_at IS NULL ORDER BY rank DESC LIMIT 1",
-            )
-            .get(input.statusId) as { rank: string } | undefined;
-          const record: ItemRecord = {
-            id: randomUUID(),
-            seq,
-            key: `${keyPrefix}-${seq}`,
-            kind: input.kind,
-            title: input.title,
-            body: input.body,
-            statusId: input.statusId,
-            priority: input.priority,
-            dueDate: null,
-            rank: rankBetween(last?.rank ?? null, null),
-            version: 1,
-            createdAt: now,
-            updatedAt: now,
-            closedAt: status === "completed" ? now : null,
-            archivedAt: null,
-            severity: input.severity ?? null,
-            slaResponseDue: input.slaResponseDue ?? null,
-            slaResolveDue: input.slaResolveDue ?? null,
-            firstResponseAt: status === "started" ? now : null,
-            sprintId: input.sprintId ?? null,
-            releaseId: input.releaseId ?? null,
-            estimatePts: input.estimatePts ?? null,
-          };
-          this.requireAssociation(database, "sprints", input.sprintId);
-          this.requireAssociation(database, "releases", input.releaseId);
-          database
-            .prepare(
-              `INSERT INTO items(id,seq,key,kind,title,body,status_id,priority,rank,version,created_at,updated_at,closed_at,severity,sla_response_due,sla_resolve_due,first_response_at,sprint_id,release_id,estimate_pts)
-               VALUES(@id,@seq,@key,@kind,@title,@body,@statusId,@priority,@rank,@version,@createdAt,@updatedAt,@closedAt,@severity,@slaResponseDue,@slaResolveDue,@firstResponseAt,@sprintId,@releaseId,@estimatePts)`,
-            )
-            .run(record);
-          onWrite?.(database, record);
-          database.prepare("UPDATE items SET sla_response_due=?,sla_resolve_due=? WHERE id=?").run(record.slaResponseDue, record.slaResolveDue, record.id);
-          return record;
-        })
-        .immediate();
-    } finally {
-      database.close();
-    }
+    return this.projects.transaction(projectId, (database, keyPrefix) => {
+      const status = this.requireStatus(database, input.statusId);
+      const seq = this.nextSequence(database);
+      const last = database
+        .prepare(
+          "SELECT rank FROM items WHERE status_id=? AND archived_at IS NULL ORDER BY rank DESC LIMIT 1",
+        )
+        .get(input.statusId) as { rank: string } | undefined;
+      const record: ItemRecord = {
+        id: randomUUID(),
+        seq,
+        key: `${keyPrefix}-${seq}`,
+        kind: input.kind,
+        title: input.title,
+        body: input.body,
+        statusId: input.statusId,
+        priority: input.priority,
+        dueDate: null,
+        rank: rankBetween(last?.rank ?? null, null),
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+        closedAt: status === "completed" ? now : null,
+        archivedAt: null,
+        severity: input.severity ?? null,
+        slaResponseDue: input.slaResponseDue ?? null,
+        slaResolveDue: input.slaResolveDue ?? null,
+        firstResponseAt: status === "started" ? now : null,
+        sprintId: input.sprintId ?? null,
+        releaseId: input.releaseId ?? null,
+        estimatePts: input.estimatePts ?? null,
+      };
+      this.requireAssociation(database, "sprints", input.sprintId);
+      this.requireAssociation(database, "releases", input.releaseId);
+      database
+        .prepare(
+          `INSERT INTO items(id,seq,key,kind,title,body,status_id,priority,rank,version,created_at,updated_at,closed_at,severity,sla_response_due,sla_resolve_due,first_response_at,sprint_id,release_id,estimate_pts)
+           VALUES(@id,@seq,@key,@kind,@title,@body,@statusId,@priority,@rank,@version,@createdAt,@updatedAt,@closedAt,@severity,@slaResponseDue,@slaResolveDue,@firstResponseAt,@sprintId,@releaseId,@estimatePts)`,
+        )
+        .run(record);
+      onWrite?.(database, record);
+      database.prepare("UPDATE items SET sla_response_due=?,sla_resolve_due=? WHERE id=?").run(record.slaResponseDue, record.slaResolveDue, record.id);
+      return record;
+    });
   }
 
   public list(projectId: string, filters: ItemFilters = {}): ItemRecord[] {
-    const { database } = this.projects.open(projectId);
-    try {
+    return this.projects.withConnection(projectId, (database) => {
       const clauses = [filters.includeArchived ? "1=1" : "archived_at IS NULL"];
       const values: Array<string | number> = [];
       if (filters.statusId !== undefined) {
@@ -174,9 +166,7 @@ export class ItemRepo {
         )
         .all(...values) as ItemRow[];
       return rows.map(mapItem);
-    } finally {
-      database.close();
-    }
+    });
   }
 
   public get(
@@ -184,8 +174,7 @@ export class ItemRepo {
     key: string,
     includeArchived = false,
   ): ItemRecord {
-    const { database } = this.projects.open(projectId);
-    try {
+    return this.projects.withConnection(projectId, (database) => {
       const row = database
         .prepare(
           `SELECT * FROM items WHERE key=?${includeArchived ? "" : " AND archived_at IS NULL"}`,
@@ -195,9 +184,7 @@ export class ItemRepo {
         throw itemNotFound();
       }
       return mapItem(row);
-    } finally {
-      database.close();
-    }
+    });
   }
 
   public getDetail(
@@ -210,8 +197,7 @@ export class ItemRepo {
     sprint: { id: string; name: string } | null;
     release: { id: string; name: string } | null;
   } {
-    const { database } = this.projects.open(projectId);
-    try {
+    return this.projects.withConnection(projectId, (database) => {
       const row = database
         .prepare("SELECT * FROM items WHERE key=? AND archived_at IS NULL")
         .get(key) as ItemRow | undefined;
@@ -245,9 +231,7 @@ export class ItemRepo {
         sprint: sprint ?? null,
         release: release ?? null,
       };
-    } finally {
-      database.close();
-    }
+    });
   }
 
   public patch(
@@ -262,68 +246,61 @@ export class ItemRepo {
       previous: ItemRow,
     ) => void,
   ): ItemRecord {
-    const { database } = this.projects.open(projectId);
-    try {
-      return database
-        .transaction(() => {
-          const current = this.requireActiveItem(database, key);
-          this.requireAssociation(database, "sprints", changes.sprintId);
-          this.requireAssociation(database, "releases", changes.releaseId);
-          if (current.version !== version) {
-            throw versionConflict();
-          }
-          const result = database
-            .prepare(
-              `UPDATE items SET
-                 title=COALESCE(@title,title),
-                 body=COALESCE(@body,body),
-                 priority=COALESCE(@priority,priority),
-                 due_date=CASE WHEN @hasDueDate=1 THEN @dueDate ELSE due_date END,
-                 severity=CASE WHEN @hasSeverity=1 THEN @severity ELSE severity END,
-                 sla_response_due=CASE WHEN @hasSeverity=1 THEN @slaResponseDue ELSE sla_response_due END,
-                 sla_resolve_due=CASE WHEN @hasSeverity=1 THEN @slaResolveDue ELSE sla_resolve_due END,
-                 sprint_id=CASE WHEN @hasSprint=1 THEN @sprintId ELSE sprint_id END,
-                 release_id=CASE WHEN @hasRelease=1 THEN @releaseId ELSE release_id END,
-                 estimate_pts=CASE WHEN @hasEstimate=1 THEN @estimatePts ELSE estimate_pts END,
-                 version=version+1,
-                 updated_at=@now
-               WHERE key=@key AND version=@version`,
-            )
-            .run({
-              title: changes.title ?? null,
-              body: changes.body ?? null,
-              priority: changes.priority ?? null,
-              hasDueDate: changes.dueDate === undefined ? 0 : 1,
-              dueDate: changes.dueDate ?? null,
-              hasSeverity: changes.severity === undefined ? 0 : 1,
-              severity: changes.severity ?? null,
-              slaResponseDue: changes.slaResponseDue ?? null,
-              slaResolveDue: changes.slaResolveDue ?? null,
-              hasSprint: changes.sprintId === undefined ? 0 : 1,
-              sprintId: changes.sprintId ?? null,
-              hasRelease: changes.releaseId === undefined ? 0 : 1,
-              releaseId: changes.releaseId ?? null,
-              hasEstimate: changes.estimatePts === undefined ? 0 : 1,
-              estimatePts: changes.estimatePts ?? null,
-              now,
-              key,
-              version,
-            });
-          if (result.changes !== 1) {
-            throw versionConflict();
-          }
-          const record = mapItem(
-            database
-              .prepare("SELECT * FROM items WHERE key=?")
-              .get(key) as ItemRow,
-          );
-          onWrite?.(database, record, current);
-          return record;
-        })
-        .immediate();
-    } finally {
-      database.close();
-    }
+    return this.projects.transaction(projectId, (database) => {
+      const current = this.requireActiveItem(database, key);
+      this.requireAssociation(database, "sprints", changes.sprintId);
+      this.requireAssociation(database, "releases", changes.releaseId);
+      if (current.version !== version) {
+        throw versionConflict();
+      }
+      const result = database
+        .prepare(
+          `UPDATE items SET
+             title=COALESCE(@title,title),
+             body=COALESCE(@body,body),
+             priority=COALESCE(@priority,priority),
+             due_date=CASE WHEN @hasDueDate=1 THEN @dueDate ELSE due_date END,
+             severity=CASE WHEN @hasSeverity=1 THEN @severity ELSE severity END,
+             sla_response_due=CASE WHEN @hasSeverity=1 THEN @slaResponseDue ELSE sla_response_due END,
+             sla_resolve_due=CASE WHEN @hasSeverity=1 THEN @slaResolveDue ELSE sla_resolve_due END,
+             sprint_id=CASE WHEN @hasSprint=1 THEN @sprintId ELSE sprint_id END,
+             release_id=CASE WHEN @hasRelease=1 THEN @releaseId ELSE release_id END,
+             estimate_pts=CASE WHEN @hasEstimate=1 THEN @estimatePts ELSE estimate_pts END,
+             version=version+1,
+             updated_at=@now
+           WHERE key=@key AND version=@version`,
+        )
+        .run({
+          title: changes.title ?? null,
+          body: changes.body ?? null,
+          priority: changes.priority ?? null,
+          hasDueDate: changes.dueDate === undefined ? 0 : 1,
+          dueDate: changes.dueDate ?? null,
+          hasSeverity: changes.severity === undefined ? 0 : 1,
+          severity: changes.severity ?? null,
+          slaResponseDue: changes.slaResponseDue ?? null,
+          slaResolveDue: changes.slaResolveDue ?? null,
+          hasSprint: changes.sprintId === undefined ? 0 : 1,
+          sprintId: changes.sprintId ?? null,
+          hasRelease: changes.releaseId === undefined ? 0 : 1,
+          releaseId: changes.releaseId ?? null,
+          hasEstimate: changes.estimatePts === undefined ? 0 : 1,
+          estimatePts: changes.estimatePts ?? null,
+          now,
+          key,
+          version,
+        });
+      if (result.changes !== 1) {
+        throw versionConflict();
+      }
+      const record = mapItem(
+        database
+          .prepare("SELECT * FROM items WHERE key=?")
+          .get(key) as ItemRow,
+      );
+      onWrite?.(database, record, current);
+      return record;
+    });
   }
 
   /**
@@ -340,48 +317,41 @@ export class ItemRepo {
       previous: ItemRow,
     ) => void,
   ): ItemRecord {
-    const { database } = this.projects.open(projectId);
-    try {
-      return database
-        .transaction(() => {
-          const current = this.requireActiveItem(database, key);
-          const category = this.requireStatus(database, input.statusId);
+    return this.projects.transaction(projectId, (database) => {
+      const current = this.requireActiveItem(database, key);
+      const category = this.requireStatus(database, input.statusId);
 
-          const ordered = database
-            .prepare(
-              "SELECT key,rank FROM items WHERE status_id=? AND archived_at IS NULL AND key<>? ORDER BY rank",
-            )
-            .all(input.statusId, key) as Array<{ key: string; rank: string }>;
+      const ordered = database
+        .prepare(
+          "SELECT key,rank FROM items WHERE status_id=? AND archived_at IS NULL AND key<>? ORDER BY rank",
+        )
+        .all(input.statusId, key) as Array<{ key: string; rank: string }>;
 
-          const index = this.resolveInsertIndex(ordered, input);
-          const rank = rankBetween(
-            ordered[index - 1]?.rank ?? null,
-            ordered[index]?.rank ?? null,
-          );
+      const index = this.resolveInsertIndex(ordered, input);
+      const rank = rankBetween(
+        ordered[index - 1]?.rank ?? null,
+        ordered[index]?.rank ?? null,
+      );
 
-          const closedAt =
-            category === "completed" ? (current.closed_at ?? now) : null;
-          const result = database
-            .prepare(
-              `UPDATE items SET status_id=?, rank=?, closed_at=?, first_response_at=CASE WHEN first_response_at IS NULL AND ?='started' THEN ? ELSE first_response_at END, version=version+1, updated_at=?
-               WHERE key=? AND version=?`,
-            )
-            .run(input.statusId, rank, closedAt, category, now, now, key, current.version);
-          if (result.changes !== 1) {
-            throw versionConflict();
-          }
-          const record = mapItem(
-            database
-              .prepare("SELECT * FROM items WHERE key=?")
-              .get(key) as ItemRow,
-          );
-          onWrite?.(database, record, current);
-          return record;
-        })
-        .immediate();
-    } finally {
-      database.close();
-    }
+      const closedAt =
+        category === "completed" ? (current.closed_at ?? now) : null;
+      const result = database
+        .prepare(
+          `UPDATE items SET status_id=?, rank=?, closed_at=?, first_response_at=CASE WHEN first_response_at IS NULL AND ?='started' THEN ? ELSE first_response_at END, version=version+1, updated_at=?
+           WHERE key=? AND version=?`,
+        )
+        .run(input.statusId, rank, closedAt, category, now, now, key, current.version);
+      if (result.changes !== 1) {
+        throw versionConflict();
+      }
+      const record = mapItem(
+        database
+          .prepare("SELECT * FROM items WHERE key=?")
+          .get(key) as ItemRow,
+      );
+      onWrite?.(database, record, current);
+      return record;
+    });
   }
 
   public archive(
@@ -390,26 +360,19 @@ export class ItemRepo {
     now: string,
     onWrite?: (database: Database.Database, itemId: string) => void,
   ): void {
-    const { database } = this.projects.open(projectId);
-    try {
-      database
-        .transaction(() => {
-          const row = database
-            .prepare("SELECT id FROM items WHERE key=? AND archived_at IS NULL")
-            .get(key) as { id: string } | undefined;
-          if (!row) throw itemNotFound();
-          const result = database
-            .prepare(
-              "UPDATE items SET archived_at=?,updated_at=?,version=version+1 WHERE key=? AND archived_at IS NULL",
-            )
-            .run(now, now, key);
-          if (result.changes === 0) throw itemNotFound();
-          onWrite?.(database, row.id);
-        })
-        .immediate();
-    } finally {
-      database.close();
-    }
+    this.projects.transaction(projectId, (database) => {
+      const row = database
+        .prepare("SELECT id FROM items WHERE key=? AND archived_at IS NULL")
+        .get(key) as { id: string } | undefined;
+      if (!row) throw itemNotFound();
+      const result = database
+        .prepare(
+          "UPDATE items SET archived_at=?,updated_at=?,version=version+1 WHERE key=? AND archived_at IS NULL",
+        )
+        .run(now, now, key);
+      if (result.changes === 0) throw itemNotFound();
+      onWrite?.(database, row.id);
+    });
   }
 
   private nextSequence(database: Database.Database): number {

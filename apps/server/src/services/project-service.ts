@@ -30,6 +30,34 @@ export class ProjectService {
     return this.registry.list(state);
   }
 
+  public listWithMeta(
+    state?: ProjectRecord["state"],
+  ): Array<ProjectRecord & { color: string; keyPrefix: string }> {
+    return this.registry.list(state).map((project) => {
+      if (project.state === "missing") {
+        return { ...project, color: "#39C5BB", keyPrefix: "KB" };
+      }
+      try {
+        const opened = this.store.openByPathSync(project.path);
+        return {
+          ...project,
+          color: opened.manifest.color ?? "#39C5BB",
+          keyPrefix: opened.manifest.keyPrefix ?? "KB",
+        };
+      } catch {
+        return { ...project, color: "#39C5BB", keyPrefix: "KB" };
+      }
+    });
+  }
+
+  public assertActive(id: string): ProjectRecord {
+    const project = this.registry.get(id);
+    if (!project || project.state === "missing") {
+      throw notFound();
+    }
+    return project;
+  }
+
   public async suggestAvailableSlug(base: string): Promise<string> {
     for (let attempt = 0; attempt < 50; attempt += 1) {
       const suffix = attempt + 1;
@@ -51,7 +79,9 @@ export class ProjectService {
   public async create(
     input: ProjectInput,
   ): Promise<{ project: ProjectRecord; manifest: ProjectManifest }> {
-    if(input.templateProjectId){const source=this.projectDb.open(input.templateProjectId);source.database.close();}
+    if (input.templateProjectId) {
+      this.projectDb.withConnection(input.templateProjectId, () => undefined);
+    }
     const registered = this.registry.getByPath(`projects/${input.slug}`);
     if (registered || (await this.store.exists(input.slug))) {
       throw new DomainError("PROJECT_SLUG_TAKEN", "该项目 slug 已被使用", {
@@ -78,33 +108,25 @@ export class ProjectService {
     return { project, manifest };
   }
 
-  private copyTemplate(sourceId:string,targetId:string):void {
-    const source=this.projectDb.open(sourceId).database;
-    try {
-      const target=this.projectDb.open(targetId).database;
-      try {
-        target.transaction(()=>{
-          const fields=source.prepare("SELECT * FROM custom_fields ORDER BY position").all() as Array<{id:string;name:string;key:string;type:string;options:string;required:number;position:number;created_at:string}>;
-          for(const f of fields) target.prepare("INSERT INTO custom_fields(id,name,key,type,options,required,position,created_at) VALUES(?,?,?,?,?,?,?,?)").run(randomUUID(),f.name,f.key,f.type,f.options,f.required,f.position,f.created_at);
-          const rules=source.prepare("SELECT * FROM automation_rules ORDER BY position").all() as Array<{name:string;enabled:number;trigger:string;condition:string;actions:string;position:number;created_at:string;updated_at:string}>;
-          for(const r of rules) target.prepare("INSERT INTO automation_rules(id,name,enabled,trigger,condition,actions,position,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)").run(randomUUID(),r.name,r.enabled,r.trigger,r.condition,r.actions,r.position,r.created_at,r.updated_at);
-          const templates=source.prepare("SELECT * FROM item_templates ORDER BY name").all() as Array<{name:string;kind:string;title_pattern:string;body:string;field_values:string;label_names:string;created_at:string}>;
-          for(const t of templates) target.prepare("INSERT INTO item_templates(id,name,kind,title_pattern,body,field_values,label_names,created_at) VALUES(?,?,?,?,?,?,?,?)").run(randomUUID(),t.name,t.kind,t.title_pattern,t.body,t.field_values,t.label_names,t.created_at);
-        })();
-      } finally {target.close();}
-    } finally {source.close();}
+  private copyTemplate(sourceId: string, targetId: string): void {
+    this.projectDb.withConnection(sourceId, (source) => {
+      this.projectDb.transaction(targetId, (target) => {
+        const fields = source.prepare("SELECT * FROM custom_fields ORDER BY position").all() as Array<{id:string;name:string;key:string;type:string;options:string;required:number;position:number;created_at:string}>;
+        for (const f of fields) target.prepare("INSERT INTO custom_fields(id,name,key,type,options,required,position,created_at) VALUES(?,?,?,?,?,?,?,?)").run(randomUUID(),f.name,f.key,f.type,f.options,f.required,f.position,f.created_at);
+        const rules = source.prepare("SELECT * FROM automation_rules ORDER BY position").all() as Array<{name:string;enabled:number;trigger:string;condition:string;actions:string;position:number;created_at:string;updated_at:string}>;
+        for (const r of rules) target.prepare("INSERT INTO automation_rules(id,name,enabled,trigger,condition,actions,position,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)").run(randomUUID(),r.name,r.enabled,r.trigger,r.condition,r.actions,r.position,r.created_at,r.updated_at);
+        const templates = source.prepare("SELECT * FROM item_templates ORDER BY name").all() as Array<{name:string;kind:string;title_pattern:string;body:string;field_values:string;label_names:string;created_at:string}>;
+        for (const t of templates) target.prepare("INSERT INTO item_templates(id,name,kind,title_pattern,body,field_values,label_names,created_at) VALUES(?,?,?,?,?,?,?,?)").run(randomUUID(),t.name,t.kind,t.title_pattern,t.body,t.field_values,t.label_names,t.created_at);
+      });
+    });
   }
 
   public async get(
     id: string,
   ): Promise<{ project: ProjectRecord; manifest: ProjectManifest }> {
-    const project = this.registry.get(id);
-    if (!project || project.state === "missing") {
-      throw notFound();
-    }
+    const project = this.assertActive(id);
     const opened = await this.store.openByPath(project.path);
-    const projectDatabase = this.projectDb.open(id).database;
-    projectDatabase.close();
+    this.projectDb.withConnection(id, () => undefined);
     return { project, manifest: opened.manifest };
   }
 
@@ -129,6 +151,9 @@ export class ProjectService {
     };
     await this.store.writeByPath(current.project.path, manifest);
     this.registry.updateName(id, manifest.name);
+    if (changes.keyPrefix !== undefined && changes.keyPrefix !== current.manifest.keyPrefix) {
+      this.projectDb.evict(id);
+    }
     return { project: { ...current.project, name: manifest.name }, manifest };
   }
 
@@ -137,6 +162,7 @@ export class ProjectService {
     if (!this.registry.get(id)) {
       throw notFound();
     }
+    this.projectDb.evict(id);
     this.registry.setState(id, "archived");
   }
 

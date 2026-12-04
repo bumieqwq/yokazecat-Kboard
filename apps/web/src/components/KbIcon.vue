@@ -1,9 +1,7 @@
 <script lang="ts">
-const warnedPrefixes = new Set<string>();
-</script>
+import { addCollection } from "@iconify/vue";
 
-<script setup lang="ts">
-import { Icon, addCollection } from "@iconify/vue";
+const warnedPrefixes = new Set<string>();
 
 // Iconify API subset pinned in the bundle so icons work offline.
 addCollection({
@@ -17,7 +15,9 @@ addCollection({
     home: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M3.75 9.75L12 3.25l8.25 6.5v8.5a2 2 0 0 1-2 2H5.75a2 2 0 0 1-2-2Z"/><path d="M9.75 20.25V15.5a2.25 2.25 0 0 1 4.5 0v4.75"/></g>' },
     inbox: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="m2.75 13.25l2.6-7.4a2.5 2.5 0 0 1 2.36-1.6h8.58a2.5 2.5 0 0 1 2.36 1.6l2.6 7.4v4.5a2.5 2.5 0 0 1-2.5 2.5H5.25a2.5 2.5 0 0 1-2.5-2.5Z"/><path d="M2.75 13.25h4.4l1.1 2.2c.25.5.75.8 1.3.8h4.9c.55 0 1.05-.3 1.3-.8l1.1-2.2h4.4"/></g>' },
     "chart-bar": { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3.75 3.75v14.5a2 2 0 0 0 2 2h14.5M8 17.25v-5m3.5 5v-9m3.5 9v-12m3.5 12v-3.5"/>' },
+    "trending-up": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M3.75 17.25l5.5-5.5l4 4l7-7.5"/><path d="M15.25 8.25h5v5"/></g>' },
     settings: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="m10.36 4.57l.1-.96q.07-.74.82-.74h1.44q.75 0 .82.74l.1.96q.07.74.76 1.03l.43.18q.69.29 1.27-.19l.74-.61q.58-.48 1.11.05l1.02 1.02q.53.53.05 1.11l-.61.74q-.48.58-.19 1.27l.18.43q.29.69 1.03.76l.96.1q.74.07.74.82v1.44q0 .75-.74.82l-.96.1q-.74.07-1.03.76l-.18.43q-.29.69.19 1.27l.61.74q.48.58-.05 1.11l-1.02 1.02q-.53.53-1.11.05l-.74-.61q-.58-.48-1.27-.19l-.43.18q-.69.29-.76 1.03l-.1.96q-.07.74-.82.74h-1.44q-.75 0-.82-.74l-.1-.96q-.07-.74-.76-1.03l-.43-.18q-.69-.29-1.27.19l-.74.61q-.58.48-1.11-.05l-1.02-1.02q-.53-.53-.05-1.11l.61-.74q.48-.58.19-1.27l-.18-.43q-.29-.69-1.03-.76l-.96-.1q-.74-.07-.74-.82v-1.44q0-.75.74-.82l.96-.1q.74-.07 1.03-.76l.18-.43q.29-.69-.19-1.27l-.61-.74q-.48-.58.05-1.11l1.02-1.02q.53-.53 1.11-.05l.74.61q.58.48 1.27.19l.43-.18q.69-.29.76-1.03"/><circle cx="12" cy="12" r="3"/></g>' },
+    sliders: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M4.25 6.75h4.5m5.5 0h5.5M4.25 12h9.5m5.5 0h.5M4.25 17.25h2.5m5.5 0h7.5"/><circle cx="11.5" cy="6.75" r="2.25"/><circle cx="16.5" cy="12" r="2.25"/><circle cx="9.5" cy="17.25" r="2.25"/></g>' },
     list: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.5" d="M9.25 6h11m-11 6h11m-11 6h11"/><path stroke-width="2" d="M4.25 6h.01m-.01 6h.01m-.01 6h.01"/></g>' },
     repeat: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4.25 11.25v-1a4 4 0 0 1 4-4h11.5M16.5 3l3.25 3.25L16.5 9.5m3.25 3.25v1a4 4 0 0 1-4 4H4.25M7.5 21l-3.25-3.25L7.5 14.5"/>' },
     flag: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M5.25 4.5c2-1 4-1.25 6.75 0s4.75 1 7.5 0v9.75c-2.75 1-4.75 1.25-7.5 0s-4.75-1-6.75 0Zm0 16.75V3.75"/>' },
@@ -32,17 +32,30 @@ addCollection({
     "kanban-board": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18.5" height="17.5" x="2.75" y="3.25" stroke-width="1.5" rx="2"/><path stroke-width="1.5" d="M2.75 7.5h18.5"/><path stroke-width="2" d="M5.33 10.75h2m-2 3.5h2m9.34-3.5h2m-2 3.5h2m-2 3.5h2m-7.67-7h2"/></g>' },
     "folder-open": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M2.75 12V7.25a2.5 2.5 0 0 1 2.5-2.5h3.6a2 2 0 0 1 1.6.8L11.55 7a2 2 0 0 0 1.6.8h3.6a2.5 2.5 0 0 1 2.5 2.5v.5"/><path d="M7.5 10.75H20q1.25 0 .83 1.18l-2.16 6.14q-.42 1.18-1.67 1.18H4q-1.25 0-.77-1.16l2.54-6.18q.48-1.16 1.73-1.16"/></g>' },
     chat: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.5" d="M12 3.25c4.85 0 8.75 3.5 8.75 7.85s-3.9 7.85-8.75 7.85c-1.1 0-2.15-.18-3.1-.5L4.6 20c-.6.2-1.15-.4-.9-.95l1.2-2.9c-1-1.4-1.65-3.15-1.65-5.05c0-4.35 3.9-7.85 8.75-7.85"/><path stroke-width="2" d="M8 11.1h.01m3.99 0h.01m3.99 0h.01"/></g>' },
-    "warning-triangle": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.5" d="m12.98 4.99l7.29 13.02q.98 1.74-1.02 1.74H4.75q-2 0-1.02-1.74l7.29-13.02q.98-1.74 1.96 0"/><path stroke-width="1.5" d="m12.49 9.03l4.17 7.45q.49.87-.51.87h-8.3q-1 0-.51-.87l4.17-7.45q.49-.87.98 0M12 12v1.5"/><path stroke-width="2" d="M12 15.5h.01"/></g>' },
+    "warning-triangle": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="1.5" d="m12.98 4.99l7.29 13.02q.98 1.74-1.02 1.74H4.75q-2 0-1.02-1.74l7.29-13.02q.98-1.74 1.96 0"/><path stroke-width="1.5" d="M12 9.5v4"/><path stroke-width="2" d="M12 16.5h.01"/></g>' },
     clock: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><circle cx="12" cy="12" r="9.25"/><path d="M12 7.25V12l3 2"/></g>' },
+    search: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><circle cx="10.75" cy="10.75" r="6.75"/><path d="m15.75 15.75l4.5 4.5"/></g>' },
+    "chevron-down": { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="m6.5 9.25l5.5 5.5l5.5-5.5"/>' },
+    copy: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><rect width="11.5" height="13.5" x="8.25" y="7.25" rx="2"/><path d="M15.75 7.25v-2a2 2 0 0 0-2-2h-7.5a2 2 0 0 0-2 2v9.5a2 2 0 0 0 2 2h2"/></g>' },
+    check: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="m4.75 12.75l4.5 4.5l10-10.5"/>' },
   },
 });
-
-const props = defineProps<{ name: `${string}:${string}`; size?: 16 | 20 | 24 }>();
-const prefix = props.name.split(":", 1)[0] ?? "";
-if (import.meta.env.DEV && prefix !== "iconoven" && !warnedPrefixes.has(prefix)) {
-  warnedPrefixes.add(prefix);
-  console.warn(`[KbIcon] Iconify prefix "${prefix}" is not registered in the offline icon bundle.`);
-}
 </script>
 
-<template><Icon :icon="name" :width="size ?? 20" :height="size ?? 20" aria-hidden="true" /></template>
+<script setup lang="ts">
+import { computed, watchEffect } from "vue";
+import { Icon } from "@iconify/vue";
+
+const props = defineProps<{ name: `${string}:${string}`; size?: number }>();
+const dimension = computed(() => (props.size !== undefined ? props.size : "1em"));
+
+watchEffect(() => {
+  const prefix = props.name.split(":", 1)[0] ?? "";
+  if (import.meta.env.DEV && prefix !== "iconoven" && !warnedPrefixes.has(prefix)) {
+    warnedPrefixes.add(prefix);
+    console.warn(`[KbIcon] Iconify prefix "${prefix}" is not registered in the offline icon bundle.`);
+  }
+});
+</script>
+
+<template><Icon :icon="name" :width="dimension" :height="dimension" aria-hidden="true" /></template>

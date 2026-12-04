@@ -4,7 +4,9 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import WebSocket from "ws";
 import { afterEach, describe, expect, it } from "vitest";
+import { APP_VERSION } from "@kboard/shared";
 import { createApp } from "../app.js";
+import { createServicesContainer } from "../composition/container.js";
 import { openDatabase } from "../infra/database.js";
 
 interface Fixture { app: ReturnType<typeof createApp>; db: Database.Database; dir: string; projectId: string; origin: string }
@@ -47,7 +49,7 @@ async function initialize(f: Fixture, token: string): Promise<string> {
 async function rpc(f: Fixture, token: string, session: string, id: number, method: string, params?: object) {
   return f.app.inject({ method: "POST", url: "/mcp", headers: { authorization: `Bearer ${token}`, origin: f.origin, accept: "application/json, text/event-stream", "content-type": "application/json", "mcp-session-id": session }, payload: { jsonrpc: "2.0", id, method, ...(params ? { params } : {}) } });
 }
-interface RpcBody { result?: { tools?: unknown[]; content?: Array<{ text: string }>; isError?: boolean } }
+interface RpcBody { result?: { serverInfo?: { version?: string }; tools?: Array<{ name: string; inputSchema?: { properties?: Record<string, unknown> } }>; content?: Array<{ text: string }>; isError?: boolean } }
 function rpcBody(response: { body: string }): RpcBody {
   const data = response.body.split("\n").find((line) => line.startsWith("data: "))?.slice(6);
   return JSON.parse(data ?? response.body) as RpcBody;
@@ -83,14 +85,31 @@ describe("MCP HTTP and token API", () => {
     expect(rejected.statusCode).toBe(401);
     expect(rejected.json()).toEqual({ code: "TOKEN_INVALID" });
   });
-  it("serves kb_context and tools/list to a valid HTTP token", async () => {
-    const f = await setup(); const token = await issue(f); const session = await initialize(f, token);
+  it("serves kb_context, APP_VERSION, attachment schema fields, and field.list", async () => {
+    const f = await setup(); const token = await issue(f);
+    const initResponse = await f.app.inject({ method: "POST", url: "/mcp", headers: { authorization: `Bearer ${token}`, origin: f.origin, accept: "application/json, text/event-stream", "content-type": "application/json" }, payload: { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } } } });
+    expect(initResponse.statusCode).toBe(200);
+    expect(rpcBody(initResponse).result?.serverInfo?.version).toBe(APP_VERSION);
+    const session = initResponse.headers["mcp-session-id"] as string;
     const listed = await rpc(f, token, session, 2, "tools/list");
     expect(listed.statusCode).toBe(200);
-    expect(rpcBody(listed).result?.tools).toHaveLength(20);
+    const tools = rpcBody(listed).result?.tools ?? [];
+    expect(tools).toHaveLength(20);
+    const attachmentTool = tools.find((tool) => tool.name === "kb_attachment");
+    expect(attachmentTool?.inputSchema?.properties).toMatchObject({ mime: expect.any(Object), data: expect.any(Object), attachmentId: expect.any(Object) });
     const context = await rpc(f, token, session, 3, "tools/call", { name: "kb_context", arguments: {} });
     expect(context.statusCode).toBe(200);
     expect(rpcBody(context).result?.content?.[0]?.text).toContain("HTTP MCP");
+    const fields = await rpc(f, token, session, 4, "tools/call", { name: "kb_taxonomy", arguments: { action: "field.list", projectId: f.projectId } });
+    expect(fields.statusCode).toBe(200);
+    expect(rpcBody(fields).result?.isError).not.toBe(true);
+    const container = createServicesContainer({ registry: f.db, workspaceRoot: f.dir });
+    try {
+      const verified = await container.tokenService!.verify(token);
+      await expect(container.mcpToolService!.call("kb_taxonomy", { action: "field.list", projectId: f.projectId }, verified)).resolves.toEqual([]);
+    } finally {
+      container.dispose();
+    }
   });
   it("returns 401 without a bearer token", async () => {
     const f = await setup();

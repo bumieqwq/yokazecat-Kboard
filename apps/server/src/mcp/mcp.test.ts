@@ -72,12 +72,14 @@ describe("MCP 工具面与令牌", () => {
   it("条目创建传入 Agent actor 与 token 名", async () => { const c = setup(); const token = await createToken(c); await c.service.call("kb_item", { action: "create", projectId: "p_a", title: "代理创建", kind: "task" }, token.verified); expect(c.actor()).toMatchObject({ type: "agent", id: "测试代理" }); });
   it("迭代开始通过 MCP 传入 Agent actor", async () => { const c = setup(); const token = await createToken(c); await c.service.call("kb_sprint", { action: "start", projectId: "p_a", id: "sprint-1" }, token.verified); expect(c.actor()).toMatchObject({ type: "agent", id: "测试代理" }); });
   it("sla 动作返回 totals 与 byProject", async () => { const c = setup(); const token = await createToken(c, "read"); const services = { reports: { sla: () => ({ totals: { bugs: 0 }, byProject: [] }) } } as unknown as McpServices; const service = new McpToolService({ ...({} as McpServices), ...services }, c.tokenService, new McpAuditRepo(c.db)); await expect(service.call("kb_metrics", { action: "sla", projectId: "p_a" }, token.verified)).resolves.toMatchObject({ totals: { bugs: 0 }, byProject: [] }); });
-  it("MCP restore 将项目数据恢复到备份状态", async () => {
+  it("MCP restore 要求 admin 且默认 dry_run，显式 dry_run=false 才恢复", async () => {
     const fixture = await createFixture("kanban-mcp-restore-");
     try {
       const tokenService = new McpTokenService(new McpTokenRepo(fixture.registry));
-      const created = await tokenService.create({ name: "恢复代理", scope: "write", projects: [fixture.projectId] });
-      const token = await tokenService.verify(created.token);
+      const writeCreated = await tokenService.create({ name: "普通写代理", scope: "write", projects: [fixture.projectId] });
+      const writeToken = await tokenService.verify(writeCreated.token);
+      const adminCreated = await tokenService.create({ name: "恢复代理", scope: "admin", projects: [fixture.projectId] });
+      const adminToken = await tokenService.verify(adminCreated.token);
       const repo = new RegistryRepo(fixture.registry);
       const m5 = new M5Service(new M5Repo(fixture.projects), systemClock);
       const sprints = new SprintService(new SprintRepo(fixture.projects), systemClock);
@@ -88,21 +90,52 @@ describe("MCP 工具面与令牌", () => {
         backups: fixture.backups,
       } as unknown as McpServices, tokenService, new McpAuditRepo(fixture.registry));
       const sprint = sprints.create(fixture.projectId, { name: "代理迭代" });
-      const started = await service.call("kb_sprint", { action: "start", projectId: fixture.projectId, id: sprint.id }, token) as { status: string };
+      const started = await service.call("kb_sprint", { action: "start", projectId: fixture.projectId, id: sprint.id }, writeToken) as { status: string };
       expect(started.status).toBe("active");
-      const milestone = await service.call("kb_planning", { action: "milestone.create", projectId: fixture.projectId, name: "发布节点" }, token) as { id: string };
+      const milestone = await service.call("kb_planning", { action: "milestone.create", projectId: fixture.projectId, name: "发布节点" }, writeToken) as { id: string };
       expect(fixture.database.prepare("SELECT name FROM milestones WHERE id=?").get(milestone.id)).toMatchObject({ name: "发布节点" });
       expect(fixture.database.prepare("SELECT COUNT(*) AS count FROM activities").get()).toMatchObject({ count: 0 });
       const backup = await exportBackup(fixture);
       fixture.database.prepare("UPDATE items SET title='修改后' WHERE id='item-1'").run();
       fixture.database.close();
-      const result = await service.call("kb_backup", { action: "restore", projectId: fixture.projectId, backupName: backup.name }, token);
-      expect(result).toMatchObject({ projectId: fixture.projectId, slug: "alpha", counts: { items: 1 } });
+      await fixture.app.close();
+      await expect(service.call("kb_backup", { action: "restore", projectId: fixture.projectId, backupName: backup.name, dry_run: false }, writeToken)).rejects.toMatchObject({ code: "FORBIDDEN_SCOPE" });
+      const preview = await service.call("kb_backup", { action: "restore", projectId: fixture.projectId, backupName: backup.name }, adminToken);
+      expect(preview).toMatchObject({ dry_run: true, projectId: fixture.projectId, backupName: backup.name, counts: { items: 1 } });
+      const result = await service.call("kb_backup", { action: "restore", projectId: fixture.projectId, backupName: backup.name, dry_run: false }, adminToken);
+      expect(result).toMatchObject({ dry_run: false, projectId: fixture.projectId, slug: "alpha", counts: { items: 1 } });
       const restored = openDatabase(join(fixture.root, "projects", "alpha", "project.db"));
       try { expect((restored.prepare("SELECT title FROM items WHERE id='item-1'").get() as { title: string }).title).toBe("原始标题"); }
       finally { restored.close(); }
       expect(repo.get(fixture.projectId)?.state).toBe("active");
     } finally { await closeFixtures(); }
+  });
+  it("只读令牌拒绝 kb_backup export 与 kb_git sync", async () => {
+    const c = setup();
+    const readToken = await createToken(c, "read");
+    const service = new McpToolService({
+      ...({} as McpServices),
+      backups: { list: async () => [], export: async () => ({}), verify: async () => ({}), preview: async () => ({}), restore: async () => ({}) },
+      git: { sync: async () => ({}), commits: () => [], status: async () => ({}) },
+    }, c.tokenService, new McpAuditRepo(c.db));
+    await expect(service.call("kb_backup", { action: "export", projectId: "p_a" }, readToken.verified)).rejects.toMatchObject({ code: "FORBIDDEN_SCOPE" });
+    await expect(service.call("kb_git", { action: "sync", projectId: "p_a" }, readToken.verified)).rejects.toMatchObject({ code: "FORBIDDEN_SCOPE" });
+  });
+  it("异步工具抛错时审计记录 ok=0 且包含正确错误码", async () => {
+    const c = setup();
+    const token = await createToken(c);
+    const service = new McpToolService({
+      ...({} as McpServices),
+      attachments: {
+        list: () => [],
+        upload: async () => { throw new DomainError("ITEM_NOT_FOUND", "条目不存在"); },
+        delete: async () => ({ name: "", size: 0 }),
+      },
+    }, c.tokenService, new McpAuditRepo(c.db));
+    const encoded = Buffer.from("boom").toString("base64");
+    await expect(service.call("kb_attachment", { action: "upload", projectId: "p_a", key: "KB-404", name: "fail.txt", mime: "text/plain", data: encoded }, token.verified)).rejects.toMatchObject({ code: "ITEM_NOT_FOUND" });
+    const row = c.db.prepare("SELECT ok,error_code FROM mcp_audit ORDER BY rowid DESC LIMIT 1").get() as { ok: number; error_code: string | null };
+    expect(row).toEqual({ ok: 0, error_code: "ITEM_NOT_FOUND" });
   });
   it("只读令牌拒绝条目创建", async () => { const c = setup(); const token = await createToken(c, "read"); await expect(c.service.call("kb_item", { action: "create", projectId: "p_a", title: "禁止" }, token.verified)).rejects.toMatchObject({ code: "FORBIDDEN_SCOPE" }); });
   it("无令牌不能写入", async () => { const c = setup(); await expect(c.service.call("kb_item", { action: "archive", projectId: "p_a", key: "KB-1" }, null)).rejects.toMatchObject({ code: "FORBIDDEN_SCOPE" }); });

@@ -23,8 +23,7 @@ export class BoardRepo {
   public constructor(private readonly projects: ProjectDbRepo) {}
 
   public snapshot(projectId: string, limit = 30): BoardColumn[] {
-    const { database } = this.projects.open(projectId);
-    try {
+    return this.projects.withConnection(projectId, (database) => {
       const statuses = database
         .prepare("SELECT * FROM statuses ORDER BY position, id")
         .all() as StatusRow[];
@@ -57,9 +56,7 @@ export class BoardRepo {
         count: countByStatus.get(status.id) ?? 0,
         items: itemsByStatus.get(status.id) ?? [],
       }));
-    } finally {
-      database.close();
-    }
+    });
   }
 }
 
