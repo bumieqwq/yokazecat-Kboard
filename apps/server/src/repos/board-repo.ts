@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { DomainError, type LabelDto, type StatusCategory } from "@kboard/shared";
+import {
+  DomainError,
+  type LabelDto,
+  type StatusCategory,
+  type SubtaskProgressDto,
+} from "@kboard/shared";
 import type { ProjectDbRepo } from "./project-db.js";
 import { mapItem, type ItemRecord, type ItemRow } from "./item-repo.js";
 
@@ -7,6 +12,8 @@ export interface BoardItemRecord extends ItemRecord {
   labels: LabelDto[];
   commentCount: number;
   customFieldValues: Record<string, string>;
+  parentKey: string | null;
+  subtaskProgress: SubtaskProgressDto;
 }
 
 export interface BoardColumnMeta {
@@ -96,6 +103,27 @@ export class BoardRepo {
         )
         .all() as Array<{ item_id: string; key: string; value: string }>;
 
+      const subtaskRows = database
+        .prepare(
+          `SELECT c.parent_id AS parentId,
+                  COUNT(*) AS total,
+                  SUM(CASE WHEN s.category='completed' THEN 1 ELSE 0 END) AS done
+           FROM items c
+           JOIN statuses s ON s.id = c.status_id
+           WHERE c.parent_id IS NOT NULL AND c.archived_at IS NULL
+           GROUP BY c.parent_id`,
+        )
+        .all() as Array<{ parentId: string; total: number; done: number }>;
+
+      const parentKeyRows = database
+        .prepare("SELECT id, key FROM items WHERE archived_at IS NULL")
+        .all() as Array<{ id: string; key: string }>;
+
+      const keyById = new Map<string, string>(parentKeyRows.map((row) => [row.id, row.key]));
+      const subtaskByParent = new Map<string, SubtaskProgressDto>(
+        subtaskRows.map((row) => [row.parentId, { total: row.total, done: row.done ?? 0 }]),
+      );
+
       const labelsByItem = new Map<string, LabelDto[]>();
       for (const row of labelRows) {
         const list = labelsByItem.get(row.item_id) ?? [];
@@ -120,11 +148,14 @@ export class BoardRepo {
       const itemsByStatus = new Map<string, BoardItemRecord[]>();
       for (const row of rows) {
         const bucket = itemsByStatus.get(row.status_id) ?? [];
+        const mapped = mapItem(row);
         bucket.push({
-          ...mapItem(row),
+          ...mapped,
           labels: labelsByItem.get(row.id) ?? [],
           commentCount: commentCountByItem.get(row.id) ?? 0,
           customFieldValues: fieldsByItem.get(row.id) ?? {},
+          parentKey: mapped.parentId ? (keyById.get(mapped.parentId) ?? null) : null,
+          subtaskProgress: subtaskByParent.get(row.id) ?? { total: 0, done: 0 },
         });
         itemsByStatus.set(row.status_id, bucket);
       }

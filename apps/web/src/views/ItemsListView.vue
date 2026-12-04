@@ -1,13 +1,32 @@
 <script setup lang="ts">
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { NButton, NDropdown, NTag, useDialog, useMessage } from "naive-ui";
-import type { DataTableColumns, DropdownOption } from "naive-ui";
+import {
+  NButton,
+  NDropdown,
+  NTag,
+  useDialog,
+  useMessage,
+} from "naive-ui";
+import type { DataTableColumns, DataTableSortState, DropdownOption } from "naive-ui";
 import { useRoute, useRouter } from "vue-router";
 import { kbApi } from "../api";
-import type { BoardColumn, CustomField, Item, ItemKind, Label, SavedView, SavedViewQuery as Query } from "../api/types";
+import type {
+  BoardColumn,
+  CustomField,
+  Item,
+  ItemSortField,
+  Label,
+  Priority,
+  SavedView,
+  SavedViewQuery as Query,
+} from "../api/types";
 import ItemDrawer from "../components/ItemDrawer.vue";
 import EmptyState from "../components/EmptyState.vue";
 import KbIcon from "../components/KbIcon.vue";
+import TableInlineCell from "../components/TableInlineCell.vue";
+import TableColumnConfigModal, {
+  type TableColumnPreference,
+} from "../components/TableColumnConfigModal.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -33,23 +52,106 @@ const drawer = ref(false);
 const selected = ref<Item | null>(null);
 const saveDialog = ref(false);
 const viewName = ref("");
+const colConfigOpen = ref(false);
+const colPreferences = ref<TableColumnPreference[]>([]);
 const selectedKeys = ref<Array<string | number>>([]);
 const bulkAction = ref<"set_priority" | "set_severity" | "set_field" | "add_label">("set_priority");
 const bulkNumberValue = ref<number | null>(3);
 const bulkTextValue = ref<string | null>("");
 const bulkField = ref("");
-const bulkPreview = ref<{ planned: Array<{ key: string; before: unknown; after: unknown }>; failures: Array<{ key: string; code: string }> } | null>(null);
+const bulkPreview = ref<{
+  planned: Array<{ key: string; before: unknown; after: unknown }>;
+  failures: Array<{ key: string; code: string }>;
+} | null>(null);
 const bulkPreviewOpen = ref(false);
 const bulkLoading = ref(false);
+const savingCells = ref<Record<string, boolean>>({});
 let timer: ReturnType<typeof setTimeout> | undefined;
 
-const statuses = computed(() => columns.value.flatMap((c) => [{ label: c.name, value: c.id }]));
+const DEFAULT_CONFIGURABLE_COLUMNS: ReadonlyArray<{ key: string; label: string; visible: boolean }> = [
+  { key: "kind", label: "类型", visible: true },
+  { key: "statusId", label: "状态", visible: true },
+  { key: "priority", label: "优先级", visible: true },
+  { key: "severity", label: "严重度", visible: true },
+  { key: "sprintId", label: "迭代", visible: true },
+  { key: "releaseId", label: "版本", visible: true },
+  { key: "dueDate", label: "截止", visible: true },
+  { key: "updatedAt", label: "更新时间", visible: true },
+];
+
+const statuses = computed(() => columns.value.map((c) => ({ label: c.name, value: c.id })));
+const priorityOptions = [
+  { label: "紧急", value: 1 },
+  { label: "高", value: 2 },
+  { label: "中", value: 3 },
+  { label: "低", value: 4 },
+  { label: "无", value: 0 },
+];
+const sprintOptions = computed(() => sprints.value.map((s) => ({ label: s.name, value: s.id })));
+const releaseOptions = computed(() => releases.value.map((r) => ({ label: r.name, value: r.id })));
+
 const canPreviewBulk = computed(() => {
   if (!selectedKeys.value.length) return false;
   if (bulkAction.value === "set_field" && !bulkField.value) return false;
   if (bulkAction.value === "add_label" && !(bulkTextValue.value ?? "").trim()) return false;
   return true;
 });
+
+function colStorageKey(): string {
+  return `kboard:table-cols:${pid.value}`;
+}
+
+function buildDefaultColumnPrefs(): TableColumnPreference[] {
+  return [
+    ...DEFAULT_CONFIGURABLE_COLUMNS.map((c) => ({ ...c })),
+    ...fields.value.map((f) => ({ key: `field:${f.key}`, label: f.name, visible: true })),
+  ];
+}
+
+function loadColumnPreferences(): void {
+  const defaults = buildDefaultColumnPrefs();
+  const byKey = new Map(defaults.map((c) => [c.key, c]));
+  try {
+    const raw = localStorage.getItem(colStorageKey());
+    if (!raw) {
+      colPreferences.value = defaults;
+      return;
+    }
+    const saved = JSON.parse(raw) as Array<{ key?: string; visible?: boolean }>;
+    const merged: TableColumnPreference[] = [];
+    const seen = new Set<string>();
+    for (const entry of saved) {
+      if (!entry.key || !byKey.has(entry.key) || seen.has(entry.key)) continue;
+      const base = byKey.get(entry.key)!;
+      merged.push({ key: base.key, label: base.label, visible: entry.visible !== false });
+      seen.add(entry.key);
+    }
+    for (const def of defaults) {
+      if (!seen.has(def.key)) merged.push(def);
+    }
+    colPreferences.value = merged;
+  } catch {
+    colPreferences.value = defaults;
+  }
+}
+
+function saveColumnPreferences(next: TableColumnPreference[]): void {
+  colPreferences.value = next;
+  try {
+    localStorage.setItem(
+      colStorageKey(),
+      JSON.stringify(next.map((c) => ({ key: c.key, visible: c.visible }))),
+    );
+  } catch {
+    // 忽略受限存储异常
+  }
+}
+
+function resetColumnPreferences(): void {
+  const defaults = buildDefaultColumnPrefs();
+  saveColumnPreferences(defaults);
+  message.success("已恢复默认列配置");
+}
 
 async function loadMeta(): Promise<void> {
   const results = await Promise.allSettled([
@@ -66,6 +168,7 @@ async function loadMeta(): Promise<void> {
   if (results[3].status === "fulfilled") releases.value = results[3].value.releases;
   if (results[4].status === "fulfilled") views.value = results[4].value.views;
   if (results[5].status === "fulfilled") fields.value = results[5].value.fields;
+  loadColumnPreferences();
 }
 
 async function load(): Promise<void> {
@@ -97,6 +200,13 @@ watch(
 );
 
 watch(
+  () => pid.value,
+  () => {
+    void Promise.all([loadMeta(), load()]);
+  },
+);
+
+watch(
   () => route.query.item,
   async (key) => {
     if (typeof key === "string") {
@@ -113,7 +223,9 @@ watch(
   { immediate: true },
 );
 
-onMounted(() => { void Promise.all([loadMeta(), load()]); });
+onMounted(() => {
+  void Promise.all([loadMeta(), load()]);
+});
 
 function onDrawerShowChange(value: boolean): void {
   drawer.value = value;
@@ -123,13 +235,20 @@ function onDrawerShowChange(value: boolean): void {
   }
 }
 
-function searchShortcut(): void { document.querySelector<HTMLInputElement>("[data-testid=search-input] input")?.focus(); }
-function createShortcut(): void { void createOnBoard(); }
-function refreshShortcut(): void { void load(); }
+function searchShortcut(): void {
+  document.querySelector<HTMLInputElement>("[data-testid=search-input] input")?.focus();
+}
+function createShortcut(): void {
+  void createOnBoard();
+}
+function refreshShortcut(): void {
+  void load();
+}
 function escapeShortcut(): void {
   if (drawer.value) onDrawerShowChange(false);
   saveDialog.value = false;
   bulkPreviewOpen.value = false;
+  colConfigOpen.value = false;
 }
 
 window.addEventListener("kb:shortcut:create", createShortcut);
@@ -150,6 +269,20 @@ function openItem(item: Item): void {
   void router.replace({ query: { ...route.query, item: item.key } });
 }
 
+async function openItemByKey(key: string): Promise<void> {
+  const existing = items.value.find((entry) => entry.key === key);
+  if (existing) {
+    openItem(existing);
+    return;
+  }
+  try {
+    const res = await kbApi.items.get(pid.value, key);
+    openItem(res.item);
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : `无法打开条目 ${key}`);
+  }
+}
+
 function clearFilters(): void {
   filters.value.q = "";
   filters.value.statusId = undefined;
@@ -159,6 +292,8 @@ function clearFilters(): void {
   filters.value.sprintId = undefined;
   filters.value.releaseId = undefined;
   filters.value.includeArchived = false;
+  filters.value.sortBy = undefined;
+  filters.value.sortDir = undefined;
   selectedView.value = null;
   void load();
 }
@@ -216,14 +351,99 @@ function normalizeQuery(query: Query): string {
   );
 }
 const priorityLabel = (priority: number) => ({ 0: "无", 1: "紧急", 2: "高", 3: "中", 4: "低" } as Record<number, string>)[priority] ?? "无";
-const priorityType = (priority: number): "error" | "warning" | "info" | "default" =>
-  priority === 1 ? "error" : priority === 2 ? "warning" : priority === 3 ? "info" : "default";
-const statusType = (statusId: string): "success" | "info" | "default" => {
-  const cat = columns.value.find((c) => c.id === statusId)?.category;
-  if (cat === "completed") return "success";
-  if (cat === "started") return "info";
-  return "default";
-};
+
+function dateOnly(timestamp: number): string {
+  const date = new Date(timestamp);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function cellBusyKey(rowKey: string, colKey: string): string {
+  return `${rowKey}:${colKey}`;
+}
+
+async function inlineMoveStatus(row: Item, nextStatusId: string): Promise<void> {
+  if (row.statusId === nextStatusId) return;
+  const busyKey = cellBusyKey(row.key, "statusId");
+  const prevStatus = row.statusId;
+  row.statusId = nextStatusId;
+  savingCells.value[busyKey] = true;
+  try {
+    const res = await kbApi.items.move(pid.value, row.key, { statusId: nextStatusId });
+    row.version = res.item.version;
+    row.updatedAt = res.item.updatedAt;
+  } catch (cause: unknown) {
+    row.statusId = prevStatus;
+    message.error(cause instanceof Error ? cause.message : "更新状态失败，已回滚");
+  } finally {
+    savingCells.value[busyKey] = false;
+  }
+}
+
+async function inlinePatchItem(
+  row: Item,
+  colKey: string,
+  changes: Record<string, unknown>,
+  applyOptimistic: () => () => void,
+): Promise<void> {
+  const busyKey = cellBusyKey(row.key, colKey);
+  const rollback = applyOptimistic();
+  savingCells.value[busyKey] = true;
+  try {
+    const res = await kbApi.items.patch(pid.value, row.key, {
+      version: row.version,
+      ...changes,
+    });
+    row.version = res.item.version;
+    row.updatedAt = res.item.updatedAt;
+  } catch (cause: unknown) {
+    rollback();
+    message.error(cause instanceof Error ? cause.message : "保存失败，已回滚");
+  } finally {
+    savingCells.value[busyKey] = false;
+  }
+}
+
+async function inlinePatchCustomField(
+  row: Item,
+  field: CustomField,
+  value: string | number | null,
+): Promise<void> {
+  const prevMap = { ...(row.customFieldValues ?? {}) };
+  const nextStr = value === null || value === "" ? undefined : String(value);
+  if ((prevMap[field.key] ?? undefined) === nextStr) return;
+  await inlinePatchItem(
+    row,
+    `field:${field.key}`,
+    { fields: { [field.key]: value === "" ? null : value } },
+    () => {
+      const nextMap = { ...prevMap };
+      if (nextStr === undefined) delete nextMap[field.key];
+      else nextMap[field.key] = nextStr;
+      row.customFieldValues = nextMap;
+      return () => {
+        row.customFieldValues = prevMap;
+      };
+    },
+  );
+}
+
+const SORTABLE_KEYS = new Set<ItemSortField>(["key", "statusId", "priority", "dueDate", "updatedAt"]);
+
+function onSorterChange(sorter: DataTableSortState | DataTableSortState[] | null): void {
+  const active = Array.isArray(sorter) ? sorter[0] : sorter;
+  if (!active || !active.order || !SORTABLE_KEYS.has(active.columnKey as ItemSortField)) {
+    filters.value.sortBy = undefined;
+    filters.value.sortDir = undefined;
+    return;
+  }
+  filters.value.sortBy = active.columnKey as ItemSortField;
+  filters.value.sortDir = active.order === "ascend" ? "asc" : "desc";
+}
+
+function sortOrderFor(key: ItemSortField): "ascend" | "descend" | false {
+  if (filters.value.sortBy !== key) return false;
+  return filters.value.sortDir === "asc" ? "ascend" : "descend";
+}
 
 function rowActionOptions(row: Item): DropdownOption[] {
   return [
@@ -233,7 +453,10 @@ function rowActionOptions(row: Item): DropdownOption[] {
 }
 
 function onRowAction(key: string, row: Item): void {
-  if (key === "edit") { openItem(row); return; }
+  if (key === "edit") {
+    openItem(row);
+    return;
+  }
   if (key === "delete") {
     dialog.warning({
       title: "删除条目",
@@ -257,7 +480,9 @@ const bulkActionDropdownOpen = ref(false);
 const bulkValueDropdownOpen = ref(false);
 const bulkFieldDropdownOpen = ref(false);
 const bulkCustomValueDropdownOpen = ref(false);
-function onSelection(keys: Array<string | number>): void { selectedKeys.value = keys; }
+function onSelection(keys: Array<string | number>): void {
+  selectedKeys.value = keys;
+}
 
 function bulkPayload(): Record<string, unknown> {
   if (bulkAction.value === "set_priority") return { priority: Number(bulkNumberValue.value) };
@@ -353,54 +578,239 @@ async function applyBulk(): Promise<void> {
   }
 }
 
-const columnsTable: DataTableColumns<Item> = [
-  { type: "selection", width: 40 },
-  { title: "KEY", key: "key", width: 96, render: (row: Item) => h("span", { class: "item-key" }, row.key) },
-  {
-    title: "标题",
-    key: "title",
-    width: 240,
-    ellipsis: { tooltip: true },
-  },
-  {
-    title: "类型",
-    key: "kind",
-    width: 86,
-    render: (row: Item) =>
-      h(NTag, { size: "small", bordered: false, type: row.kind === "bug" ? "error" : "default" }, { default: () => kindLabel(row.kind) }),
-  },
-  {
-    title: "状态",
-    key: "statusId",
-    width: 112,
-    ellipsis: { tooltip: true },
-    render: (row: Item) =>
-      h(NTag, { size: "small", bordered: false, type: statusType(row.statusId) }, { default: () => columns.value.find((c) => c.id === row.statusId)?.name ?? row.statusId }),
-  },
-  {
-    title: "优先级",
-    key: "priority",
-    width: 86,
-    render: (row: Item) =>
-      h(NTag, { size: "small", bordered: false, type: priorityType(row.priority) }, { default: () => priorityLabel(row.priority) }),
-  },
-  {
-    title: "严重度",
-    key: "severity",
-    width: 82,
-    render: (row: Item) =>
-      row.severity
-        ? h(NTag, { size: "small", bordered: false, type: row.severity <= 2 ? "error" : "warning" }, { default: () => `S${row.severity}` })
-        : "—",
-  },
-  { title: "迭代", key: "sprintId", width: 120, ellipsis: { tooltip: true }, render: (row: Item) => sprints.value.find((s) => s.id === row.sprintId)?.name ?? "—" },
-  { title: "版本", key: "releaseId", width: 120, ellipsis: { tooltip: true }, render: (row: Item) => releases.value.find((r) => r.id === row.releaseId)?.name ?? "—" },
-  { title: "截止", key: "dueDate", width: 108, render: (row: Item) => row.dueDate ?? "—" },
-  { title: "更新时间", key: "updatedAt", width: 165, render: (row: Item) => new Date(row.updatedAt).toLocaleString("zh-CN") },
-  {
+function buildConfigurableColumn(colKey: string): DataTableColumns<Item>[number] | null {
+  if (colKey === "kind") {
+    return {
+      title: "类型",
+      key: "kind",
+      width: 82,
+      render: (row: Item) =>
+        h(NTag, { size: "small", bordered: false, type: row.kind === "bug" ? "error" : "default" }, { default: () => kindLabel(row.kind) }),
+    };
+  }
+  if (colKey === "statusId") {
+    return {
+      title: "状态",
+      key: "statusId",
+      width: 132,
+      sorter: true,
+      sortOrder: sortOrderFor("statusId"),
+      render: (row: Item) =>
+        h(TableInlineCell, {
+          kind: "select",
+          value: row.statusId,
+          options: statuses.value,
+          loading: Boolean(savingCells.value[cellBusyKey(row.key, "statusId")]),
+          testId: `inline-status-${row.key}`,
+          onCommit: (val: string | number | null) => {
+            if (typeof val === "string") void inlineMoveStatus(row, val);
+          },
+        }),
+    };
+  }
+  if (colKey === "priority") {
+    return {
+      title: "优先级",
+      key: "priority",
+      width: 102,
+      sorter: true,
+      sortOrder: sortOrderFor("priority"),
+      render: (row: Item) =>
+        h(TableInlineCell, {
+          kind: "select",
+          value: row.priority,
+          options: priorityOptions,
+          loading: Boolean(savingCells.value[cellBusyKey(row.key, "priority")]),
+          testId: `inline-priority-${row.key}`,
+          onCommit: (raw: string | number | null) => {
+            if (typeof raw !== "number") return;
+            const val = raw as Priority;
+            if (val === row.priority) return;
+            const prev = row.priority;
+            void inlinePatchItem(row, "priority", { priority: val }, () => {
+              row.priority = val;
+              return () => {
+                row.priority = prev;
+              };
+            });
+          },
+        }),
+    };
+  }
+  if (colKey === "severity") {
+    return {
+      title: "严重度",
+      key: "severity",
+      width: 82,
+      render: (row: Item) =>
+        row.severity
+          ? h(NTag, { size: "small", bordered: false, type: row.severity <= 2 ? "error" : "warning" }, { default: () => `S${row.severity}` })
+          : "—",
+    };
+  }
+  if (colKey === "sprintId") {
+    return {
+      title: "迭代",
+      key: "sprintId",
+      width: 138,
+      render: (row: Item) =>
+        h(TableInlineCell, {
+          kind: "select",
+          clearable: true,
+          value: row.sprintId,
+          options: sprintOptions.value,
+          loading: Boolean(savingCells.value[cellBusyKey(row.key, "sprintId")]),
+          testId: `inline-sprint-${row.key}`,
+          onCommit: (val: string | number | null) => {
+            const next = typeof val === "string" ? val : null;
+            if (next === row.sprintId) return;
+            const prev = row.sprintId;
+            void inlinePatchItem(row, "sprintId", { sprintId: next }, () => {
+              row.sprintId = next;
+              return () => {
+                row.sprintId = prev;
+              };
+            });
+          },
+        }),
+    };
+  }
+  if (colKey === "releaseId") {
+    return {
+      title: "版本",
+      key: "releaseId",
+      width: 138,
+      render: (row: Item) =>
+        h(TableInlineCell, {
+          kind: "select",
+          clearable: true,
+          value: row.releaseId,
+          options: releaseOptions.value,
+          loading: Boolean(savingCells.value[cellBusyKey(row.key, "releaseId")]),
+          testId: `inline-release-${row.key}`,
+          onCommit: (val: string | number | null) => {
+            const next = typeof val === "string" ? val : null;
+            if (next === row.releaseId) return;
+            const prev = row.releaseId;
+            void inlinePatchItem(row, "releaseId", { releaseId: next }, () => {
+              row.releaseId = next;
+              return () => {
+                row.releaseId = prev;
+              };
+            });
+          },
+        }),
+    };
+  }
+  if (colKey === "dueDate") {
+    return {
+      title: "截止",
+      key: "dueDate",
+      width: 136,
+      sorter: true,
+      sortOrder: sortOrderFor("dueDate"),
+      render: (row: Item) =>
+        h(TableInlineCell, {
+          kind: "date",
+          value: row.dueDate,
+          testId: `inline-due-${row.key}`,
+          onCommit: (val: string | number | null) => {
+            const next = typeof val === "string" ? val : null;
+            if (next === row.dueDate) return;
+            const prev = row.dueDate;
+            void inlinePatchItem(row, "dueDate", { dueDate: next }, () => {
+              row.dueDate = next;
+              return () => {
+                row.dueDate = prev;
+              };
+            });
+          },
+        }),
+    };
+  }
+  if (colKey === "updatedAt") {
+    return {
+      title: "更新时间",
+      key: "updatedAt",
+      width: 162,
+      sorter: true,
+      sortOrder: sortOrderFor("updatedAt"),
+      render: (row: Item) => new Date(row.updatedAt).toLocaleString("zh-CN"),
+    };
+  }
+  if (colKey.startsWith("field:")) {
+    const fieldKey = colKey.slice(6);
+    const field = fields.value.find((f) => f.key === fieldKey);
+    if (!field) return null;
+    return {
+      title: field.name,
+      key: colKey,
+      width: 138,
+      render: (row: Item) => {
+        const raw = row.customFieldValues?.[field.key];
+        const cellKind = field.type === "select" ? "select" : field.type === "number" ? "number" : field.type === "date" ? "date" : "text";
+        const cellVal =
+          cellKind === "number"
+            ? raw !== undefined && raw !== "" ? Number(raw) : null
+            : raw ?? null;
+        return h(TableInlineCell, {
+          kind: cellKind,
+          clearable: true,
+          value: cellVal,
+          options: field.type === "select" ? field.options.map((opt) => ({ label: opt, value: opt })) : undefined,
+          loading: Boolean(savingCells.value[cellBusyKey(row.key, colKey)]),
+          testId: `inline-field-${field.key}-${row.key}`,
+          onCommit: (val: string | number | null) => void inlinePatchCustomField(row, field, val),
+        });
+      },
+    };
+  }
+  return null;
+}
+
+const columnsTable = computed<DataTableColumns<Item>>(() => {
+  const base: DataTableColumns<Item> = [
+    { type: "selection", width: 40 },
+    {
+      title: "KEY",
+      key: "key",
+      width: 98,
+      sorter: true,
+      sortOrder: sortOrderFor("key"),
+      render: (row: Item) => h("span", { class: "item-key" }, row.key),
+    },
+    {
+      title: "标题",
+      key: "title",
+      width: 240,
+      ellipsis: { tooltip: true },
+      render: (row: Item) =>
+        h("div", { style: "display:flex;align-items:center;gap:6px;min-width:0" }, [
+          h("span", { style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, row.title),
+          ...(row.subtaskProgress && row.subtaskProgress.total > 0
+            ? [
+                h(
+                  NTag,
+                  { size: "tiny", round: true, bordered: false },
+                  { default: () => `${row.subtaskProgress?.done ?? 0}/${row.subtaskProgress?.total ?? 0}` },
+                ),
+              ]
+            : []),
+        ]),
+    },
+  ];
+
+  const prefs = colPreferences.value.length ? colPreferences.value : buildDefaultColumnPrefs();
+  for (const pref of prefs) {
+    if (!pref.visible) continue;
+    const col = buildConfigurableColumn(pref.key);
+    if (col) base.push(col);
+  }
+
+  base.push({
     title: "操作",
     key: "actions",
-    width: 140,
+    width: 136,
     fixed: "right",
     render: (row: Item) =>
       h("div", { class: "row-actions" }, [
@@ -410,7 +820,10 @@ const columnsTable: DataTableColumns<Item> = [
             size: "small",
             quaternary: true,
             "data-testid": `item-open-${row.key}`,
-            onClick: (event: MouseEvent) => { event.stopPropagation(); openItem(row); },
+            onClick: (event: MouseEvent) => {
+              event.stopPropagation();
+              openItem(row);
+            },
           },
           { default: () => "打开" },
         ),
@@ -433,8 +846,14 @@ const columnsTable: DataTableColumns<Item> = [
           },
         ),
       ]),
-  },
-];
+  });
+
+  return base;
+});
+
+const tableScrollX = computed(() =>
+  columnsTable.value.reduce((sum, col) => sum + (typeof col.width === "number" ? col.width : 120), 20),
+);
 </script>
 
 <template>
@@ -447,6 +866,14 @@ const columnsTable: DataTableColumns<Item> = [
               <n-button data-testid="view-toggle-board" @click="router.push(`/projects/${pid}/board`)">看板</n-button>
               <n-button data-testid="view-toggle-list" type="primary">列表</n-button>
             </n-button-group>
+            <n-tooltip>
+              <template #trigger>
+                <n-button secondary aria-label="列配置" data-testid="table-col-config-button" @click="colConfigOpen = true">
+                  <template #icon><KbIcon name="iconoven:columns" :size="16" /></template>列配置
+                </n-button>
+              </template>
+              自定义显示列与顺序
+            </n-tooltip>
             <n-tooltip>
               <template #trigger>
                 <n-button secondary aria-label="刷新列表" :loading="loading" @click="load">
@@ -469,10 +896,10 @@ const columnsTable: DataTableColumns<Item> = [
           </n-input>
           <n-select data-testid="filter-status" v-model:value="filters.statusId" :consistent-menu-width="false" clearable size="small" placeholder="状态" :options="statuses" style="width: 108px" />
           <n-select data-testid="filter-kind" v-model:value="filters.kind" :consistent-menu-width="false" clearable size="small" placeholder="类型" :options="[{label:'缺陷',value:'bug'},{label:'任务',value:'task'},{label:'功能',value:'feature'},{label:'用户故事',value:'story'},{label:'维护',value:'chore'},{label:'调研',value:'spike'},{label:'文档',value:'doc'}]" style="width: 104px" />
-          <n-select v-model:value="filters.priority" :consistent-menu-width="false" clearable size="small" placeholder="优先级" :options="[{label:'紧急',value:1},{label:'高',value:2},{label:'中',value:3},{label:'低',value:4},{label:'无',value:0}]" style="width: 96px" />
+          <n-select v-model:value="filters.priority" :consistent-menu-width="false" clearable size="small" placeholder="优先级" :options="priorityOptions" style="width: 96px" />
           <n-select v-model:value="filters.labelId" :consistent-menu-width="false" clearable size="small" placeholder="标签" :options="labels.map((l) => ({ label: l.name, value: l.id }))" style="width: 106px" />
-          <n-select v-model:value="filters.sprintId" :consistent-menu-width="false" clearable size="small" placeholder="迭代" :options="sprints.map((s) => ({ label: s.name, value: s.id }))" style="width: 106px" />
-          <n-select v-model:value="filters.releaseId" :consistent-menu-width="false" clearable size="small" placeholder="版本" :options="releases.map((r) => ({ label: r.name, value: r.id }))" style="width: 106px" />
+          <n-select v-model:value="filters.sprintId" :consistent-menu-width="false" clearable size="small" placeholder="迭代" :options="sprintOptions" style="width: 106px" />
+          <n-select v-model:value="filters.releaseId" :consistent-menu-width="false" clearable size="small" placeholder="版本" :options="releaseOptions" style="width: 106px" />
           <n-checkbox v-model:checked="filters.includeArchived">含归档</n-checkbox>
           <n-button data-testid="filter-clear" size="small" quaternary @click="clearFilters">清空</n-button>
         </n-flex>
@@ -522,7 +949,7 @@ const columnsTable: DataTableColumns<Item> = [
             <n-flex align="center" :size="8" wrap>
               <n-tag size="small" type="info" :bordered="false">已选 {{ selectedKeys.length }} 项</n-tag>
               <n-select v-model:value="bulkAction" v-model:show="bulkActionDropdownOpen" :consistent-menu-width="false" size="small" style="width: 132px" :options="[{label:'改优先级',value:'set_priority'},{label:'改严重度',value:'set_severity'},{label:'改字段',value:'set_field'},{label:'加标签',value:'add_label'}]" />
-              <n-select v-if="bulkAction === 'set_priority'" v-model:value="bulkNumberValue" v-model:show="bulkValueDropdownOpen" :consistent-menu-width="false" size="small" style="width: 110px" :options="[{label:'紧急',value:1},{label:'高',value:2},{label:'中',value:3},{label:'低',value:4},{label:'无',value:0}]" />
+              <n-select v-if="bulkAction === 'set_priority'" v-model:value="bulkNumberValue" v-model:show="bulkValueDropdownOpen" :consistent-menu-width="false" size="small" style="width: 110px" :options="priorityOptions" />
               <n-select v-else-if="bulkAction === 'set_severity'" v-model:value="bulkNumberValue" v-model:show="bulkValueDropdownOpen" :consistent-menu-width="false" size="small" style="width: 110px" :options="[1,2,3,4].map((value) => ({ label: `S${value}`, value }))" />
               <template v-else-if="bulkAction === 'set_field'">
                 <n-select v-model:value="bulkField" v-model:show="bulkFieldDropdownOpen" :consistent-menu-width="false" size="small" placeholder="选择字段" style="width: 148px" :options="fields.map((field) => ({ label: field.name, value: field.key }))" />
@@ -546,15 +973,24 @@ const columnsTable: DataTableColumns<Item> = [
           :pagination="{ pageSize: 50 }"
           :row-key="(row: Item) => row.key"
           :checked-row-keys="selectedKeys"
-          :scroll-x="1415"
+          :scroll-x="tableScrollX"
           @update:checked-row-keys="onSelection"
-          :row-props="(row: Item) => ({ 'data-testid': `row-${row.key}`, onClick: (event: MouseEvent) => { if (!(event.target as HTMLElement).closest('.n-data-table-td--selection')) openItem(row); } })"
+          @update:sorter="onSorterChange"
+          :row-props="(row: Item) => ({ 'data-testid': `row-${row.key}`, onClick: (event: MouseEvent) => { if (!(event.target as HTMLElement).closest('.n-data-table-td--selection, .inline-cell-wrap')) openItem(row); } })"
         >
           <template #empty>
             <EmptyState description="没有符合条件的条目" action-label="清除筛选" size="small" @action="clearFilters" />
           </template>
         </n-data-table>
       </n-card>
+
+      <TableColumnConfigModal
+        :show="colConfigOpen"
+        :columns="colPreferences"
+        @update:show="colConfigOpen = $event"
+        @update:columns="saveColumnPreferences"
+        @reset="resetColumnPreferences"
+      />
 
       <n-modal :show="saveDialog" preset="card" title="保存当前筛选" class="create-dialog" @update:show="saveDialog = $event">
         <n-form @submit.prevent="saveView">
@@ -590,7 +1026,14 @@ const columnsTable: DataTableColumns<Item> = [
         </n-space>
       </n-modal>
 
-      <ItemDrawer :show="drawer" :project-id="pid" :item="selected" @update:show="onDrawerShowChange" @changed="load" />
+      <ItemDrawer
+        :show="drawer"
+        :project-id="pid"
+        :item="selected"
+        @update:show="onDrawerShowChange"
+        @changed="load"
+        @navigate="openItemByKey"
+      />
     </div>
   </n-layout-content>
 </template>

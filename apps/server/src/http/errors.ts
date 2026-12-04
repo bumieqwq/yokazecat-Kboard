@@ -56,6 +56,8 @@ const STATUS_BY_CODE: Readonly<Record<DomainErrorCode, number>> = {
   STATUS_NOT_FOUND: 404,
   STATUS_IN_USE: 409,
   STATUS_NAME_TAKEN: 409,
+  PARENT_NOT_FOUND: 404,
+  PARENT_CYCLE_DETECTED: 409,
 };
 
 function isClientError(status: number): boolean {

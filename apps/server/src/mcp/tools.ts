@@ -1,7 +1,7 @@
 export const MCP_TOOLS = [
   ["kb_context", "项目速览与枚举；不确定状态名或枚举时先调用"],
   ["kb_schema", "字段与枚举自省"], ["kb_project", "项目 list/get/create/update/archive/rescan"],
-  ["kb_item", "条目 create/get/update/move/archive/set_labels/set_sprint/set_release"],
+  ["kb_item", "条目 create/get/update/move/archive/set_labels/set_sprint/set_release/set_parent"],
   ["kb_search", "项目内全文与结构化搜索"], ["kb_comment", "评论 create/list/update/delete"],
   ["kb_checklist", "清单 add/toggle/remove/list"], ["kb_link", "条目关联（尚未实现）"],
   ["kb_sprint", "迭代 create/list/get/start/complete/burndown"], ["kb_release", "版本 create/list/get/update/release/changelog"],
@@ -14,7 +14,7 @@ export const MCP_TOOLS = [
 export type McpToolName = typeof MCP_TOOLS[number][0];
 export const MCP_AVAILABLE_ACTIONS: Record<McpToolName, readonly string[]> = {
   kb_context: ["get"], kb_schema: ["get"], kb_project: ["list", "get", "create", "update", "archive", "rescan"],
-  kb_item: ["create", "get", "list", "update", "move", "archive", "set_labels", "set_sprint", "set_release"],
+  kb_item: ["create", "get", "list", "update", "move", "archive", "set_labels", "set_sprint", "set_release", "set_parent"],
   kb_search: ["search"], kb_comment: ["create", "list", "update", "delete"], kb_checklist: ["add", "list", "toggle", "remove"],
   kb_link: [], kb_sprint: ["create", "list", "get", "start", "complete", "burndown"],
   kb_release: ["create", "list", "get", "update", "release", "changelog"], kb_planning: ["milestone.list", "milestone.create", "milestone.update", "milestone.delete"],

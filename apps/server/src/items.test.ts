@@ -5,6 +5,7 @@ import Database from "better-sqlite3";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "./app.js";
+import { CURRENT_SCHEMA_VERSION } from "./repos/project-db.js";
 import { openDatabase } from "./infra/database.js";
 import { rankBetween } from "./infra/rank.js";
 
@@ -432,12 +433,12 @@ describe("条目与看板 API", () => {
     );
   });
 
-  it("打开旧版 v1 项目库时懒迁移到 v11 并保留原始 meta", async () => {
+  it("打开旧版 v1 项目库时懒迁移到最新版本并保留原始 meta", async () => {
     const { app, projectId, directory } = await setup();
     const filename = join(directory, "projects", "test", "project.db");
     const db = openDatabase(filename);
     db.exec(
-      "DROP TABLE items; DROP TABLE statuses; DROP TABLE counters; DROP TABLE sprints; DROP TABLE releases; UPDATE meta SET value='1' WHERE key='schema_version'; PRAGMA user_version=1;",
+      "DROP TABLE IF EXISTS item_references; DROP TABLE items; DROP TABLE statuses; DROP TABLE counters; DROP TABLE sprints; DROP TABLE releases; UPDATE meta SET value='1' WHERE key='schema_version'; PRAGMA user_version=1;",
     );
     db.close();
     const response = await app.inject({
@@ -447,7 +448,7 @@ describe("条目与看板 API", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json().manifest.id).toBe(projectId);
     const migrated = openDatabase(filename);
-    expect(Number(migrated.pragma("user_version", { simple: true }))).toBe(11);
+    expect(Number(migrated.pragma("user_version", { simple: true }))).toBe(CURRENT_SCHEMA_VERSION);
     expect(
       migrated.prepare("SELECT value FROM meta WHERE key='project_id'").get(),
     ).toEqual({ value: projectId });
@@ -455,14 +456,14 @@ describe("条目与看板 API", () => {
       migrated
         .prepare("SELECT value FROM meta WHERE key='schema_version'")
         .get(),
-    ).toEqual({ value: "11" });
+    ).toEqual({ value: String(CURRENT_SCHEMA_VERSION) });
     expect(
       migrated.prepare("SELECT count(*) AS count FROM statuses").get(),
     ).toEqual({ count: 4 });
     migrated.close();
   });
 
-  it("打开 v3 项目库时只在访问时懒迁移到 v11", async () => {
+  it("打开 v3 项目库时只在访问时懒迁移到最新版本", async () => {
     const { app, projectId, directory } = await setup();
     const filename = join(directory, "projects", "test", "project.db");
     const database = openDatabase(filename);
@@ -480,7 +481,7 @@ describe("条目与看板 API", () => {
     });
     expect(response.statusCode).toBe(200);
     const result = openDatabase(filename);
-    expect(Number(result.pragma("user_version", { simple: true }))).toBe(11);
+    expect(Number(result.pragma("user_version", { simple: true }))).toBe(CURRENT_SCHEMA_VERSION);
     expect(
       result.prepare("SELECT count(*) AS count FROM sla_policies").get(),
     ).toEqual({ count: 4 });

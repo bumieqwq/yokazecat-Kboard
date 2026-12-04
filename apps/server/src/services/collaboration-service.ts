@@ -6,6 +6,7 @@ import { ActivityRepo } from "../repos/activity-repo.js";
 import { CommentRepo } from "../repos/comment-repo.js";
 import { LabelRepo } from "../repos/label-repo.js";
 import { ChecklistRepo } from "../repos/checklist-repo.js";
+import { removeCommentReferences, syncCommentReferences } from "../repos/reference-repo.js";
 import { EventBus, type DomainEventKind } from "../infra/event-bus.js";
 import type { SlaRepo } from "../repos/sla-repo.js";
 import { activityActor, type Actor } from "../types/actor.js";
@@ -36,6 +37,7 @@ export class CollaborationService {
       const itemId = this.itemId(db, key);
       const now = this.now();
       const comment = this.comments.create(db, itemId, body, now);
+      syncCommentReferences(db, itemId, comment.id, body, now);
       this.sla?.markFirstResponse(db, itemId, now);
       this.activity(db, projectId, itemId, "comment.created", {
         commentId: comment.id,
@@ -54,11 +56,13 @@ export class CollaborationService {
   ) {
     const comment = this.projects.transaction(projectId, (db) => {
       const itemId = this.itemId(db, key);
-      const comment = this.comments.patch(db, itemId, id, body, this.now());
+      const now = this.now();
+      const comment = this.comments.patch(db, itemId, id, body, now);
       if (!comment)
         throw new DomainError("COMMENT_NOT_FOUND", "评论不存在", {
           field: "id",
         });
+      syncCommentReferences(db, itemId, id, body, now);
       this.activity(db, projectId, itemId, "comment.updated", {
         commentId: id,
       }, actor);
@@ -74,6 +78,7 @@ export class CollaborationService {
         throw new DomainError("COMMENT_NOT_FOUND", "评论不存在", {
           field: "id",
         });
+      removeCommentReferences(db, itemId, id);
       this.activity(db, projectId, itemId, "comment.deleted", {
         commentId: id,
       }, actor);

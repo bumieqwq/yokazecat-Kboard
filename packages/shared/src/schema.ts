@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
-export const APP_VERSION = "2.1.0";
+export const APP_VERSION = "2.2.0";
 
 /**
  * 条目类型。与数据模型 `items.kind` 的取值保持一致。
@@ -41,6 +41,18 @@ export type Priority = (typeof PRIORITY_VALUES)[number];
 export const SPRINT_STATUSES = ["planned", "active", "completed"] as const;
 export const RELEASE_STATUSES = ["planned", "released"] as const;
 
+export const ITEM_SORT_FIELDS = [
+  "updatedAt",
+  "createdAt",
+  "priority",
+  "dueDate",
+  "key",
+  "statusId",
+] as const;
+export type ItemSortField = (typeof ITEM_SORT_FIELDS)[number];
+export const SORT_DIRECTIONS = ["asc", "desc"] as const;
+export type SortDirection = (typeof SORT_DIRECTIONS)[number];
+
 export const SearchQuerySchema = z.object({
   q: z.string().trim().max(200).optional(),
   statusId: z.string().min(1).optional(),
@@ -53,6 +65,8 @@ export const SearchQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).default(50),
   field: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/).optional(),
   fieldValue: z.string().optional(),
+  sortBy: z.enum(ITEM_SORT_FIELDS).optional(),
+  sortDir: z.enum(SORT_DIRECTIONS).optional(),
 }).strict();
 
 export const ViewQuerySchema = z.object({
@@ -65,6 +79,8 @@ export const ViewQuerySchema = z.object({
   releaseId: z.string().min(1).optional(),
   includeArchived: z.boolean().optional(),
   limit: z.number().int().min(1).max(200).optional(),
+  sortBy: z.enum(ITEM_SORT_FIELDS).optional(),
+  sortDir: z.enum(SORT_DIRECTIONS).optional(),
 }).strict();
 export const ViewCreateSchema = z.object({
   name: z.string().trim().min(1).max(64),
@@ -166,6 +182,8 @@ export const DOMAIN_ERROR_CODES = {
   STATUS_NOT_FOUND: "STATUS_NOT_FOUND",
   STATUS_IN_USE: "STATUS_IN_USE",
   STATUS_NAME_TAKEN: "STATUS_NAME_TAKEN",
+  PARENT_NOT_FOUND: "PARENT_NOT_FOUND",
+  PARENT_CYCLE_DETECTED: "PARENT_CYCLE_DETECTED",
 } as const;
 
 export type DomainErrorCode =
@@ -212,6 +230,7 @@ export const ItemCreateSchema = z
     estimatePts: z.number().min(0).max(1000).nullable().optional(),
     sprintId: z.string().min(1).nullable().optional(),
     releaseId: z.string().min(1).nullable().optional(),
+    parentKey: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/).nullable().optional(),
   })
   .strict();
 
@@ -234,7 +253,14 @@ export const ItemPatchSchema = z
     estimatePts: z.number().min(0).max(1000).nullable().optional(),
     sprintId: z.string().min(1).nullable().optional(),
     releaseId: z.string().min(1).nullable().optional(),
+    parentKey: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/).nullable().optional(),
     fields: z.record(z.string(), z.unknown()).optional(),
+  })
+  .strict();
+
+export const ItemSetParentSchema = z
+  .object({
+    parentKey: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/).nullable(),
   })
   .strict();
 

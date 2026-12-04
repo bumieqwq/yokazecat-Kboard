@@ -5,6 +5,7 @@ import {
   ItemListQuerySchema,
   ItemMoveSchema,
   ItemPatchSchema,
+  ItemSetParentSchema,
   SearchQuerySchema,
 } from "@kboard/shared";
 import type { ItemService } from "../../services/item-service.js";
@@ -83,6 +84,22 @@ export function registerItemRoutes(
         item: service.move(request.params.pid, request.params.key, input.data),
       };
     },
+  );
+
+  app.post<{ Params: { pid: string; key: string } }>(
+    "/api/v1/projects/:pid/items/:key/parent",
+    async (request) => {
+      const input = ItemSetParentSchema.safeParse(request.body);
+      if (!input.success) throw validationError("body");
+      return {
+        item: service.setParent(request.params.pid, request.params.key, input.data.parentKey),
+      };
+    },
+  );
+
+  app.get<{ Params: { pid: string; key: string } }>(
+    "/api/v1/projects/:pid/items/:key/references",
+    async (request) => service.getReferences(request.params.pid, request.params.key),
   );
 
   app.post<{ Params: { pid: string; key: string } }>(

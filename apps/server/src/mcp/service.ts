@@ -23,7 +23,7 @@ export interface McpServices {
   attachments?: { list(projectId: string, itemKey: string): unknown; upload(projectId: string, itemKey: string, input: { name: string; mime: string; data: Buffer }): Promise<unknown>; delete(projectId: string, attachmentId: string): Promise<{ name: string; size: number }> } | undefined;
   git?: { sync(projectId: string): Promise<unknown>; commits(projectId: string, key: string): unknown; status(projectId: string): Promise<unknown> } | undefined;
 }
-export interface McpInput { action?: string; projectId?: string; id?: string; attachmentId?: string; key?: string; name?: string; mime?: string; data?: string; slug?: string; icon?: string; color?: string; title?: string; kind?: typeof ITEM_KINDS[number]; statusId?: string; version?: number; body?: string; content?: string; query?: string; filters?: Record<string, unknown>; labelIds?: string[]; labelId?: string; sprintId?: string | null; releaseId?: string | null; startDate?: string | null; endDate?: string | null; targetDate?: string | null; goal?: string | null; dueDate?: string | null; status?: string; done?: boolean; dry_run?: boolean; keys?: string[]; changes?: Record<string, unknown>; [key: string]: unknown }
+export interface McpInput { action?: string; projectId?: string; id?: string; attachmentId?: string; key?: string; parentKey?: string | null; name?: string; mime?: string; data?: string; slug?: string; icon?: string; color?: string; title?: string; kind?: typeof ITEM_KINDS[number]; statusId?: string; version?: number; body?: string; content?: string; query?: string; filters?: Record<string, unknown>; labelIds?: string[]; labelId?: string; sprintId?: string | null; releaseId?: string | null; startDate?: string | null; endDate?: string | null; targetDate?: string | null; goal?: string | null; dueDate?: string | null; status?: string; done?: boolean; dry_run?: boolean; keys?: string[]; changes?: Record<string, unknown>; [key: string]: unknown }
 export class McpToolService {
   public constructor(
     private readonly services: McpServices,
@@ -67,7 +67,7 @@ export class McpToolService {
       if (tool === "kb_item") {
         const pid = required(projectId, "projectId"); const actor = token ? { type: "agent" as const, id: token.name, tokenId: token.tokenId } : { type: "user" as const };
         if (action === "get") { ok = true; return this.services.items.getDetail(pid, required(input.key, "key")); }
-        if (action === "create") { const result = this.services.items.create(pid, { title: required(input.title, "title"), kind: input.kind ?? "task", statusId: input.statusId }, actor); target = result.key; ok = true; return { ...result, hints: ["kb_item get"] }; }
+        if (action === "create") { const result = this.services.items.create(pid, { title: required(input.title, "title"), kind: input.kind ?? "task", statusId: input.statusId, ...(input.parentKey !== undefined ? { parentKey: input.parentKey } : {}) }, actor); target = result.key; ok = true; return { ...result, hints: ["kb_item get"] }; }
         if (action === "update") { const result = this.services.items.patch(pid, required(input.key, "key"), { version: requiredNumber(input.version, "version"), ...(input.title ? { title: input.title } : {}), ...(input.body ? { body: input.body } : {}) }, actor); ok = true; return result; }
         if (action === "move") { const result = this.services.items.move(pid, required(input.key, "key"), { statusId: required(input.statusId, "statusId") }, actor); ok = true; return result; }
         if (action === "archive") { this.services.items.archive(pid, required(input.key, "key"), actor); ok = true; return { archived: true }; }
@@ -76,6 +76,13 @@ export class McpToolService {
           const key = required(input.key, "key"); const current = this.services.items.get(pid, key);
           const result = this.services.items.patch(pid, key, { version: current.version, ...(action === "set_sprint" ? { sprintId: input.sprintId ?? null } : { releaseId: input.releaseId ?? null }) }, actor);
           ok = true; return result;
+        }
+        if (action === "set_parent") {
+          const key = required(input.key, "key");
+          const parentKey = input.parentKey === undefined ? null : input.parentKey;
+          const result = this.services.items.setParent(pid, key, parentKey, actor);
+          ok = true;
+          return result;
         }
         if (action === "set_labels") {
           const key = required(input.key, "key"); const labels = this.services.collaboration.listLabels(pid); const desired = input.labelIds ?? [];
@@ -235,4 +242,4 @@ function redactAuditValue(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !/body|token|path|secret|authorization|changes|filters|data/i.test(key)).map(([key, nested]) => [key, redactAuditValue(nested)]));
 }
 function redactAuditString(value: string | null): string | null { return value?.replace(/kb_[a-f0-9]{12}_[a-f0-9]{32}/gi, "[redacted]") ?? null; }
-function isWrite(tool: McpToolName, action: string | null): boolean { return ["create", "update", "move", "archive", "delete", "upload", "export", "restore", "sync", "start", "complete", "release", "add", "toggle", "remove", "rescan", "set_labels", "set_sprint", "set_release", "bulk_update", "milestone.create", "milestone.update", "milestone.delete", "label.create", "label.update", "label.delete", "field.create", "field.update", "field.delete"].includes(action ?? "") || tool === "kb_bulk"; }
+function isWrite(tool: McpToolName, action: string | null): boolean { return ["create", "update", "move", "archive", "delete", "upload", "export", "restore", "sync", "start", "complete", "release", "add", "toggle", "remove", "rescan", "set_labels", "set_sprint", "set_release", "set_parent", "bulk_update", "milestone.create", "milestone.update", "milestone.delete", "label.create", "label.update", "label.delete", "field.create", "field.update", "field.delete"].includes(action ?? "") || tool === "kb_bulk"; }

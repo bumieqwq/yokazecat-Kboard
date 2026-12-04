@@ -1,4 +1,4 @@
-import type { ItemKind, Priority, StatusCategory } from "./schema.js";
+import type { ItemKind, ItemSortField, Priority, SortDirection, StatusCategory } from "./schema.js";
 
 /** RFC 7807 Problem Details 响应契约。 */
 export interface ProblemDetails {
@@ -40,6 +40,37 @@ export interface LabelDto {
   color: string;
 }
 
+export interface SubtaskProgressDto {
+  total: number;
+  done: number;
+}
+
+export interface ItemSummaryDto {
+  id: string;
+  key: string;
+  title: string;
+  kind: ItemKind;
+  statusId: string;
+  statusName: string;
+  statusCategory: StatusCategory;
+  priority: Priority;
+}
+
+export interface ItemReferenceEntryDto {
+  id: string;
+  key: string;
+  title: string;
+  kind: ItemKind;
+  statusId: string;
+  statusName: string;
+  sourceKind: "body" | "comment";
+}
+
+export interface ItemReferencesDto {
+  outgoing: ItemReferenceEntryDto[];
+  incoming: ItemReferenceEntryDto[];
+}
+
 export interface ItemDto {
   id: string;
   seq: number;
@@ -61,6 +92,9 @@ export interface ItemDto {
   firstResponseAt: string | null;
   sprintId: string | null;
   releaseId: string | null;
+  parentId?: string | null;
+  parentKey?: string | null;
+  subtaskProgress?: SubtaskProgressDto;
   labels?: LabelDto[];
   commentCount?: number;
   customFieldValues?: Record<string, string>;
@@ -126,6 +160,10 @@ export interface ItemDetailDto extends ItemDto {
     state: string | null;
   };
   fields?: ItemFieldValueDto[];
+  parent?: ItemSummaryDto | null;
+  children?: ItemSummaryDto[];
+  subtaskProgress?: SubtaskProgressDto;
+  references?: ItemReferencesDto;
 }
 
 export interface ItemTemplateDto {
@@ -236,6 +274,8 @@ export interface SavedViewQueryDto {
   sprintId?: string | undefined;
   releaseId?: string | undefined;
   includeArchived?: boolean | undefined;
+  sortBy?: ItemSortField | undefined;
+  sortDir?: SortDirection | undefined;
 }
 
 export interface SavedViewDto {

@@ -7,13 +7,20 @@ import { useItem } from "../composables/useItem";
 import { kbApi } from "../api";
 import { webModules } from "../modules";
 import ItemAttachments from "./ItemAttachments.vue";
+import ItemSubissuesSection from "./ItemSubissuesSection.vue";
+import MarkdownEditor from "./MarkdownEditor.vue";
+import MarkdownPreview from "./MarkdownPreview.vue";
 
 const attachmentsEnabled = computed(() => webModules.isEnabled("mod.attachments"));
 const slaEnabled = computed(() => webModules.isEnabled("mod.sla"));
 const gitEnabled = computed(() => webModules.isEnabled("mod.git"));
 
 const props = defineProps<{ show: boolean; projectId: string; item: Item | null }>();
-const emit = defineEmits<{ (event: "update:show", value: boolean): void; (event: "changed"): void }>();
+const emit = defineEmits<{
+  (event: "update:show", value: boolean): void;
+  (event: "changed"): void;
+  (event: "navigate", key: string): void;
+}>();
 
 const data = useItem(props.projectId);
 const message = useMessage();
@@ -21,12 +28,15 @@ const titleEdit = ref("");
 const bodyEdit = ref("");
 const commentText = ref("");
 const commentSubmitting = ref(false);
+const commentUploading = ref(false);
 const checklistText = ref("");
 const labelNames = ref<string[]>([]);
 const saving = ref(false);
 const formError = ref("");
 const customFields = ref<CustomField[]>([]);
 const fieldValues = ref<Record<string, unknown>>({});
+const candidateItems = ref<Array<{ key: string; title: string }>>([]);
+const parentUpdating = ref(false);
 const statusOptions = ref<Array<{ label: string; value: string }>>([
   { label: "待排期", value: "backlog" },
   { label: "待开始", value: "unstarted" },
@@ -100,11 +110,88 @@ watch(
           }
         })
         .catch(() => undefined),
+      kbApi.items
+        .search(props.projectId, { limit: 100 })
+        .then((result) => {
+          candidateItems.value = result.items.map((entry) => ({ key: entry.key, title: entry.title }));
+        })
+        .catch(() => { candidateItems.value = []; }),
     ]);
     if (data.error.value) message.error(data.error.value);
     syncFormFromDetail();
   },
 );
+
+const parentSelectOptions = computed(() => {
+  const selfKey = data.detail.value?.key;
+  const childKeys = new Set((data.detail.value?.children ?? []).map((child) => child.key));
+  return candidateItems.value
+    .filter((entry) => entry.key !== selfKey && !childKeys.has(entry.key))
+    .map((entry) => ({ label: `${entry.key} · ${entry.title}`, value: entry.key }));
+});
+
+async function refreshDetailSilent(): Promise<void> {
+  if (!data.detail.value) return;
+  await Promise.all([
+    data.load(data.detail.value.key, { silent: true }),
+    kbApi.items
+      .search(props.projectId, { limit: 100 })
+      .then((result) => {
+        candidateItems.value = result.items.map((entry) => ({ key: entry.key, title: entry.title }));
+      })
+      .catch(() => undefined),
+  ]);
+  syncFormFromDetail();
+  emit("changed");
+}
+
+async function changeParent(parentKey: string | null): Promise<void> {
+  if (!data.detail.value || parentUpdating.value) return;
+  if ((data.detail.value.parent?.key ?? null) === parentKey) return;
+  parentUpdating.value = true;
+  formError.value = "";
+  try {
+    await kbApi.items.setParent(props.projectId, data.detail.value.key, parentKey);
+    await refreshDetailSilent();
+    message.success(parentKey ? `已关联父条目 ${parentKey}` : "已解除父条目关联");
+  } catch (cause: unknown) {
+    formError.value = cause instanceof Error ? cause.message : "设置父条目失败";
+  } finally {
+    parentUpdating.value = false;
+  }
+}
+
+function navigateTo(key: string): void {
+  if (!key || key === data.detail.value?.key) return;
+  emit("navigate", key);
+}
+
+async function handleCommentPaste(event: ClipboardEvent): Promise<void> {
+  if (!attachmentsEnabled.value || !data.detail.value) return;
+  const items = event.clipboardData?.items;
+  if (!items) return;
+  const imageItem = Array.from(items).find((entry) => entry.type.startsWith("image/"));
+  if (!imageItem) return;
+  const file = imageItem.getAsFile();
+  if (!file) return;
+  event.preventDefault();
+  commentUploading.value = true;
+  try {
+    const ext = file.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
+    const filename = file.name && file.name !== "image.png" ? file.name : `comment-${Date.now()}.${ext}`;
+    const form = new FormData();
+    form.append("file", file, filename);
+    const uploaded = await kbApi.attachments.upload(props.projectId, data.detail.value.key, form);
+    const url = kbApi.attachments.contentUrl(props.projectId, uploaded.attachment.id);
+    const sep = commentText.value && !commentText.value.endsWith("\n") ? "\n" : "";
+    commentText.value = `${commentText.value}${sep}![${uploaded.attachment.name}](${url})\n`;
+    message.success("评论粘贴图片已自动上传");
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "粘贴上传图片失败");
+  } finally {
+    commentUploading.value = false;
+  }
+}
 
 async function save(changes: Record<string, unknown>): Promise<void> {
   saving.value = true;
@@ -137,6 +224,10 @@ async function saveTitle(): Promise<void> {
 async function saveBody(): Promise<void> {
   if (bodyEdit.value === (data.detail.value?.body ?? "")) return;
   await save({ body: bodyEdit.value });
+  if (data.detail.value) {
+    await data.load(data.detail.value.key, { silent: true });
+    syncFormFromDetail();
+  }
 }
 
 async function saveField(field: CustomField, value: unknown): Promise<void> {
@@ -332,13 +423,89 @@ async function changeStatus(statusId: string): Promise<void> {
         </n-descriptions>
 
         <n-card size="small" title="描述">
-          <n-input
-            v-model:value="bodyEdit"
-            type="textarea"
-            :autosize="{ minRows: 3, maxRows: 8 }"
-            placeholder="添加描述"
+          <template #header-extra>
+            <n-button
+              v-if="bodyEdit !== (data.detail.value.body ?? '')"
+              size="tiny"
+              type="primary"
+              data-testid="save-body-button"
+              :loading="saving"
+              @click="saveBody"
+            >
+              保存描述
+            </n-button>
+          </template>
+          <MarkdownEditor
+            v-model="bodyEdit"
+            :project-id="projectId"
+            :item-key="item.key"
+            :candidate-items="candidateItems"
+            test-id="item-body-editor"
+            placeholder="支持 Markdown、代码块、表格、粘贴图片自动上传、输入 # 引用条目"
             @blur="saveBody"
+            @submit="saveBody"
+            @navigate="navigateTo"
           />
+        </n-card>
+
+        <ItemSubissuesSection
+          :project-id="projectId"
+          :parent-key="data.detail.value.key"
+          :parent="data.detail.value.parent ?? null"
+          :parent-options="parentSelectOptions"
+          :parent-updating="parentUpdating"
+          :children="data.detail.value.children ?? []"
+          :subtask-progress="data.detail.value.subtaskProgress ?? { total: 0, done: 0 }"
+          :candidate-items="candidateItems"
+          @navigate="navigateTo"
+          @changed="refreshDetailSilent"
+          @change-parent="changeParent"
+        />
+
+        <n-card
+          v-if="(data.detail.value.references?.outgoing.length ?? 0) > 0 || (data.detail.value.references?.incoming.length ?? 0) > 0"
+          size="small"
+          data-testid="item-references-section"
+        >
+          <template #header>
+            <n-flex align="center" :size="6">
+              <KbIcon name="iconoven:link" :size="16" />
+              <span>引用关系</span>
+            </n-flex>
+          </template>
+          <n-space vertical :size="8">
+            <div v-if="data.detail.value.references?.outgoing.length">
+              <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px">引用了</n-text>
+              <n-flex :size="6" wrap>
+                <n-button
+                  v-for="refEntry in data.detail.value.references.outgoing"
+                  :key="`out-${refEntry.id}`"
+                  size="tiny"
+                  secondary
+                  :data-testid="`ref-out-${refEntry.key}`"
+                  @click="navigateTo(refEntry.key)"
+                >
+                  #{{ refEntry.key }} · {{ refEntry.title }}
+                </n-button>
+              </n-flex>
+            </div>
+            <div v-if="data.detail.value.references?.incoming.length">
+              <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 4px">被引用</n-text>
+              <n-flex :size="6" wrap>
+                <n-button
+                  v-for="refEntry in data.detail.value.references.incoming"
+                  :key="`in-${refEntry.id}`"
+                  size="tiny"
+                  type="primary"
+                  secondary
+                  :data-testid="`ref-in-${refEntry.key}`"
+                  @click="navigateTo(refEntry.key)"
+                >
+                  #{{ refEntry.key }} · {{ refEntry.title }}
+                </n-button>
+              </n-flex>
+            </div>
+          </n-space>
         </n-card>
 
         <n-card size="small" title="标签">
@@ -383,7 +550,9 @@ async function changeStatus(statusId: string): Promise<void> {
             <n-text v-if="data.comments.value.length === 0" depth="3">还没有评论，添加第一条评论</n-text>
             <n-list v-else :show-divider="true">
               <n-list-item v-for="comment in data.comments.value" :key="comment.id" class="comment">
-                <p class="comment-body">{{ comment.body }}</p>
+                <div class="comment-body">
+                  <MarkdownPreview :content="comment.body" @navigate="navigateTo" />
+                </div>
                 <time class="comment-time">{{ formatDate(comment.createdAt) }}</time>
               </n-list-item>
             </n-list>
@@ -392,10 +561,13 @@ async function changeStatus(statusId: string): Promise<void> {
               v-model:value="commentText"
               type="textarea"
               :autosize="{ minRows: 2, maxRows: 5 }"
-              placeholder="写评论，Enter 提交，Shift+Enter 换行"
+              placeholder="写评论（支持 Markdown、粘贴传图、#KEY 引用），Enter 提交，Shift+Enter 换行"
+              @paste="handleCommentPaste"
               @keydown.enter.exact.prevent="submitComment"
             />
-            <n-flex justify="end">
+            <n-flex justify="space-between" align="center">
+              <n-tag v-if="commentUploading" size="tiny" type="info" :bordered="false">上传评论图片中...</n-tag>
+              <span v-else />
               <n-button
                 type="primary"
                 size="small"
@@ -480,6 +652,7 @@ function activityText(verb: string): string {
       "item.created": "创建了条目",
       "item.updated": "更新了条目",
       "item.moved": "移动了条目",
+      "item.parent_changed": "更新了父子关系",
       "comment.created": "添加了评论",
       "label.attached": "添加了标签",
       "label.detached": "移除了标签",

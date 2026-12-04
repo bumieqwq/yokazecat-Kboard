@@ -25,6 +25,7 @@ export interface CreateItemCommand {
   sprintId?: string | null | undefined;
   releaseId?: string | null | undefined;
   estimatePts?: number | null | undefined;
+  parentKey?: string | null | undefined;
 }
 
 /**
@@ -91,6 +92,7 @@ export class ItemService {
         sprintId: input.sprintId,
         releaseId: input.releaseId,
         estimatePts: input.estimatePts,
+        parentKey: input.parentKey,
       },
       this.clock.now().toISOString(),
       (database, record) => {
@@ -218,6 +220,46 @@ export class ItemService {
         id: record.id,
         key: record.key,
         statusId: record.statusId,
+        version: record.version,
+      },
+    });
+    return record;
+  }
+
+  public getReferences(projectId: string, key: string) {
+    return this.items.getReferences(projectId, key);
+  }
+
+  public setParent(
+    projectId: string,
+    key: string,
+    parentKey: string | null,
+    actor: Actor = { type: "user" },
+  ): ItemRecord {
+    const record = this.items.setParent(
+      projectId,
+      key,
+      parentKey,
+      this.clock.now().toISOString(),
+      (database, record, previous) => {
+        this.activities.append(database, {
+          projectId,
+          itemId: record.id,
+          ...activityActor(actor),
+          verb: "item.parent_changed",
+          data: { fromParentId: previous.parent_id, toParentId: record.parentId, parentKey },
+          createdAt: record.updatedAt,
+        });
+      },
+    );
+    this.bus.publish({
+      projectId,
+      kind: "item.updated",
+      entityId: record.id,
+      data: {
+        id: record.id,
+        key: record.key,
+        changed: ["parentId"],
         version: record.version,
       },
     });

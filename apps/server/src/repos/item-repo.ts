@@ -1,8 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
-import { DomainError, type ItemKind, type Priority } from "@kboard/shared";
+import {
+  DomainError,
+  type ItemKind,
+  type ItemReferencesDto,
+  type ItemSummaryDto,
+  type Priority,
+  type StatusCategory,
+  type SubtaskProgressDto,
+} from "@kboard/shared";
 import { rankBetween } from "../infra/rank.js";
 import type { ProjectDbRepo } from "./project-db.js";
+import { queryItemReferences, syncBodyReferences } from "./reference-repo.js";
 
 export interface ItemRecord {
   id: string;
@@ -27,6 +36,7 @@ export interface ItemRecord {
   firstResponseAt: string | null;
   sprintId: string | null;
   releaseId: string | null;
+  parentId: string | null;
 }
 
 export interface ItemFilters {
@@ -51,6 +61,7 @@ export interface CreateItemInput {
   sprintId?: string | null | undefined;
   releaseId?: string | null | undefined;
   estimatePts?: number | null | undefined;
+  parentKey?: string | null | undefined;
 }
 
 export interface PatchItemInput {
@@ -64,6 +75,7 @@ export interface PatchItemInput {
   sprintId?: string | null | undefined;
   releaseId?: string | null | undefined;
   estimatePts?: number | null | undefined;
+  parentKey?: string | null | undefined;
 }
 
 export interface MoveItemInput {
@@ -95,6 +107,10 @@ export class ItemRepo {
           "SELECT rank FROM items WHERE status_id=? AND archived_at IS NULL ORDER BY rank DESC LIMIT 1",
         )
         .get(input.statusId) as { rank: string } | undefined;
+      const parentId =
+        input.parentKey !== undefined
+          ? this.resolveParentId(database, null, input.parentKey)
+          : null;
       const record: ItemRecord = {
         id: randomUUID(),
         seq,
@@ -118,15 +134,17 @@ export class ItemRepo {
         sprintId: input.sprintId ?? null,
         releaseId: input.releaseId ?? null,
         estimatePts: input.estimatePts ?? null,
+        parentId,
       };
       this.requireAssociation(database, "sprints", input.sprintId);
       this.requireAssociation(database, "releases", input.releaseId);
       database
         .prepare(
-          `INSERT INTO items(id,seq,key,kind,title,body,status_id,priority,rank,version,created_at,updated_at,closed_at,severity,sla_response_due,sla_resolve_due,first_response_at,sprint_id,release_id,estimate_pts)
-           VALUES(@id,@seq,@key,@kind,@title,@body,@statusId,@priority,@rank,@version,@createdAt,@updatedAt,@closedAt,@severity,@slaResponseDue,@slaResolveDue,@firstResponseAt,@sprintId,@releaseId,@estimatePts)`,
+          `INSERT INTO items(id,seq,key,kind,title,body,status_id,priority,rank,version,created_at,updated_at,closed_at,severity,sla_response_due,sla_resolve_due,first_response_at,sprint_id,release_id,estimate_pts,parent_id)
+           VALUES(@id,@seq,@key,@kind,@title,@body,@statusId,@priority,@rank,@version,@createdAt,@updatedAt,@closedAt,@severity,@slaResponseDue,@slaResolveDue,@firstResponseAt,@sprintId,@releaseId,@estimatePts,@parentId)`,
         )
         .run(record);
+      syncBodyReferences(database, record.id, record.body, now);
       onWrite?.(database, record);
       database.prepare("UPDATE items SET sla_response_due=?,sla_resolve_due=? WHERE id=?").run(record.slaResponseDue, record.slaResolveDue, record.id);
       return record;
@@ -196,6 +214,10 @@ export class ItemRepo {
     commentCount: number;
     sprint: { id: string; name: string } | null;
     release: { id: string; name: string } | null;
+    parent: ItemSummaryDto | null;
+    children: ItemSummaryDto[];
+    subtaskProgress: SubtaskProgressDto;
+    references: ItemReferencesDto;
   } {
     return this.projects.withConnection(projectId, (database) => {
       const row = database
@@ -223,6 +245,28 @@ export class ItemRepo {
       const release = row.release_id === null ? undefined : database
         .prepare("SELECT id,name FROM releases WHERE id=?")
         .get(row.release_id) as { id: string; name: string } | undefined;
+      const parentRow = row.parent_id === null ? undefined : (database
+        .prepare(
+          `SELECT i.id, i.key, i.title, i.kind, i.status_id AS statusId, s.name AS statusName, s.category AS statusCategory, i.priority
+           FROM items i
+           JOIN statuses s ON s.id = i.status_id
+           WHERE i.id=? AND i.archived_at IS NULL`,
+        )
+        .get(row.parent_id) as ItemSummaryDto | undefined);
+      const children = database
+        .prepare(
+          `SELECT i.id, i.key, i.title, i.kind, i.status_id AS statusId, s.name AS statusName, s.category AS statusCategory, i.priority
+           FROM items i
+           JOIN statuses s ON s.id = i.status_id
+           WHERE i.parent_id=? AND i.archived_at IS NULL
+           ORDER BY i.seq ASC`,
+        )
+        .all(row.id) as ItemSummaryDto[];
+      const subtaskProgress: SubtaskProgressDto = {
+        total: children.length,
+        done: children.filter((child) => child.statusCategory === "completed").length,
+      };
+      const references = queryItemReferences(database, row.id);
       return {
         ...mapItem(row),
         labels,
@@ -230,7 +274,18 @@ export class ItemRepo {
         commentCount: comments.count,
         sprint: sprint ?? null,
         release: release ?? null,
+        parent: parentRow ?? null,
+        children,
+        subtaskProgress,
+        references,
       };
+    });
+  }
+
+  public getReferences(projectId: string, key: string): ItemReferencesDto {
+    return this.projects.withConnection(projectId, (database) => {
+      const row = this.requireActiveItem(database, key);
+      return queryItemReferences(database, row.id);
     });
   }
 
@@ -253,6 +308,10 @@ export class ItemRepo {
       if (current.version !== version) {
         throw versionConflict();
       }
+      const resolvedParentId =
+        changes.parentKey !== undefined
+          ? this.resolveParentId(database, current.id, changes.parentKey)
+          : undefined;
       const result = database
         .prepare(
           `UPDATE items SET
@@ -266,6 +325,7 @@ export class ItemRepo {
              sprint_id=CASE WHEN @hasSprint=1 THEN @sprintId ELSE sprint_id END,
              release_id=CASE WHEN @hasRelease=1 THEN @releaseId ELSE release_id END,
              estimate_pts=CASE WHEN @hasEstimate=1 THEN @estimatePts ELSE estimate_pts END,
+             parent_id=CASE WHEN @hasParent=1 THEN @parentId ELSE parent_id END,
              version=version+1,
              updated_at=@now
            WHERE key=@key AND version=@version`,
@@ -286,6 +346,8 @@ export class ItemRepo {
           releaseId: changes.releaseId ?? null,
           hasEstimate: changes.estimatePts === undefined ? 0 : 1,
           estimatePts: changes.estimatePts ?? null,
+          hasParent: changes.parentKey === undefined ? 0 : 1,
+          parentId: resolvedParentId ?? null,
           now,
           key,
           version,
@@ -297,6 +359,39 @@ export class ItemRepo {
         database
           .prepare("SELECT * FROM items WHERE key=?")
           .get(key) as ItemRow,
+      );
+      if (changes.body !== undefined) {
+        syncBodyReferences(database, record.id, record.body, now);
+      }
+      onWrite?.(database, record, current);
+      return record;
+    });
+  }
+
+  public setParent(
+    projectId: string,
+    key: string,
+    parentKey: string | null,
+    now: string,
+    onWrite?: (
+      database: Database.Database,
+      record: ItemRecord,
+      previous: ItemRow,
+    ) => void,
+  ): ItemRecord {
+    return this.projects.transaction(projectId, (database) => {
+      const current = this.requireActiveItem(database, key);
+      const nextParentId = this.resolveParentId(database, current.id, parentKey);
+      const result = database
+        .prepare(
+          "UPDATE items SET parent_id=?, version=version+1, updated_at=? WHERE key=? AND version=?",
+        )
+        .run(nextParentId, now, key, current.version);
+      if (result.changes !== 1) {
+        throw versionConflict();
+      }
+      const record = mapItem(
+        database.prepare("SELECT * FROM items WHERE key=?").get(key) as ItemRow,
       );
       onWrite?.(database, record, current);
       return record;
@@ -384,6 +479,53 @@ export class ItemRepo {
       .prepare("UPDATE counters SET value=? WHERE name='item_seq'")
       .run(seq);
     return seq;
+  }
+
+  private resolveParentId(
+    database: Database.Database,
+    childId: string | null,
+    parentKey: string | null,
+  ): string | null {
+    if (parentKey === null) return null;
+    const target = database
+      .prepare("SELECT id, parent_id FROM items WHERE key=? AND archived_at IS NULL")
+      .get(parentKey) as { id: string; parent_id: string | null } | undefined;
+    if (!target) {
+      throw new DomainError("PARENT_NOT_FOUND", "指定的父条目不存在或已归档", {
+        field: "parentKey",
+      });
+    }
+    if (childId !== null) {
+      if (target.id === childId) {
+        throw new DomainError("PARENT_CYCLE_DETECTED", "不能将条目自身设为父条目", {
+          field: "parentKey",
+        });
+      }
+      let cursor: string | null = target.parent_id;
+      const visited = new Set<string>([target.id]);
+      while (cursor !== null) {
+        if (cursor === childId) {
+          throw new DomainError(
+            "PARENT_CYCLE_DETECTED",
+            "不能将子孙条目设为父条目（存在循环依赖）",
+            { field: "parentKey" },
+          );
+        }
+        if (visited.has(cursor) || visited.size > 64) {
+          throw new DomainError(
+            "PARENT_CYCLE_DETECTED",
+            "检测到异常的父子层级循环，请先解除循环引用",
+            { field: "parentKey" },
+          );
+        }
+        visited.add(cursor);
+        const ancestor = database
+          .prepare("SELECT parent_id FROM items WHERE id=?")
+          .get(cursor) as { parent_id: string | null } | undefined;
+        cursor = ancestor?.parent_id ?? null;
+      }
+    }
+    return target.id;
   }
 
   private requireAssociation(
@@ -474,6 +616,7 @@ export interface ItemRow {
   sprint_id: string | null;
   release_id: string | null;
   estimate_pts: number | null;
+  parent_id: string | null;
 }
 
 export function mapItem(row: ItemRow): ItemRecord {
@@ -500,6 +643,7 @@ export function mapItem(row: ItemRow): ItemRecord {
     sprintId: row.sprint_id,
     releaseId: row.release_id,
     estimatePts: row.estimate_pts,
+    parentId: row.parent_id ?? null,
   };
 }
 

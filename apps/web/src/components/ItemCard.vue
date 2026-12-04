@@ -157,6 +157,13 @@ function labelColor(color: string): { color: string; borderColor: string; textCo
           {{ label.name }}
         </n-tag>
         <n-tag v-if="extraLabelCount > 0" size="small" round :bordered="false">+{{ extraLabelCount }}</n-tag>
+        <span
+          v-if="item.subtaskProgress && item.subtaskProgress.total > 0"
+          class="subtask-badge"
+          :data-testid="`card-subtasks-${item.key}`"
+        >
+          <KbIcon name="iconoven:subtask" :size="14" />{{ item.subtaskProgress.done }}/{{ item.subtaskProgress.total }}
+        </span>
         <span v-if="item.commentCount" class="comment-count">
           <KbIcon name="iconoven:chat" :size="14" />{{ item.commentCount }}
         </span>

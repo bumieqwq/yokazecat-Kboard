@@ -16,6 +16,7 @@ import type {
   ItemDetailDto,
   ItemDto,
   ItemKind,
+  ItemReferencesDto,
   ItemTemplateDto,
   LabelDto,
   McpTokenEntryDto,
@@ -143,12 +144,22 @@ export function createResources(transport: HttpTransport) {
           severity?: 1 | 2 | 3 | 4;
           sprintId?: string | null;
           releaseId?: string | null;
+          parentKey?: string | null;
         },
       ) => transport.post<{ item: ItemDto }>(`${projectBase(projectId)}/items`, input),
       patch: (projectId: string, key: string, changes: Record<string, unknown>) =>
         transport.patch<{ item: ItemDetailDto }>(
           `${projectBase(projectId)}/items/${enc(key)}`,
           changes,
+        ),
+      setParent: (projectId: string, key: string, parentKey: string | null) =>
+        transport.post<{ item: ItemDto }>(
+          `${projectBase(projectId)}/items/${enc(key)}/parent`,
+          { parentKey },
+        ),
+      references: (projectId: string, key: string) =>
+        transport.get<ItemReferencesDto>(
+          `${projectBase(projectId)}/items/${enc(key)}/references`,
         ),
       move: (
         projectId: string,

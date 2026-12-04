@@ -34,6 +34,8 @@ const KNOWN_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   STATUS_NOT_FOUND: "状态列不存在，请刷新后重试",
   STATUS_IN_USE: "该状态列下仍有条目，请先移走或清空回收站后再删除",
   STATUS_NAME_TAKEN: "状态列名称已存在，请更换名称",
+  PARENT_NOT_FOUND: "指定的父条目不存在或已归档",
+  PARENT_CYCLE_DETECTED: "不能将自身或子孙条目设为父条目（存在循环依赖）",
 };
 
 export function mapProblem(status: number, body: unknown): KboardError {

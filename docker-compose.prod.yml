@@ -3,7 +3,7 @@ name: kboard-prod
 services:
   kboard:
     container_name: kboard-prod
-    image: kboard:${KBOARD_VERSION:-2.1.0}
+    image: kboard:${KBOARD_VERSION:-2.2.0}
     build:
       context: .
       dockerfile: docker/Dockerfile.prod

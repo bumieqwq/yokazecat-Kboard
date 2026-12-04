@@ -90,17 +90,21 @@ describe("runMigrations", () => {
     database.close();
   });
 
-  it("旧项目库从 10 迁移到 11 并创建附件表和索引", async () => {
+  it("旧项目库从 10 迁移到 12 并创建附件表、父子列与引用表", async () => {
     const database = await createDatabase();
     const migrations = MIGRATIONS.map((entry) => ({
       version: entry.version,
       sql: readFileSync(fileURLToPath(new URL(`./migrations/${entry.filename}`, import.meta.url)), "utf8"),
     }));
     expect(runMigrations(database, migrations.slice(0, 10))).toBe(10);
-    expect(runMigrations(database, migrations)).toBe(11);
-    expect(CURRENT_SCHEMA_VERSION).toBe(11);
+    expect(runMigrations(database, migrations.slice(0, 11))).toBe(11);
+    expect(runMigrations(database, migrations)).toBe(12);
+    expect(CURRENT_SCHEMA_VERSION).toBe(12);
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='attachments'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_attachments_item'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='item_references'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_items_parent'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_item_refs_target'").get()).toBeDefined();
     database.close();
   });
 });

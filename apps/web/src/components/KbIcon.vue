@@ -40,6 +40,10 @@ addCollection({
     check: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="m4.75 12.75l4.5 4.5l10-10.5"/>' },
     "more-horizontal": { body: '<g fill="currentColor"><circle cx="6" cy="12" r="1.75"/><circle cx="12" cy="12" r="1.75"/><circle cx="18" cy="12" r="1.75"/></g>' },
     undo: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M8.25 7.25L4 11.5l4.25 4.25M4.5 11.5H14a5 5 0 0 1 0 10h-2.5"/>' },
+    columns: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><rect width="17.5" height="15.5" x="3.25" y="4.25" rx="2"/><path d="M9.25 4.25v15.5m5.5-15.5v15.5"/></g>' },
+    subtask: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><rect width="5.5" height="5.5" x="3.75" y="3.75" rx="1"/><rect width="5.5" height="5.5" x="14.75" y="14.75" rx="1"/><rect width="5.5" height="5.5" x="14.75" y="4.75" rx="1"/><path d="M6.5 9.25v8.25h8.25M6.5 11.5h4.25v-4h4"/></g>' },
+    link: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M10.25 13.75a4.25 4.25 0 0 0 6.01 0l2.49-2.49a4.25 4.25 0 0 0-6.01-6.01l-1.42 1.42m2.43 3.58a4.25 4.25 0 0 0-6.01 0l-2.49 2.49a4.25 4.25 0 0 0 6.01 6.01l1.42-1.42"/>' },
+    eye: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><path d="M2.75 12s3.5-6.25 9.25-6.25S21.25 12 21.25 12s-3.5 6.25-9.25 6.25S2.75 12 2.75 12Z"/><circle cx="12" cy="12" r="2.75"/></g>' },
   },
 });
 </script>

@@ -464,6 +464,24 @@ async function saveAsView(): Promise<void> {
   }
 }
 
+async function openItemByKey(key: string): Promise<void> {
+  const existing = board.columns.value.flatMap((c) => c.items).find((item) => item.key === key);
+  if (existing) {
+    selected.value = existing;
+    drawer.value = true;
+    void router.replace({ query: { ...route.query, item: existing.key } });
+    return;
+  }
+  try {
+    const res = await kbApi.items.get(projectId.value, key);
+    selected.value = res.item;
+    drawer.value = true;
+    void router.replace({ query: { ...route.query, item: res.item.key } });
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : `无法打开条目 ${key}`);
+  }
+}
+
 function createShortcut(): void { openCreate(board.columns.value[0]?.id ?? ""); }
 function refreshShortcut(): void { void board.load(); }
 function escapeShortcut(): void {
@@ -771,6 +789,6 @@ onBeforeUnmount(() => {
       :status-name="board.columns.value.find((column) => column.id === createStatus)?.name ?? ''"
       @submit="createItem"
     />
-    <ItemDrawer :show="drawer" :project-id="projectId" :item="selected" @update:show="onDrawerShowChange" @changed="board.load()" />
+    <ItemDrawer :show="drawer" :project-id="projectId" :item="selected" @update:show="onDrawerShowChange" @changed="board.load()" @navigate="openItemByKey" />
   </n-layout-content>
 </template>
