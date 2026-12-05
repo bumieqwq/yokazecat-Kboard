@@ -60,7 +60,8 @@
   overflow-y: auto;
   overflow-x: hidden;
 }
-.app-main.is-board {
+.app-main.is-board,
+.app-main.is-graph {
   overflow: hidden;
   display: flex;
   flex-direction: column;

@@ -51,6 +51,7 @@ addCollection({
     upload: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3.75 15.25v2.5a2.5 2.5 0 0 0 2.5 2.5h11.5a2.5 2.5 0 0 0 2.5-2.5v-2.5M12 15.25V3.75M7.75 8L12 3.75L16.25 8"/>' },
     menu: { body: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4.25 6.75h15.5M4.25 12h15.5M4.25 17.25h15.5"/>' },
     "git-branch": { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><circle cx="6.75" cy="6.25" r="2.25"/><circle cx="6.75" cy="17.75" r="2.25"/><circle cx="17.25" cy="9.25" r="2.25"/><path d="M6.75 8.5v7m10.5-4v.75a4.5 4.5 0 0 1-4.5 4.5H9"/></g>' },
+    constellation: { body: '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"><circle cx="12" cy="12" r="2.5"/><circle cx="5.25" cy="6.5" r="1.75"/><circle cx="18.75" cy="6.5" r="1.75"/><circle cx="6.25" cy="18.25" r="1.75"/><circle cx="18.25" cy="17.75" r="1.75"/><path d="M6.75 7.75L10 10.25m7.25-2.5L14 10.25m-6.25 6.5l2.75-3.25m6.25 3L14 13.75"/></g>' },
   },
 });
 </script>

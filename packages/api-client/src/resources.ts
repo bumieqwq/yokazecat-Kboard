@@ -20,6 +20,7 @@ import type {
   GithubItemLinkDto,
   GithubSyncLogDto,
   GithubSyncResultDto,
+  GraphResponseDto,
   ImportPreviewDto,
   InboxResponseDto,
   ItemDetailDto,
@@ -523,6 +524,7 @@ export function createResources(transport: HttpTransport) {
     realtime: {
       createTicket: (projectId: string) =>
         transport.post<WsTicketDto>(`${projectBase(projectId)}/ws-ticket`),
+      createWorkspaceTicket: () => transport.post<WsTicketDto>("/api/v1/ws-ticket"),
     },
 
     export: {
@@ -603,6 +605,21 @@ export function createResources(transport: HttpTransport) {
       listLinks: (projectId: string, key?: string) =>
         transport.get<{ links: GithubItemLinkDto[] }>(
           `${projectBase(projectId)}/github/links${buildQuery({ key })}`,
+        ),
+    },
+
+    graph: {
+      get: (query?: {
+        projectId?: string | null;
+        includeArchived?: boolean;
+        refresh?: boolean;
+      }) =>
+        transport.get<GraphResponseDto>(
+          `/api/v1/graph${buildQuery({
+            projectId: query?.projectId ?? undefined,
+            includeArchived: query?.includeArchived ? "1" : undefined,
+            refresh: query?.refresh ? "1" : undefined,
+          })}`,
         ),
     },
   };

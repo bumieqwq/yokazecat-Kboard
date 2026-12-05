@@ -21,6 +21,7 @@ import type { AttachmentService } from "../services/attachment-service.js";
 import type { BulkService } from "../services/bulk-service.js";
 import type { TrashService } from "../services/trash-service.js";
 import type { DashboardService } from "../services/dashboard-service.js";
+import type { GraphService } from "../services/graph-service.js";
 import type { RecurringService } from "../services/recurring-service.js";
 import type { ExportService } from "../services/export-service.js";
 import type { GithubSyncService } from "../services/github-sync-service.js";
@@ -55,6 +56,7 @@ export const TOKENS = {
   bulkService: createServiceToken<BulkService>("mod.bulk.service"),
   trashService: createServiceToken<TrashService>("mod.trash.service"),
   dashboardService: createServiceToken<DashboardService>("mod.dashboard.service"),
+  graphService: createServiceToken<GraphService>("mod.graph.service"),
   recurringService: createServiceToken<RecurringService>("mod.recurring.service"),
   exportService: createServiceToken<ExportService>("mod.export.service"),
   githubSyncService: createServiceToken<GithubSyncService>("mod.github-sync.service"),

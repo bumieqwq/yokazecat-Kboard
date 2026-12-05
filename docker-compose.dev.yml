@@ -16,6 +16,7 @@ services:
       PORT: "3100"
       VITE_HOST: "0.0.0.0"
       VITE_PORT: "5173"
+      VITE_USE_POLLING: "true"
       VITE_API_TARGET: "http://127.0.0.1:3100"
       WORKSPACE_DIR: "/data/workspace"
       DISABLED_MODULES: "${DISABLED_MODULES:-}"

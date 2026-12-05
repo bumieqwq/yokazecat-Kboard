@@ -304,4 +304,32 @@ describe("WebSocket 实时通道", () => {
     });
     expect(response.statusCode).toBe(201);
   });
+
+  it("工作区通配频道 * 可签发票据并接收跨项目实时事件", async () => {
+    const c = await setup();
+    const ticketRes = await c.app.inject({
+      method: "POST",
+      url: "/api/v1/ws-ticket",
+      headers: { origin: c.origin },
+    });
+    expect(ticketRes.statusCode).toBe(200);
+    const token = (ticketRes.json() as { ticket: string }).ticket;
+
+    const wsClient = open(c, "*", token);
+    const welcome = await next(wsClient);
+    expect(welcome).toMatchObject({
+      type: "welcome",
+      payload: { projectId: "*", seq: 0 },
+    });
+
+    const eventPromise = next(wsClient);
+    await createItem(c);
+    const received = await eventPromise;
+    expect(received).toMatchObject({
+      type: "event",
+      projectId: c.pid,
+      seq: 1,
+      payload: { kind: "item.created", projectId: c.pid },
+    });
+  });
 });

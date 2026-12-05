@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
-export const APP_VERSION = "2.5.0";
+export const APP_VERSION = "2.6.4";
 
 /**
  * 条目类型。与数据模型 `items.kind` 的取值保持一致。
@@ -643,5 +643,26 @@ export const GithubSyncRequestSchema = z
     direction: z.enum(["pull", "push", "full"]).default("full"),
   })
   .strict();
+
+export const GRAPH_NODE_TYPES = ["project", "item"] as const;
+export type GraphNodeType = (typeof GRAPH_NODE_TYPES)[number];
+
+export const GRAPH_EDGE_KINDS = [
+  "belongs_to",
+  "parent_child",
+  "reference",
+  "project_related",
+] as const;
+export type GraphEdgeKind = (typeof GRAPH_EDGE_KINDS)[number];
+
+export const GraphQuerySchema = z
+  .object({
+    projectId: z.string().min(1).optional(),
+    includeArchived: z.enum(["0", "1"]).optional(),
+    refresh: z.enum(["0", "1"]).optional(),
+  })
+  .strict();
+
+export type GraphQuery = z.infer<typeof GraphQuerySchema>;
 
 export type Item = z.infer<typeof ItemSchema>;

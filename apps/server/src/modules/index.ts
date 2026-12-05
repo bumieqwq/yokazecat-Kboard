@@ -18,6 +18,7 @@ import { attachmentsModule } from "./attachments/index.js";
 import { bulkModule } from "./bulk/index.js";
 import { trashModule } from "./trash/index.js";
 import { dashboardModule } from "./dashboard/index.js";
+import { graphModule } from "./graph/index.js";
 import { recurringModule } from "./recurring/index.js";
 import { exportModule } from "./export/index.js";
 import { githubSyncModule } from "./github-sync/index.js";
@@ -49,6 +50,7 @@ export const BUILTIN_SERVER_MODULES: readonly ServerModule[] = [
   bulkModule,
   trashModule,
   dashboardModule,
+  graphModule,
   recurringModule,
   exportModule,
   githubSyncModule,

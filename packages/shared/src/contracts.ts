@@ -591,3 +591,85 @@ export interface GithubSyncResultDto {
   message: string;
   syncedAt: string;
 }
+
+export interface GraphProjectNodeDto {
+  id: string;
+  nodeType: "project";
+  projectId: string;
+  name: string;
+  keyPrefix: string;
+  color: string;
+  state: "active" | "archived";
+  archived: boolean;
+  itemCount: number;
+  openCount: number;
+  completedCount: number;
+  archivedItemCount: number;
+}
+
+export interface GraphItemNodeDto {
+  id: string;
+  nodeType: "item";
+  projectId: string;
+  projectName: string;
+  projectColor: string;
+  itemId: string;
+  key: string;
+  title: string;
+  kind: ItemKind;
+  statusId: string;
+  statusName: string;
+  statusCategory: StatusCategory;
+  priority: Priority;
+  sprintId: string | null;
+  releaseId: string | null;
+  labelIds: string[];
+  parentKey: string | null;
+  dueDate: string | null;
+  archived: boolean;
+  updatedAt: string;
+}
+
+export type GraphNodeDto = GraphProjectNodeDto | GraphItemNodeDto;
+
+export interface GraphEdgeDto {
+  id: string;
+  source: string;
+  target: string;
+  kind: import("./schema.js").GraphEdgeKind;
+  projectId: string | null;
+  archived: boolean;
+  label: string;
+}
+
+export interface GraphProjectSummaryDto {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  color: string;
+  state: "active" | "archived";
+  archived: boolean;
+  itemCount: number;
+  openCount: number;
+  completedCount: number;
+  statuses: Array<{ id: string; name: string; category: StatusCategory; color: string }>;
+  sprints: Array<{ id: string; name: string; status: string }>;
+  releases: Array<{ id: string; name: string; status: string }>;
+  labels: Array<{ id: string; name: string; color: string }>;
+}
+
+export interface GraphResponseDto {
+  scope: "workspace" | "project";
+  projects: GraphProjectSummaryDto[];
+  nodes: GraphNodeDto[];
+  edges: GraphEdgeDto[];
+  stats: {
+    projectCount: number;
+    itemCount: number;
+    edgeCount: number;
+    archivedProjectCount: number;
+    archivedItemCount: number;
+  };
+  truncated: boolean;
+  warnings: Array<{ projectId: string; projectName: string; reason: string }>;
+}

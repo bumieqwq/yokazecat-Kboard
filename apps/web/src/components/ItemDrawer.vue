@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
-import { NCountdown, useMessage } from "naive-ui";
+import { computed, h, ref, watch, type FunctionalComponent } from "vue";
+import { NCountdown, NDrawer, NDrawerContent, useMessage } from "naive-ui";
 import type { BoardColumn, CustomField, Item } from "../api/types";
 import { KboardError } from "../api/client";
 import { useItem } from "../composables/useItem";
@@ -18,12 +18,48 @@ const slaEnabled = computed(() => webModules.isEnabled("mod.sla"));
 const gitEnabled = computed(() => webModules.isEnabled("mod.git"));
 const recurringEnabled = computed(() => webModules.isEnabled("mod.recurring"));
 
-const props = defineProps<{ show: boolean; projectId: string; item: Item | null }>();
+const props = withDefaults(
+  defineProps<{ show: boolean; projectId: string; item: Item | null; embedded?: boolean }>(),
+  { embedded: false },
+);
 const emit = defineEmits<{
   (event: "update:show", value: boolean): void;
   (event: "changed"): void;
   (event: "navigate", key: string): void;
 }>();
+
+const DrawerShell: FunctionalComponent<{ show: boolean; embedded: boolean; hasItem: boolean }> = (
+  shellProps,
+  { slots },
+) => {
+  if (shellProps.embedded) {
+    if (!shellProps.show || !shellProps.hasItem) return null;
+    return h("div", { class: "kb-item-embedded", "data-testid": "item-drawer" }, [
+      slots.header ? h("div", { class: "kb-item-embedded-header" }, slots.header()) : null,
+      h("div", { class: "kb-item-embedded-body" }, slots.default?.()),
+    ]);
+  }
+  return h(
+    NDrawer,
+    {
+      "data-testid": "item-drawer",
+      show: shellProps.show,
+      width: "min(540px, 100vw)",
+      placement: "right",
+      "onUpdate:show": (value: boolean) => emit("update:show", value),
+      onKeydown: (event: KeyboardEvent) => {
+        if (event.key === "Escape") emit("update:show", false);
+      },
+    },
+    {
+      default: () =>
+        shellProps.hasItem
+          ? h(NDrawerContent, { closable: true }, { header: slots.header, default: slots.default })
+          : null,
+    },
+  );
+};
+DrawerShell.props = ["show", "embedded", "hasItem"];
 
 const data = useItem(props.projectId);
 const message = useMessage();
@@ -128,6 +164,7 @@ watch(
     if (data.error.value) message.error(data.error.value);
     syncFormFromDetail();
   },
+  { immediate: true },
 );
 
 const parentSelectOptions = computed(() => {
@@ -365,28 +402,22 @@ async function saveItemRecurring(): Promise<void> {
 </script>
 
 <template>
-  <n-drawer
-    data-testid="item-drawer"
-    :show="show"
-    width="min(540px, 100vw)"
-    placement="right"
-    @update:show="emit('update:show', $event)"
-    @keydown.esc="emit('update:show', false)"
-  >
-    <n-drawer-content v-if="item" closable>
-      <template #header>
-        <div class="drawer-heading">
-          <span class="drawer-key">{{ item.key }}</span>
-          <n-input
-            v-model:value="titleEdit"
-            size="small"
-            style="flex: 1; min-width: 0"
-            @blur="saveTitle"
-            @keydown.enter="($event.target as HTMLInputElement).blur()"
-          />
-          <n-tag v-if="saving" size="small" :bordered="false" type="info">保存中</n-tag>
-        </div>
-      </template>
+  <DrawerShell :show="show" :embedded="embedded" :has-item="Boolean(item)">
+    <template #header>
+      <div v-if="item" class="drawer-heading">
+        <span class="drawer-key">{{ item.key }}</span>
+        <n-input
+          v-model:value="titleEdit"
+          size="small"
+          style="flex: 1; min-width: 0"
+          @blur="saveTitle"
+          @keydown.enter="($event.target as HTMLInputElement).blur()"
+        />
+        <n-tag v-if="saving" size="small" :bordered="false" type="info">保存中</n-tag>
+      </div>
+    </template>
+
+    <template v-if="item">
 
       <n-alert
         v-if="formError || data.error.value"
@@ -797,8 +828,8 @@ async function saveItemRecurring(): Promise<void> {
           </div>
         </n-card>
       </n-space>
-    </n-drawer-content>
-  </n-drawer>
+    </template>
+  </DrawerShell>
 
   <n-modal
     :show="recurringModal"

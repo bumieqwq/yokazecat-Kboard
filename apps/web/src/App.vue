@@ -39,7 +39,7 @@
             </n-drawer>
             <n-layout class="app-content">
               <AppTopbar :is-mobile="isMobile" @open-mobile-nav="mobileNavOpen = true" />
-              <div class="app-main" :class="{ 'is-board': isBoardRoute }">
+              <div class="app-main" :class="{ 'is-board': isBoardRoute, 'is-graph': isGraphRoute }">
                 <RouterView :key="String(route.params.pid ?? route.path)" />
               </div>
               <CommandPalette :project-id="effectiveProjectId" :in-project-route="Boolean(routeProjectId)" />
@@ -78,6 +78,7 @@ const effectiveProjectId = computed(() => {
     : "";
 });
 const isBoardRoute = computed(() => route.name === "board");
+const isGraphRoute = computed(() => route.name === "workspace-graph");
 
 watch(
   routeProjectId,

@@ -85,32 +85,42 @@ export class RealtimeHub {
   }
 
   private publish(payload: DomainEvent): void {
-    const seq = this.currentSeq(payload.projectId) + 1;
-    this.sequences.set(payload.projectId, seq);
+    const ts = new Date().toISOString();
+    this.broadcastChannel(payload.projectId, payload, ts);
+    if (payload.projectId !== "*") {
+      this.broadcastChannel("*", payload, ts);
+    }
+  }
+
+  private broadcastChannel(channel: string, payload: DomainEvent, ts: string): void {
+    const seq = this.currentSeq(channel) + 1;
+    this.sequences.set(channel, seq);
     const envelope: RealtimeEnvelope = {
       v: 1,
       type: "event",
       seq,
-      ts: new Date().toISOString(),
+      ts,
       projectId: payload.projectId,
       payload,
     };
-    const buffer = this.buffers.get(payload.projectId) ?? [];
+    const buffer = this.buffers.get(channel) ?? [];
     buffer.push(envelope);
     if (buffer.length > this.bufferSize) buffer.shift();
-    this.buffers.set(payload.projectId, buffer);
+    this.buffers.set(channel, buffer);
     for (const connection of this.connections) {
       if (
-        connection.projectId !== payload.projectId ||
+        connection.projectId !== channel ||
         connection.socket.readyState !== connection.socket.OPEN
-      )
+      ) {
         continue;
-      if (connection.socket.bufferedAmount > MAX_BUFFERED_BYTES)
-        this.warn(payload.projectId);
+      }
+      if (connection.socket.bufferedAmount > MAX_BUFFERED_BYTES) {
+        this.warn(channel);
+      }
       try {
         connection.socket.send(JSON.stringify(envelope));
       } catch {
-        this.warn(payload.projectId);
+        this.warn(channel);
         this.connections.delete(connection);
       }
     }

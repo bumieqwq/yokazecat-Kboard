@@ -42,10 +42,12 @@ export function registerWebSocketServer(
         socket.close(TICKET_CLOSE_CODE, "ticket rejected");
         return;
       }
-      const project = registry.get(projectId);
-      if (!project || project.state === "missing") {
-        socket.close(PROJECT_CLOSE_CODE, "project unavailable");
-        return;
+      if (projectId !== "*") {
+        const project = registry.get(projectId);
+        if (!project || project.state === "missing") {
+          socket.close(PROJECT_CLOSE_CODE, "project unavailable");
+          return;
+        }
       }
 
       let lastMessageAt = Date.now();

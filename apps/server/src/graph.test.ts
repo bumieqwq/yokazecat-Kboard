@@ -1,0 +1,192 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { GraphResponseDto } from "@kboard/shared";
+import { openDatabase } from "./infra/database.js";
+import { createApp } from "./app.js";
+
+const dirs: string[] = [];
+
+function createFixture() {
+  const dir = mkdtempSync(join(tmpdir(), "kboard-graph-"));
+  dirs.push(dir);
+  const db = openDatabase(join(dir, "registry.db"));
+  const app = createApp({ registry: db, workspaceRoot: dir, logger: false });
+  return { dir, db, app };
+}
+
+afterEach(() => {
+  while (dirs.length > 0) {
+    const dir = dirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("mod.graph 跨项目 3D 星图聚合接口", () => {
+  it("聚合项目节点、父子任务、同项目与跨项目 #KEY 引用，并默认隐藏归档项目与归档任务", async () => {
+    const { db, app } = createFixture();
+    await app.ready();
+    try {
+      const p1 = (
+        await app.inject({
+          method: "POST",
+          url: "/api/v1/projects",
+          payload: { name: "星图核心", slug: "graph-core", keyPrefix: "CORE", color: "#39C5BB" },
+        })
+      ).json<{ project: { id: string } }>().project.id;
+
+      const p2 = (
+        await app.inject({
+          method: "POST",
+          url: "/api/v1/projects",
+          payload: { name: "星图扩展", slug: "graph-ext", keyPrefix: "EXT", color: "#5B8DEF" },
+        })
+      ).json<{ project: { id: string } }>().project.id;
+
+      const pArchived = (
+        await app.inject({
+          method: "POST",
+          url: "/api/v1/projects",
+          payload: { name: "历史归档项目", slug: "graph-old", keyPrefix: "OLD", color: "#8A8F98" },
+        })
+      ).json<{ project: { id: string } }>().project.id;
+
+      const parentKey = (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/projects/${p1}/items`,
+          payload: { title: "构建星图聚合引擎", kind: "feature", statusId: "started", priority: 2 },
+        })
+      ).json<{ item: { key: string } }>().item.key;
+
+      const childKey = (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/projects/${p1}/items`,
+          payload: {
+            title: "补齐引用边解析",
+            kind: "task",
+            statusId: "unstarted",
+            parentKey,
+          },
+        })
+      ).json<{ item: { key: string } }>().item.key;
+
+      const archivedItemKey = (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/projects/${p1}/items`,
+          payload: { title: "废弃方案草稿", kind: "doc", statusId: "backlog" },
+        })
+      ).json<{ item: { key: string } }>().item.key;
+
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/projects/${p1}/items/${archivedItemKey}/archive`,
+      });
+
+      const extItemKey = (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/projects/${p2}/items`,
+          payload: {
+            title: "接入主干星图数据",
+            kind: "story",
+            statusId: "started",
+            body: `强依赖主项目 #${parentKey} 与自身同级说明`,
+          },
+        })
+      ).json<{ item: { key: string } }>().item.key;
+
+      const extRefKey = (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/projects/${p2}/items`,
+          payload: {
+            title: "联调验证",
+            kind: "task",
+            body: `关联 #${extItemKey}`,
+          },
+        })
+      ).json<{ item: { key: string } }>().item.key;
+
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/projects/${pArchived}/items`,
+        payload: { title: "旧任务", kind: "chore" },
+      });
+      await app.inject({
+        method: "POST",
+        url: `/api/v1/projects/${pArchived}/archive`,
+      });
+
+      // 1. 默认全局总览：不含已归档项目与已归档任务
+      const resDefault = await app.inject({ method: "GET", url: "/api/v1/graph?refresh=1" });
+      expect(resDefault.statusCode).toBe(200);
+      const bodyDefault = resDefault.json<GraphResponseDto>();
+      expect(bodyDefault.scope).toBe("workspace");
+      expect(bodyDefault.projects.map((p) => p.id)).toEqual([p1, p2]);
+      expect(bodyDefault.stats.archivedProjectCount).toBe(1);
+      expect(bodyDefault.stats.archivedItemCount).toBe(1);
+
+      const nodeIdsDefault = new Set(bodyDefault.nodes.map((n) => n.id));
+      expect(nodeIdsDefault.has(`project:${p1}`)).toBe(true);
+      expect(nodeIdsDefault.has(`project:${p2}`)).toBe(true);
+      expect(nodeIdsDefault.has(`project:${pArchived}`)).toBe(false);
+      expect(nodeIdsDefault.has(`item:${p1}:${archivedItemKey}`)).toBe(false);
+
+      // 校验隶属边、父子边、同项目引用边、跨项目引用边及项目关联边
+      expect(
+        bodyDefault.edges.some(
+          (e) => e.kind === "belongs_to" && e.source === `project:${p1}` && e.target === `item:${p1}:${parentKey}`,
+        ),
+      ).toBe(true);
+      expect(
+        bodyDefault.edges.some(
+          (e) => e.kind === "parent_child" && e.source === `item:${p1}:${parentKey}` && e.target === `item:${p1}:${childKey}`,
+        ),
+      ).toBe(true);
+      expect(
+        bodyDefault.edges.some(
+          (e) => e.kind === "reference" && e.source === `item:${p2}:${extRefKey}` && e.target === `item:${p2}:${extItemKey}`,
+        ),
+      ).toBe(true);
+      expect(
+        bodyDefault.edges.some(
+          (e) => e.kind === "reference" && e.source === `item:${p2}:${extItemKey}` && e.target === `item:${p1}:${parentKey}`,
+        ),
+      ).toBe(true);
+      expect(bodyDefault.edges.some((e) => e.kind === "project_related")).toBe(true);
+
+      // 2. 开启显示已归档：同时包含归档项目和归档任务
+      const resArchived = await app.inject({
+        method: "GET",
+        url: "/api/v1/graph?includeArchived=1&refresh=1",
+      });
+      expect(resArchived.statusCode).toBe(200);
+      const bodyArchived = resArchived.json<GraphResponseDto>();
+      const nodeIdsArchived = new Set(bodyArchived.nodes.map((n) => n.id));
+      expect(nodeIdsArchived.has(`project:${pArchived}`)).toBe(true);
+      expect(nodeIdsArchived.has(`item:${p1}:${archivedItemKey}`)).toBe(true);
+      const archivedItemNode = bodyArchived.nodes.find((n) => n.id === `item:${p1}:${archivedItemKey}`);
+      expect(archivedItemNode?.archived).toBe(true);
+
+      // 3. 单项目模式：仅返回指定项目节点与元数据
+      const resSingle = await app.inject({
+        method: "GET",
+        url: `/api/v1/graph?projectId=${p1}&refresh=1`,
+      });
+      expect(resSingle.statusCode).toBe(200);
+      const bodySingle = resSingle.json<GraphResponseDto>();
+      expect(bodySingle.scope).toBe("project");
+      expect(bodySingle.projects).toHaveLength(1);
+      expect(bodySingle.projects[0]?.id).toBe(p1);
+      expect(bodySingle.nodes.every((n) => n.projectId === p1)).toBe(true);
+      expect(bodySingle.edges.every((e) => e.kind !== "project_related")).toBe(true);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
+});

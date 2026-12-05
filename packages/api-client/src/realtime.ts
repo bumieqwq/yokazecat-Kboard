@@ -24,6 +24,7 @@ export interface RealtimeClientOptions {
   onConnectedChange: (connected: boolean) => void;
   onSeq?: (seq: number) => void;
   onItemEvent: () => void;
+  matchEvent?: (payload: unknown) => boolean;
 }
 
 export interface RealtimeConnection {
@@ -77,9 +78,10 @@ export function createRealtimeConnection(options: RealtimeClientOptions): Realti
           lastSeq = Math.max(lastSeq, message.seq);
           options.onSeq?.(lastSeq);
         }
+        const matchesEvent = options.matchEvent ?? isItemEvent;
         if (
           message.type === "resync" ||
-          (message.type === "event" && isItemEvent(message.payload))
+          (message.type === "event" && matchesEvent(message.payload))
         ) {
           if (refreshTimer !== null) clearTimeout(refreshTimer);
           refreshTimer = setTimeout(() => {
