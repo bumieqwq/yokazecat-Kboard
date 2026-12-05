@@ -60,6 +60,17 @@ export class RegistryRepo {
     this.database.prepare("DELETE FROM projects WHERE id = ?").run(id);
   }
 
+  public deleteProjectCascade(id: string): void {
+    this.database.transaction(() => {
+      this.database
+        .prepare(
+          "DELETE FROM workspace_links WHERE source_project_id = ? OR target_project_id = ?",
+        )
+        .run(id, id);
+      this.database.prepare("DELETE FROM projects WHERE id = ?").run(id);
+    }).immediate();
+  }
+
   public setState(id: string, state: ProjectRecord["state"]): void {
     this.database
       .prepare("UPDATE projects SET state = ? WHERE id = ?")

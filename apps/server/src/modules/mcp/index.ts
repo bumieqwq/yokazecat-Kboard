@@ -32,6 +32,7 @@ export const mcpModule: ServerModule = {
       { warn: (fields, message) => ctx.kernel.logger.warn(fields, message) },
     );
     const backupService = ctx.services.optional(TOKENS.backupService);
+    const workspaceBackupService = ctx.services.optional(TOKENS.workspaceBackupService);
     const sprintService = ctx.services.optional(TOKENS.sprintService);
     const releaseService = ctx.services.optional(TOKENS.releaseService);
     const m5Service = ctx.services.optional(TOKENS.m5Service);
@@ -60,6 +61,15 @@ export const mcpModule: ServerModule = {
                 verify: (projectId, name) => backupService.verify(projectId, name),
                 preview: (projectId, name) => backupService.preview(projectId, name),
                 restore: (projectId, name, token) => backupService.restore(projectId, name, token),
+                ...(workspaceBackupService
+                  ? {
+                      workspaceList: () => workspaceBackupService.list(),
+                      workspaceExport: (includeAttachments = true) =>
+                        workspaceBackupService.export(includeAttachments, "mcp"),
+                      workspaceVerify: (name: string) => workspaceBackupService.verify(name),
+                      workspaceDelete: (name: string) => workspaceBackupService.delete(name),
+                    }
+                  : {}),
               },
             }
           : {}),

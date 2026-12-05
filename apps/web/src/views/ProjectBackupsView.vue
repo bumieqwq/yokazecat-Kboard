@@ -5,6 +5,7 @@ import type { DataTableColumns, DropdownOption } from "naive-ui";
 import { useRoute } from "vue-router";
 import { kbApi } from "../api";
 import type { BackupEntry, Project, RestorePreview } from "../api/types";
+import { triggerUrlDownload } from "../utils/fileDownload";
 import EmptyState from "../components/EmptyState.vue";
 
 const route = useRoute();
@@ -66,6 +67,7 @@ const backupColumns: DataTableColumns<BackupEntry> = [
     fixed: "right",
     render: (row) => {
       const options: DropdownOption[] = [
+        { label: "下载到本地", key: "download", props: { "data-testid": `backup-download-${row.name}` } as Record<string, unknown> },
         { label: "校验", key: "verify", props: { "data-testid": `backup-verify-${row.name}` } as Record<string, unknown> },
         { label: "恢复", key: "restore", props: { "data-testid": `backup-restore-${row.name}` } as Record<string, unknown> },
         { label: "删除", key: "delete", props: { "data-testid": `backup-delete-${row.name}` } as Record<string, unknown> },
@@ -77,6 +79,9 @@ const backupColumns: DataTableColumns<BackupEntry> = [
           options,
           disabled: Boolean(busyName.value),
           onSelect: (key: string) => {
+            if (key === "download") {
+              triggerUrlDownload(kbApi.backups.downloadUrl(pid.value, row.name), row.name);
+            }
             if (key === "verify") void verify(row);
             if (key === "restore") void previewRestore(row);
             if (key === "delete") {

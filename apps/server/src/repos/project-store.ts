@@ -1,6 +1,7 @@
 import { readdir, readFile, mkdir, rename, rm, lstat } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { DomainError, type ProjectManifest } from "@kboard/shared";
@@ -138,6 +139,48 @@ export class ProjectStore {
       join(absolutePath, "project.json"),
       `${JSON.stringify(manifest, null, 2)}\n`,
     );
+  }
+
+  /** 安全删除项目目录及同级恢复备份目录（先原子重命名再递归清理，避免半删）。 */
+  public async removeByPath(relativePath: string): Promise<void> {
+    const absolutePath = this.resolveInsideProjects(relativePath);
+    const slug = relativePath.split(/[\\/]/).at(-1) ?? "";
+    if (!SLUG_PATTERN.test(slug)) {
+      throw new DomainError("VALIDATION_FAILED", "项目 slug 格式无效", { field: "slug" });
+    }
+    try {
+      const details = await lstat(absolutePath);
+      if (details.isSymbolicLink() || !details.isDirectory()) {
+        throw new DomainError("VALIDATION_FAILED", "项目目录无效", { field: "path" });
+      }
+      const staging = join(this.paths.projectsRoot, `.deleting-${slug}-${randomUUID()}`);
+      await rename(absolutePath, staging);
+      await rm(staging, { recursive: true, force: true });
+    } catch (error: unknown) {
+      if (
+        !(
+          typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          error.code === "ENOENT"
+        )
+      ) {
+        throw error;
+      }
+    }
+    try {
+      const entries = await readdir(this.paths.projectsRoot, { withFileTypes: true });
+      const preRestorePrefix = `${slug}.pre-restore-`;
+      await Promise.all(
+        entries
+          .filter((entry) => entry.isDirectory() && entry.name.startsWith(preRestorePrefix))
+          .map((entry) =>
+            rm(join(this.paths.projectsRoot, entry.name), { recursive: true, force: true }),
+          ),
+      );
+    } catch {
+      // 忽略清理历史 pre-restore 目录时的非致命错误
+    }
   }
 
   public async openByPath(

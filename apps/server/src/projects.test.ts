@@ -323,4 +323,186 @@ describe("project scanner", () => {
 
     expect(performance.now() - start).toBeLessThan(1500);
   });
+
+  it("删除项目需名称二次确认，成功后清理目录、历史回滚目录、注册表和跨项目连线并释放 slug", async () => {
+    const { app, directory, registry } = await setup();
+    const alpha = (await create(app, { name: "Alpha Project", slug: "alpha" })).json().project as {
+      id: string;
+      name: string;
+    };
+    const beta = (await create(app, { name: "Beta Project", slug: "beta" })).json().project as {
+      id: string;
+      name: string;
+    };
+
+    // 制造同级 pre-restore 目录与跨项目连线
+    await mkdir(join(directory, "projects", "alpha.pre-restore-1700000000000"));
+    const linkRes = await app.inject({
+      method: "POST",
+      url: "/api/v1/graph/links",
+      payload: JSON.stringify({
+        sourceType: "project",
+        sourceProjectId: alpha.id,
+        targetType: "project",
+        targetProjectId: beta.id,
+        kind: "project_depends",
+      }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(linkRes.statusCode).toBe(201);
+
+    // 确认名不匹配被拒
+    const wrongConfirm = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/projects/${alpha.id}`,
+      payload: JSON.stringify({ confirmName: "Wrong Name" }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(wrongConfirm.statusCode).toBe(400);
+    expect(wrongConfirm.json().code).toBe("PROJECT_DELETE_CONFIRM_MISMATCH");
+
+    // 正常删除
+    const delRes = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/projects/${alpha.id}`,
+      payload: JSON.stringify({ confirmName: alpha.name }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(delRes.statusCode).toBe(200);
+    expect(delRes.json()).toEqual({
+      deleted: true,
+      projectId: alpha.id,
+      backupName: null,
+      vaultDeleted: false,
+    });
+
+    // 目录与 pre-restore 目录均已清除，注册表与跨项目连线已级联删除
+    const remainingDirs = await readdir(join(directory, "projects"));
+    expect(remainingDirs).toEqual(["beta"]);
+    expect(registry.prepare("SELECT * FROM projects WHERE id=?").get(alpha.id)).toBeUndefined();
+    expect(registry.prepare("SELECT * FROM workspace_links").all()).toHaveLength(0);
+
+    // 释放后的 slug 可重新创建
+    const recreated = await create(app, { name: "Alpha New", slug: "alpha" });
+    expect(recreated.statusCode).toBe(201);
+  });
+
+  it("删除项目前可向保险库留存备份，且能从保险库完整恢复", async () => {
+    const { app } = await setup();
+    const created = (await create(app, { name: "Vault Guard", slug: "vault-guard" })).json()
+      .project as { id: string; name: string };
+
+    const itemRes = await app.inject({
+      method: "POST",
+      url: `/api/v1/projects/${created.id}/items`,
+      payload: JSON.stringify({ title: "删除前待保护条目", kind: "task" }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(itemRes.statusCode).toBe(201);
+
+    // backupBeforeDelete 与 deleteVaultBackups 互斥
+    const conflict = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/projects/${created.id}`,
+      payload: JSON.stringify({
+        confirmName: created.name,
+        backupBeforeDelete: true,
+        deleteVaultBackups: true,
+      }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(conflict.statusCode).toBe(400);
+
+    // 删除前自动留存保险库
+    const deleted = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/projects/${created.id}`,
+      payload: JSON.stringify({
+        confirmName: created.name,
+        backupBeforeDelete: true,
+      }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(deleted.statusCode).toBe(200);
+    const body = deleted.json() as { backupName: string | null };
+    expect(body.backupName).toBeTruthy();
+
+    // 在保险库可见且可恢复为新项目
+    const vaultList = (
+      await app.inject({ method: "GET", url: "/api/v1/vault/backups" })
+    ).json() as { backups: Array<{ projectId: string; name: string; projectName: string | null }> };
+    expect(vaultList.backups).toHaveLength(1);
+    expect(vaultList.backups[0]?.projectName).toBe("Vault Guard");
+
+    const preview = (
+      await app.inject({
+        method: "POST",
+        url: "/api/v1/vault/restore/preview",
+        payload: JSON.stringify({
+          projectId: created.id,
+          backupName: body.backupName,
+        }),
+        headers: { "content-type": "application/json" },
+      })
+    ).json() as { token: string };
+
+    const restored = await app.inject({
+      method: "POST",
+      url: "/api/v1/vault/restore",
+      payload: JSON.stringify({
+        projectId: created.id,
+        backupName: body.backupName,
+        token: preview.token,
+        newName: "Vault Guard Restored",
+        slug: "vault-guard",
+      }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(restored.statusCode).toBe(201);
+    expect(restored.json().counts.items).toBe(1);
+  });
+
+  it("支持删除已归档或目录缺失项目，并可选择同步清理保险库", async () => {
+    const { app, directory } = await setup();
+    const archivedProj = (await create(app, { name: "Archived Proj", slug: "arch" })).json()
+      .project as { id: string; name: string };
+    await app.inject({
+      method: "POST",
+      url: `/api/v1/projects/${archivedProj.id}/backups`,
+      payload: JSON.stringify({ includeAttachments: true }),
+      headers: { "content-type": "application/json" },
+    });
+    await app.inject({ method: "POST", url: `/api/v1/projects/${archivedProj.id}/archive` });
+
+    const delArchived = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/projects/${archivedProj.id}`,
+      payload: JSON.stringify({
+        confirmName: archivedProj.name,
+        deleteVaultBackups: true,
+      }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(delArchived.statusCode).toBe(200);
+    expect(delArchived.json().vaultDeleted).toBe(true);
+    expect(
+      (await app.inject({ method: "GET", url: "/api/v1/vault/backups" })).json().backups,
+    ).toHaveLength(0);
+
+    const missingProj = (await create(app, { name: "Missing Proj", slug: "miss" })).json()
+      .project as { id: string; name: string };
+    await rm(join(directory, "projects", "miss"), { recursive: true, force: true });
+    await rescan(app);
+
+    const delMissing = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/projects/${missingProj.id}`,
+      payload: JSON.stringify({ confirmName: missingProj.name }),
+      headers: { "content-type": "application/json" },
+    });
+    expect(delMissing.statusCode).toBe(200);
+    expect(
+      (await app.inject({ method: "GET", url: "/api/v1/projects" })).json().projects,
+    ).toHaveLength(0);
+  });
 });

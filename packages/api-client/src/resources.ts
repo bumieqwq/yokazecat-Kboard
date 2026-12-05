@@ -37,6 +37,8 @@ import type {
   MilestoneDto,
   ModuleManifestDto,
   Priority,
+  ProjectDeleteInput,
+  ProjectDeleteResultDto,
   ProjectDto,
   RecurringFrequency,
   RecurringRuleDto,
@@ -50,8 +52,14 @@ import type {
   StatusCategory,
   ThroughputRowDto,
   TrashedItemDto,
+  VaultBackupEntryDto,
+  VaultRestorePreviewDto,
   VelocityRowDto,
+  WorkspaceBackupCreateResultDto,
+  WorkspaceBackupEntryDto,
+  WorkspaceBackupSummaryDto,
   WorkspaceLinkDto,
+  WorkspaceRestorePreviewDto,
   WsTicketDto,
 } from "@kboard/shared";
 import type { HttpTransport } from "./http.js";
@@ -95,6 +103,8 @@ export function createResources(transport: HttpTransport) {
         transport.patch<{ project: ProjectDto }>(projectBase(projectId), input),
       archive: (projectId: string) =>
         transport.post<{ archived: boolean }>(`${projectBase(projectId)}/archive`),
+      delete: (projectId: string, input: ProjectDeleteInput) =>
+        transport.delete<ProjectDeleteResultDto>(projectBase(projectId), input),
     },
 
     board: {
@@ -495,6 +505,8 @@ export function createResources(transport: HttpTransport) {
         transport.post<{ backup: BackupEntryDto }>(`${projectBase(projectId)}/backups`, {
           includeAttachments,
         }),
+      downloadUrl: (projectId: string, name: string) =>
+        transport.resolveUrl(`${projectBase(projectId)}/backups/${enc(name)}/download`),
       verify: (projectId: string, name: string) =>
         transport.post<unknown>(`${projectBase(projectId)}/backups/${enc(name)}/verify`),
       delete: (projectId: string, name: string) =>
@@ -509,6 +521,55 @@ export function createResources(transport: HttpTransport) {
           `${projectBase(projectId)}/restore`,
           input,
         ),
+    },
+
+    workspaceBackups: {
+      list: () =>
+        transport.get<{ backups: WorkspaceBackupEntryDto[] }>("/api/v1/backups/workspace"),
+      export: (includeAttachments = true) =>
+        transport.post<WorkspaceBackupCreateResultDto>("/api/v1/backups/workspace", {
+          includeAttachments,
+        }),
+      downloadUrl: (name: string) =>
+        transport.resolveUrl(`/api/v1/backups/workspace/${enc(name)}/download`),
+      verify: (name: string) =>
+        transport.post<{ ok: true; summary: WorkspaceBackupSummaryDto; projectCount: number }>(
+          `/api/v1/backups/workspace/${enc(name)}/verify`,
+        ),
+      delete: (name: string) =>
+        transport.delete<void>(`/api/v1/backups/workspace/${enc(name)}`),
+      previewRestore: (name: string) =>
+        transport.post<WorkspaceRestorePreviewDto>("/api/v1/backups/workspace/restore/preview", {
+          name,
+        }),
+      restore: (input: { name: string; token: string }) =>
+        transport.post<{
+          restored: true;
+          previousDirectory: string;
+          summary: WorkspaceBackupSummaryDto;
+        }>("/api/v1/backups/workspace/restore", input),
+    },
+
+    vault: {
+      list: (projectId?: string) =>
+        transport.get<{ backups: VaultBackupEntryDto[] }>(
+          `/api/v1/vault/backups${buildQuery({ projectId })}`,
+        ),
+      previewRestore: (input: { projectId: string; backupName: string }) =>
+        transport.post<VaultRestorePreviewDto>("/api/v1/vault/restore/preview", input),
+      restore: (input: {
+        projectId: string;
+        backupName: string;
+        token: string;
+        newName?: string;
+        slug?: string;
+      }) =>
+        transport.post<{ projectId: string; slug: string; counts: Record<string, number> }>(
+          "/api/v1/vault/restore",
+          input,
+        ),
+      delete: (projectId: string, name: string) =>
+        transport.delete<void>(`/api/v1/vault/backups/${enc(projectId)}/${enc(name)}`),
     },
 
     mcp: {

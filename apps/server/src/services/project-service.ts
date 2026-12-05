@@ -1,9 +1,12 @@
 import {
   DomainError,
+  type ProjectDeleteInput,
+  type ProjectDeleteResultDto,
   type ProjectManifest,
   type ProjectRecord,
 } from "@kboard/shared";
 import { createProjectId } from "../infra/id.js";
+import type { EventBus } from "../infra/event-bus.js";
 import type { ProjectInput, ProjectStore } from "../repos/project-store.js";
 import type { RegistryRepo } from "../repos/registry-repo.js";
 import type { ProjectDbRepo } from "../repos/project-db.js";
@@ -14,13 +17,25 @@ import {
   type ScanResult,
 } from "./project-scanner.js";
 
+export interface ProjectDeleteHooks {
+  backupBeforeDelete?(projectId: string): Promise<string>;
+  purgeVault?(projectId: string): Promise<boolean>;
+}
+
 export class ProjectService {
+  private deleteHooks: ProjectDeleteHooks = {};
+
   public constructor(
     private readonly registry: RegistryRepo,
     private readonly store: ProjectStore,
     private readonly projectDb: ProjectDbRepo,
     private readonly logger?: ProjectScanLogger,
+    private readonly bus?: EventBus,
   ) {}
+
+  public setDeleteHooks(hooks: ProjectDeleteHooks): void {
+    this.deleteHooks = { ...this.deleteHooks, ...hooks };
+  }
 
   public async initialize(): Promise<void> {
     await this.store.createWorkspaceFiles();
@@ -164,6 +179,71 @@ export class ProjectService {
     }
     this.projectDb.evict(id);
     this.registry.setState(id, "archived");
+  }
+
+  public async delete(
+    id: string,
+    input: ProjectDeleteInput,
+  ): Promise<ProjectDeleteResultDto> {
+    const project = this.registry.get(id);
+    if (!project) {
+      throw notFound();
+    }
+    if (input.confirmName.trim() !== project.name) {
+      throw new DomainError(
+        "PROJECT_DELETE_CONFIRM_MISMATCH",
+        "输入的项目名称与当前项目不一致，未执行删除",
+        { field: "confirmName" },
+      );
+    }
+    if (input.backupBeforeDelete && input.deleteVaultBackups) {
+      throw new DomainError(
+        "VALIDATION_FAILED",
+        "删除前留存保险库备份与同时清理保险库备份不能同时启用",
+        { field: "deleteVaultBackups" },
+      );
+    }
+
+    this.projectDb.assertAvailable(id);
+
+    let backupName: string | null = null;
+    if (input.backupBeforeDelete && project.state !== "missing") {
+      if (!this.deleteHooks.backupBeforeDelete) {
+        throw new DomainError(
+          "MODULE_DISABLED",
+          "备份模块未启用，无法执行删除前自动备份",
+          { field: "backupBeforeDelete" },
+        );
+      }
+      backupName = await this.deleteHooks.backupBeforeDelete(id);
+    }
+
+    const releaseLock = this.projectDb.lockForRestore(id);
+    try {
+      if (project.state !== "missing") {
+        await this.store.removeByPath(project.path);
+      }
+      this.registry.deleteProjectCascade(id);
+      let vaultDeleted = false;
+      if (input.deleteVaultBackups && this.deleteHooks.purgeVault) {
+        vaultDeleted = await this.deleteHooks.purgeVault(id);
+      }
+      const slug = project.path.split(/[\\/]/).at(-1) ?? "";
+      this.bus?.publish({
+        projectId: id,
+        kind: "project.deleted",
+        entityId: id,
+        data: { name: project.name, slug, backupName, vaultDeleted },
+      });
+      return {
+        deleted: true,
+        projectId: id,
+        backupName,
+        vaultDeleted,
+      };
+    } finally {
+      releaseLock();
+    }
   }
 
   public async rescan(): Promise<ScanResult> {

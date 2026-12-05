@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import {
   DomainError,
   ProjectCreateSchema,
+  ProjectDeleteSchema,
   ProjectPatchSchema,
   ProjectQuerySchema,
 } from "@kboard/shared";
@@ -62,6 +63,17 @@ export function registerProjectRoutes(
     async (request, reply) => {
       await service.archive(request.params.id);
       return reply.code(204).send();
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    "/api/v1/projects/:id",
+    async (request) => {
+      const parsed = ProjectDeleteSchema.safeParse(request.body);
+      if (!parsed.success) {
+        throw validationError(parsed.error.issues[0]?.path.join(".") || "body");
+      }
+      return service.delete(request.params.id, parsed.data);
     },
   );
 }

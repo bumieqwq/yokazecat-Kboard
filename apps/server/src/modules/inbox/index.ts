@@ -12,7 +12,12 @@ export const inboxModule: ServerModule = {
   dependsOn: ["core.projects", "mod.sla"],
   register(ctx) {
     const inboxRepo = new InboxRepo(ctx.kernel.projectDb);
-    const inboxService = new InboxService(ctx.kernel.registryRepo, inboxRepo, ctx.kernel.clock);
+    const inboxService = new InboxService(
+      ctx.kernel.registryRepo,
+      inboxRepo,
+      ctx.kernel.clock,
+      ctx.kernel.bus,
+    );
     ctx.services.provide(TOKENS.inboxRepo, inboxRepo);
     ctx.services.provide(TOKENS.inboxService, inboxService);
     ctx.registerRoutes((app) => {

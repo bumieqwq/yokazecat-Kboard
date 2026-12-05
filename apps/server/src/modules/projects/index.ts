@@ -18,6 +18,7 @@ export const projectsModule: ServerModule = {
       ctx.kernel.projectStore,
       ctx.kernel.projectDb,
       { warn: (details, message) => ctx.kernel.logger.warn(details, message) },
+      ctx.kernel.bus,
     );
     ctx.services.provide(TOKENS.projectService, projectService);
     ctx.registerRoutes((app) => {

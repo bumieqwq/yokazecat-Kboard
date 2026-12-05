@@ -67,4 +67,29 @@ describe("看板交互", () => {
     expect(window.localStorage.getItem("kb.currentProjectId")).toBeNull();
     spy.mockRestore();
   });
+
+  it("useProjects.remove 调用删除接口并清理选中项目与列表状态", async () => {
+    const store = useProjects();
+    store.projects.value = [
+      { id: "proj-del", name: "待删项目", path: "projects/del", state: "active", createdAt: "2026-01-01", lastOpenedAt: null },
+      { id: "proj-stay", name: "保留项目", path: "projects/stay", state: "active", createdAt: "2026-01-01", lastOpenedAt: null },
+    ];
+    store.setSelectedProjectId("proj-del");
+    const delSpy = vi.spyOn(kbApi.projects, "delete").mockResolvedValueOnce({
+      deleted: true,
+      projectId: "proj-del",
+      backupName: "del-backup.kbkp.zip",
+      vaultDeleted: false,
+    });
+
+    const result = await store.remove("proj-del", {
+      confirmName: "待删项目",
+      backupBeforeDelete: true,
+      deleteVaultBackups: false,
+    });
+    expect(result.deleted).toBe(true);
+    expect(store.selectedProjectId.value).toBe("");
+    expect(store.projects.value.map((p) => p.id)).toEqual(["proj-stay"]);
+    delSpy.mockRestore();
+  });
 });

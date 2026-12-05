@@ -42,10 +42,19 @@ export class VaultService {
     const entries = await this.vault.list(projectId);
     return { backups: entries.map((entry) => {
       const manifest = entry.manifest;
-      return { projectId: entry.projectId ?? (manifest?.project && typeof manifest.project === "object" && "id" in manifest.project ? manifest.project.id : projectId),
-        name: entry.name, slug: manifest?.project && typeof manifest.project === "object" && "slug" in manifest.project ? manifest.project.slug : null,
-        exportedAt: manifest?.exportedAt ?? null, counts: manifest?.counts ?? null, size: entry.size,
-        verified: entry.verified };
+      const projectMeta = manifest?.project && typeof manifest.project === "object"
+        ? (manifest.project as Record<string, unknown>)
+        : null;
+      return {
+        projectId: entry.projectId ?? (typeof projectMeta?.id === "string" ? projectMeta.id : projectId),
+        name: entry.name,
+        slug: typeof projectMeta?.slug === "string" ? projectMeta.slug : null,
+        projectName: typeof projectMeta?.name === "string" ? projectMeta.name : null,
+        exportedAt: manifest?.exportedAt ?? null,
+        counts: manifest?.counts ?? null,
+        size: entry.size,
+        verified: entry.verified,
+      };
     }) };
   }
 

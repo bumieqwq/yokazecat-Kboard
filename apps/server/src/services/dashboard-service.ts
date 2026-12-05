@@ -4,6 +4,7 @@ import type {
   DashboardTodayQuery,
 } from "@kboard/shared";
 import type { Clock } from "../infra/clock.js";
+import type { EventBus } from "../infra/event-bus.js";
 import type { RegistryRepo } from "../repos/registry-repo.js";
 import type { ProjectStore } from "../repos/project-store.js";
 import type { DashboardRepo } from "../repos/dashboard-repo.js";
@@ -24,7 +25,14 @@ export class DashboardService {
     private readonly store: ProjectStore,
     private readonly repo: DashboardRepo,
     private readonly clock: Clock,
-  ) {}
+    bus?: EventBus,
+  ) {
+    bus?.subscribe((event) => {
+      if (event.kind === "project.deleted" || event.kind === "workspace.restored") {
+        this.cache.clear();
+      }
+    });
+  }
 
   public today(query: DashboardTodayQuery): DashboardTodayDto {
     const { refresh, ...filters } = query;

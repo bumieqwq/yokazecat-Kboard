@@ -59,6 +59,7 @@ export class BackupService {
     exportedBy = "user",
   ): Promise<Record<string, unknown>> {
     this.projects.assertAvailable(projectId);
+    this.projects.withConnection(projectId, () => undefined);
     const working = await this.store.prepareWorkDirectory(projectId);
     const snapshot = join(working.directory, "project.db");
     const archiveTemp = join(working.directory, "archive.tmp");
@@ -168,6 +169,16 @@ export class BackupService {
   public async delete(projectId: string, name: string): Promise<void> {
     this.projects.assertAvailable(projectId);
     await this.store.remove(projectId, name);
+  }
+
+  public async resolveDownload(
+    projectId: string,
+    name: string,
+  ): Promise<{ path: string; size: number; name: string }> {
+    this.projects.assertAvailable(projectId);
+    const path = await this.store.resolveBackup(projectId, name);
+    const details = await stat(path);
+    return { path, size: details.size, name };
   }
 
   public async preview(

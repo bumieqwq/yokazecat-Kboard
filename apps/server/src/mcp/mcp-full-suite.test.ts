@@ -916,4 +916,76 @@ describe("MCP 全套 20 工具全动作真实集成测试", () => {
     const serialized = JSON.stringify(allAudit);
     expect(serialized).not.toContain(writer.plain);
   });
+
+  it("验证 kb_project.delete 与 kb_backup.workspace.* 权限与执行闭环", async () => {
+    const env = await createEnv();
+    const mcp = env.container.mcpToolService!;
+    const writer = await issueVerified(env, "ws-writer", "write", "*");
+    const admin = await issueVerified(env, "ws-admin", "admin", "*");
+
+    const created = (await mcp.call(
+      "kb_project",
+      { action: "create", name: "待删项目", slug: "to-delete" },
+      writer.verified,
+    )) as { project: { id: string; name: string } };
+    const pid = created.project.id;
+    const scopedAdmin = await issueVerified(env, "scoped-admin", "admin", [pid]);
+
+    // 工作区全量备份拒绝非 * 范围令牌
+    await expect(
+      mcp.call("kb_backup", { action: "workspace.export" }, scopedAdmin.verified),
+    ).rejects.toMatchObject({ code: "FORBIDDEN_PROJECT" });
+
+    // write + * 令牌可执行 workspace.export / list / verify，但不能 workspace.delete
+    const exported = (await mcp.call(
+      "kb_backup",
+      { action: "workspace.export", includeAttachments: true },
+      writer.verified,
+    )) as { name: string; summary: { projectCount: number } };
+    expect(exported.summary.projectCount).toBe(1);
+
+    const list = (await mcp.call(
+      "kb_backup",
+      { action: "workspace.list" },
+      writer.verified,
+    )) as Array<{ name: string }>;
+    expect(list.some((entry) => entry.name === exported.name)).toBe(true);
+
+    const verified = (await mcp.call(
+      "kb_backup",
+      { action: "workspace.verify", name: exported.name },
+      writer.verified,
+    )) as { ok: true };
+    expect(verified.ok).toBe(true);
+
+    await expect(
+      mcp.call("kb_backup", { action: "workspace.delete", name: exported.name }, writer.verified),
+    ).rejects.toMatchObject({ code: "FORBIDDEN_SCOPE" });
+
+    const delBackup = (await mcp.call(
+      "kb_backup",
+      { action: "workspace.delete", name: exported.name },
+      admin.verified,
+    )) as { deleted: true };
+    expect(delBackup.deleted).toBe(true);
+
+    // kb_project delete 需要 admin + * 且 confirmName 匹配
+    await expect(
+      mcp.call("kb_project", { action: "delete", projectId: pid, confirmName: "待删项目" }, writer.verified),
+    ).rejects.toMatchObject({ code: "FORBIDDEN_SCOPE" });
+    await expect(
+      mcp.call("kb_project", { action: "delete", projectId: pid, confirmName: "待删项目" }, scopedAdmin.verified),
+    ).rejects.toMatchObject({ code: "FORBIDDEN_PROJECT" });
+    await expect(
+      mcp.call("kb_project", { action: "delete", projectId: pid, confirmName: "错误名称" }, admin.verified),
+    ).rejects.toMatchObject({ code: "PROJECT_DELETE_CONFIRM_MISMATCH" });
+
+    const delProject = (await mcp.call(
+      "kb_project",
+      { action: "delete", projectId: pid, confirmName: "待删项目", backupBeforeDelete: true },
+      admin.verified,
+    )) as { deleted: true; backupName: string | null };
+    expect(delProject.deleted).toBe(true);
+    expect(delProject.backupName).toBeTruthy();
+  });
 });

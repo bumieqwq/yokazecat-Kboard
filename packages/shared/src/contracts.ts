@@ -43,6 +43,13 @@ export interface ProjectDto {
   keyPrefix?: string;
 }
 
+export interface ProjectDeleteResultDto {
+  deleted: true;
+  projectId: string;
+  backupName: string | null;
+  vaultDeleted: boolean;
+}
+
 export interface LabelDto {
   id: string;
   name: string;
@@ -348,6 +355,86 @@ export interface RestorePreviewDto {
   backup: Record<string, number>;
   current: Record<string, number>;
   warnings: string[];
+}
+
+export interface WorkspaceBackupSummaryDto {
+  projectCount: number;
+  activeProjectCount: number;
+  archivedProjectCount: number;
+  skippedMissingCount: number;
+  totalItems: number;
+  totalComments: number;
+  totalLabels: number;
+  totalChecklistItems: number;
+  totalActivities: number;
+  totalAttachments: number;
+}
+
+export interface WorkspaceBackupProjectEntryDto {
+  id: string;
+  name: string;
+  slug: string;
+  state: "active" | "archived";
+  keyPrefix: string;
+  schemaVersion: number;
+  counts: Record<string, number>;
+}
+
+export interface WorkspaceBackupSkippedProjectDto {
+  id: string;
+  name: string;
+  path: string;
+  reason: string;
+}
+
+export interface WorkspaceBackupEntryDto {
+  name: string;
+  size: number;
+  exportedAt: string | null;
+  exportedBy: string | null;
+  includeAttachments: boolean;
+  summary: WorkspaceBackupSummaryDto | null;
+  projects: WorkspaceBackupProjectEntryDto[];
+  skippedProjects: WorkspaceBackupSkippedProjectDto[];
+  verified: boolean;
+}
+
+export interface WorkspaceBackupCreateResultDto {
+  name: string;
+  size: number;
+  exportedAt: string;
+  includeAttachments: boolean;
+  summary: WorkspaceBackupSummaryDto;
+  projects: WorkspaceBackupProjectEntryDto[];
+  skippedProjects: WorkspaceBackupSkippedProjectDto[];
+}
+
+export interface WorkspaceRestorePreviewDto {
+  token: string;
+  backup: WorkspaceBackupSummaryDto;
+  current: WorkspaceBackupSummaryDto;
+  projects: WorkspaceBackupProjectEntryDto[];
+  currentProjects: Array<{ id: string; name: string; slug: string; state: "active" | "missing" | "archived" }>;
+  warnings: string[];
+}
+
+export interface VaultBackupEntryDto {
+  projectId: string;
+  name: string;
+  slug: string | null;
+  projectName: string | null;
+  exportedAt: string | null;
+  counts: Record<string, number> | null;
+  size: number;
+  verified: boolean;
+}
+
+export interface VaultRestorePreviewDto {
+  token: string;
+  manifest: { name: string; slug: string; keyPrefix: string };
+  counts: Record<string, number>;
+  suggested: { name: string; slug: string };
+  conflicts: string[];
 }
 
 export interface InboxBugDto {

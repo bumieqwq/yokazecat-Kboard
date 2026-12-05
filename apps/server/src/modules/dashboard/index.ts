@@ -16,6 +16,7 @@ export const dashboardModule: ServerModule = {
       ctx.kernel.projectStore,
       new DashboardRepo(ctx.kernel.projectDb),
       ctx.kernel.clock,
+      ctx.kernel.bus,
     );
     ctx.services.provide(TOKENS.dashboardService, service);
     ctx.registerRoutes((app) => {

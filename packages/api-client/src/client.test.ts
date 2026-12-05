@@ -58,4 +58,52 @@ describe("@kboard/api-client", () => {
       "ws://127.0.0.1:5173/ws?projectId=p1",
     );
   });
+
+  it("supports project delete body, workspace backups, vault, and download URLs", async () => {
+    const calls: Array<{ url: string; method: string; body?: string }> = [];
+    const client = createKboardClient({
+      baseUrl: "http://127.0.0.1:3100",
+      fetcher: async (url, init) => {
+        calls.push({
+          url,
+          method: init?.method ?? "GET",
+          ...(typeof init?.body === "string" ? { body: init.body } : {}),
+        });
+        return jsonResponse({ ok: true });
+      },
+    });
+
+    await client.projects.delete("p1", {
+      confirmName: "Alpha",
+      backupBeforeDelete: true,
+      deleteVaultBackups: false,
+    });
+    await client.workspaceBackups.export(true);
+    await client.workspaceBackups.list();
+    await client.vault.list();
+
+    expect(calls[0]).toEqual({
+      url: "http://127.0.0.1:3100/api/v1/projects/p1",
+      method: "DELETE",
+      body: JSON.stringify({
+        confirmName: "Alpha",
+        backupBeforeDelete: true,
+        deleteVaultBackups: false,
+      }),
+    });
+    expect(calls[1]).toEqual({
+      url: "http://127.0.0.1:3100/api/v1/backups/workspace",
+      method: "POST",
+      body: JSON.stringify({ includeAttachments: true }),
+    });
+    expect(client.workspaceBackups.downloadUrl("kboard-full-20261205-120000-12345678.kbwkp.zip")).toBe(
+      "http://127.0.0.1:3100/api/v1/backups/workspace/kboard-full-20261205-120000-12345678.kbwkp.zip/download",
+    );
+    expect(client.backups.downloadUrl("p1", "alpha.kbkp.zip")).toBe(
+      "http://127.0.0.1:3100/api/v1/projects/p1/backups/alpha.kbkp.zip/download",
+    );
+
+    const mismatch = mapProblem(400, { code: "PROJECT_DELETE_CONFIRM_MISMATCH" });
+    expect(mismatch.message).toContain("名称");
+  });
 });

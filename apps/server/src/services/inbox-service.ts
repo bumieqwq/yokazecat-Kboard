@@ -1,5 +1,6 @@
 import type { InboxQuery } from "@kboard/shared";
 import type { Clock } from "../infra/clock.js";
+import type { EventBus } from "../infra/event-bus.js";
 import type { InboxRepo, InboxRow } from "../repos/inbox-repo.js";
 import type { RegistryRepo } from "../repos/registry-repo.js";
 import { projectSla } from "./sla-service.js";
@@ -28,7 +29,18 @@ const TTL_MS = 5_000;
 
 export class InboxService {
   private readonly cache = new Map<string, CacheEntry>();
-  public constructor(private readonly registry: RegistryRepo, private readonly repo: InboxRepo, private readonly clock: Clock) {}
+  public constructor(
+    private readonly registry: RegistryRepo,
+    private readonly repo: InboxRepo,
+    private readonly clock: Clock,
+    bus?: EventBus,
+  ) {
+    bus?.subscribe((event) => {
+      if (event.kind === "project.deleted" || event.kind === "workspace.restored") {
+        this.cache.clear();
+      }
+    });
+  }
 
   public list(query: InboxQuery): InboxResult {
     const { refresh, ...filters } = query;

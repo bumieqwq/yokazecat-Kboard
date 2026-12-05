@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
-export const APP_VERSION = "2.7.1";
+export const APP_VERSION = "2.8.0";
 
 /**
  * 条目类型。与数据模型 `items.kind` 的取值保持一致。
@@ -134,6 +134,7 @@ export const DOMAIN_ERROR_CODES = {
   ITEM_NOT_FOUND: "ITEM_NOT_FOUND",
   PROJECT_NOT_FOUND: "PROJECT_NOT_FOUND",
   PROJECT_SLUG_TAKEN: "PROJECT_SLUG_TAKEN",
+  PROJECT_DELETE_CONFIRM_MISMATCH: "PROJECT_DELETE_CONFIRM_MISMATCH",
   ITEM_VERSION_CONFLICT: "ITEM_VERSION_CONFLICT",
   VALIDATION_FAILED: "VALIDATION_FAILED",
   MIGRATION_SEQUENCE_GAP: "MIGRATION_SEQUENCE_GAP",
@@ -380,6 +381,35 @@ export const ProjectPatchSchema = z
     git: z
       .object({ enabled: z.boolean(), repoPath: z.string().nullable() })
       .optional(),
+  })
+  .strict();
+
+export const ProjectDeleteSchema = z
+  .object({
+    confirmName: z.string().trim().min(1).max(100),
+    backupBeforeDelete: z.boolean().default(false),
+    deleteVaultBackups: z.boolean().default(false),
+  })
+  .strict();
+
+export type ProjectDeleteInput = z.infer<typeof ProjectDeleteSchema>;
+
+export const WorkspaceBackupCreateSchema = z
+  .object({
+    includeAttachments: z.boolean().default(true),
+  })
+  .strict();
+
+export const WorkspaceRestorePreviewSchema = z
+  .object({
+    name: z.string().min(1),
+  })
+  .strict();
+
+export const WorkspaceRestoreExecuteSchema = z
+  .object({
+    name: z.string().min(1),
+    token: z.string().min(1),
   })
   .strict();
 

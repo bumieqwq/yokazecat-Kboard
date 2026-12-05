@@ -1,6 +1,6 @@
 import { computed, ref } from "vue";
 import { kbApi } from "../api";
-import type { Project } from "../api/types";
+import type { Project, ProjectDeleteInput, ProjectDeleteResult } from "../api/types";
 
 const CURRENT_PROJECT_STORAGE_KEY = "kb.currentProjectId";
 
@@ -59,6 +59,27 @@ export function useProjects() {
     return result.project;
   }
 
+  async function remove(projectId: string, input: ProjectDeleteInput): Promise<ProjectDeleteResult> {
+    const result = await kbApi.projects.delete(projectId, input);
+    if (selectedProjectId.value === projectId) {
+      clearSelectedProjectId();
+    }
+    try {
+      const raw = window.localStorage.getItem("kboard-project-colors");
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        if (projectId in parsed) {
+          delete parsed[projectId];
+          window.localStorage.setItem("kboard-project-colors", JSON.stringify(parsed));
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    projects.value = projects.value.filter((project) => project.id !== projectId);
+    return result;
+  }
+
   return {
     projects,
     active,
@@ -70,5 +91,6 @@ export function useProjects() {
     clearSelectedProjectId,
     load,
     create,
+    remove,
   };
 }

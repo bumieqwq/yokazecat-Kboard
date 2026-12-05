@@ -57,6 +57,10 @@ export const MCP_INPUT_SCHEMA = z.object({
   dry_run: z.boolean().optional(),
   keys: z.array(z.string()).optional(),
   changes: z.record(z.string(), z.unknown()).optional(),
+  confirmName: z.string().optional(),
+  backupBeforeDelete: z.boolean().optional(),
+  deleteVaultBackups: z.boolean().optional(),
+  includeAttachments: z.boolean().optional(),
 }).passthrough();
 
 export function createMcpServer(tools: McpToolService, token: VerifiedMcpToken | null): McpServer {
@@ -68,7 +72,11 @@ export function createMcpServer(tools: McpToolService, token: VerifiedMcpToken |
         description,
         inputSchema: MCP_INPUT_SCHEMA,
         annotations: {
-          destructiveHint: name === "kb_bulk" || name === "kb_item" || name === "kb_backup",
+          destructiveHint:
+            name === "kb_bulk" ||
+            name === "kb_item" ||
+            name === "kb_backup" ||
+            name === "kb_project",
         },
       },
       async (input) => {

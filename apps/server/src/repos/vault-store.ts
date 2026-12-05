@@ -106,6 +106,13 @@ export class VaultStore {
     await Promise.all(entries.slice(keep).map((entry) => this.remove(projectId, entry.name)));
   }
 
+  public async removeProject(projectId: string): Promise<boolean> {
+    const directory = await this.projectDirectory(projectId, false);
+    if (!directory) return false;
+    await rm(directory, { recursive: true, force: true });
+    return true;
+  }
+
   private async projectDirectory(projectId: string, create: boolean): Promise<string | undefined> {
     validateProjectId(projectId);
     const root = join(this.paths.root, "_backups");

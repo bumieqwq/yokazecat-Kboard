@@ -20,6 +20,30 @@ const ALLOWED_ROOTS = new Set([
   "project.db",
   "README.md",
 ]);
+const WORKSPACE_ALLOWED_ROOTS = new Set([
+  "manifest.json",
+  "workspace.json",
+  "registry.db",
+  "README.md",
+]);
+const WORKSPACE_PROJECT_ENTRY_PATTERN =
+  /^projects\/[a-z0-9-]{1,64}\/(?:project\.json|project\.db|attachments\/.+)$/;
+
+export interface ZipPolicy {
+  allowEntry(name: string): boolean;
+  requiredEntries: readonly string[];
+}
+
+export const PROJECT_ZIP_POLICY: ZipPolicy = {
+  allowEntry: (name) => ALLOWED_ROOTS.has(name) || name.startsWith("attachments/"),
+  requiredEntries: ["manifest.json", "project.json", "project.db", "README.md"],
+};
+
+export const WORKSPACE_ZIP_POLICY: ZipPolicy = {
+  allowEntry: (name) =>
+    WORKSPACE_ALLOWED_ROOTS.has(name) || WORKSPACE_PROJECT_ENTRY_PATTERN.test(name),
+  requiredEntries: ["manifest.json", "workspace.json", "registry.db", "README.md"],
+};
 
 export interface ZipEntrySource {
   name: string;
@@ -30,6 +54,7 @@ export interface ZipEntrySource {
 export async function writeZip(
   filename: string,
   entries: ZipEntrySource[],
+  policy: ZipPolicy = PROJECT_ZIP_POLICY,
 ): Promise<void> {
   const limits = getLimits();
   if (entries.length > limits.entries) throw invalid("备份条目过多");
@@ -62,7 +87,7 @@ export async function writeZip(
   });
   try {
     for (const entry of entries) {
-      validateEntryName(entry.name);
+      validateEntryName(entry.name, policy);
       const size = (await stat(entry.filename)).size;
       total += size;
       if (size > limits.fileBytes || total > limits.bytes)
@@ -102,6 +127,7 @@ export async function writeZip(
 export async function extractZip(
   filename: string,
   destination: string,
+  policy: ZipPolicy = PROJECT_ZIP_POLICY,
 ): Promise<string[]> {
   const limits = getLimits();
   const names: string[] = [];
@@ -111,7 +137,7 @@ export async function extractZip(
   await mkdir(destination, { recursive: false });
   const unzip = new Unzip((file) => {
     try {
-      validateEntryName(file.name);
+      validateEntryName(file.name, policy);
       names.push(file.name);
       if (names.length > limits.entries) throw invalid("备份条目过多");
       unzip.register(file.compression === 0 ? UnzipPassThrough : UnzipInflate);
@@ -194,7 +220,7 @@ export async function extractZip(
     unzip.push(new Uint8Array(), true);
     await Promise.all(pending);
     if (failure) throw failure;
-    validateRequiredEntries(names);
+    validateRequiredEntries(names, policy);
     return names;
   } catch (error: unknown) {
     await rm(destination, { recursive: true, force: true });
@@ -202,7 +228,10 @@ export async function extractZip(
   }
 }
 
-export function validateEntryName(name: string): void {
+export function validateEntryName(
+  name: string,
+  policy: ZipPolicy = PROJECT_ZIP_POLICY,
+): void {
   if (
     !name ||
     /[\u0000-\u001f\u007f]/.test(name) ||
@@ -213,17 +242,12 @@ export function validateEntryName(name: string): void {
   ) {
     throw invalid("备份包含不安全的条目路径");
   }
-  if (!ALLOWED_ROOTS.has(name) && !name.startsWith("attachments/"))
+  if (!policy.allowEntry(name))
     throw invalid("备份包含不允许的条目");
 }
 
-function validateRequiredEntries(names: string[]): void {
-  for (const required of [
-    "manifest.json",
-    "project.json",
-    "project.db",
-    "README.md",
-  ]) {
+function validateRequiredEntries(names: string[], policy: ZipPolicy): void {
+  for (const required of policy.requiredEntries) {
     if (!names.includes(required)) throw invalid(`备份缺少 ${required}`);
   }
   if (new Set(names).size !== names.length) throw invalid("备份包含重复条目");

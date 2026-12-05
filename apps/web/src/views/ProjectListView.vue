@@ -1,17 +1,25 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { useMessage } from "naive-ui";
+import { useMessage, type DropdownOption } from "naive-ui";
 import { useRouter } from "vue-router";
+import { kbApi } from "../api";
 import type { Project } from "../api/types";
 import { useProjects } from "../composables/useProjects";
 import { contrastForeground } from "../composables/colorContrast";
+import { webModules } from "../modules";
+import { triggerUrlDownload } from "../utils/fileDownload";
+import DeleteProjectModal from "../components/DeleteProjectModal.vue";
 import EmptyState from "../components/EmptyState.vue";
 
 const router = useRouter();
 const message = useMessage();
 const data = useProjects();
+const backupsEnabled = computed(() => webModules.isEnabled("mod.backups"));
 
 const showCreate = ref(false);
+const deleteTarget = ref<Project | null>(null);
+const showDelete = ref(false);
+const fullBackupRunning = ref(false);
 const name = ref("");
 const slug = ref("");
 const prefix = ref("");
@@ -96,6 +104,68 @@ function openProject(project: Project): void {
   }
   void router.push(`/projects/${project.id}/board`);
 }
+
+function projectMenuOptions(project: Project): DropdownOption[] {
+  const options: DropdownOption[] = [];
+  if (project.state !== "missing") {
+    options.push({
+      label: "项目设置",
+      key: "settings",
+    });
+    if (backupsEnabled.value) {
+      options.push({
+        label: "备份与恢复",
+        key: "backups",
+      });
+    }
+    options.push({ type: "divider", key: "divider-danger" });
+  }
+  options.push({
+    label: "删除项目",
+    key: "delete",
+    props: {
+      style: "color: var(--n-color-error, #d03050)",
+      "data-testid": `project-menu-delete-${project.id}`,
+    } as Record<string, unknown>,
+  });
+  return options;
+}
+
+function handleProjectAction(project: Project, key: string): void {
+  if (key === "settings") {
+    void router.push(`/projects/${project.id}/settings`);
+    return;
+  }
+  if (key === "backups") {
+    void router.push(`/projects/${project.id}/backups`);
+    return;
+  }
+  if (key === "delete") {
+    deleteTarget.value = project;
+    showDelete.value = true;
+  }
+}
+
+async function runOneClickFullBackup(): Promise<void> {
+  if (fullBackupRunning.value) return;
+  fullBackupRunning.value = true;
+  try {
+    const created = await kbApi.workspaceBackups.export(true);
+    triggerUrlDownload(kbApi.workspaceBackups.downloadUrl(created.name), created.name);
+    message.success(
+      `全量备份已完成（涵盖 ${created.summary.projectCount} 个项目、${created.summary.totalItems} 个条目），已开始下载`,
+    );
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "全量备份失败，请稍后重试");
+  } finally {
+    fullBackupRunning.value = false;
+  }
+}
+
+async function handleProjectDeleted(): Promise<void> {
+  deleteTarget.value = null;
+  await data.load();
+}
 </script>
 
 <template>
@@ -104,6 +174,20 @@ function openProject(project: Project): void {
       <n-page-header title="项目" subtitle="管理和查看本地项目">
         <template #extra>
           <n-flex align="center" :size="10" wrap>
+            <n-tooltip v-if="backupsEnabled">
+              <template #trigger>
+                <n-button
+                  data-testid="quick-workspace-backup-button"
+                  secondary
+                  aria-label="一键全量备份"
+                  :loading="fullBackupRunning"
+                  @click="runOneClickFullBackup"
+                >
+                  <template #icon><KbIcon name="iconoven:database-backup" :size="16" /></template>一键全量备份
+                </n-button>
+              </template>
+              打包全部项目与工作区数据并下载完整 ZIP 备份
+            </n-tooltip>
             <n-tooltip>
               <template #trigger>
                 <n-button secondary aria-label="刷新项目列表" :loading="data.loading.value" @click="data.load()">
@@ -161,6 +245,23 @@ function openProject(project: Project): void {
                   </n-ellipsis>
                   <n-text v-if="project.keyPrefix" depth="3" class="item-key">{{ project.keyPrefix }}</n-text>
                 </n-flex>
+                <div @click.stop @keydown.stop>
+                  <n-dropdown
+                    trigger="click"
+                    :options="projectMenuOptions(project)"
+                    @select="(key: string) => handleProjectAction(project, key)"
+                  >
+                    <n-button
+                      quaternary
+                      circle
+                      size="small"
+                      :data-testid="`project-card-menu-${project.id}`"
+                      :aria-label="`项目 ${project.name} 更多操作`"
+                    >
+                      <template #icon><KbIcon name="iconoven:more-horizontal" :size="16" /></template>
+                    </n-button>
+                  </n-dropdown>
+                </div>
               </n-flex>
               <n-flex class="project-card-meta" align="center" justify="space-between" :size="8">
                 <n-flex align="center" :size="6">
@@ -204,9 +305,26 @@ function openProject(project: Project): void {
                 <n-avatar :size="36" :style="projectIconStyle(project)">
                   <KbIcon name="iconoven:folder-open" :size="20" />
                 </n-avatar>
-                <n-ellipsis :line-clamp="1" tooltip>
+                <n-ellipsis :line-clamp="1" tooltip style="flex: 1; min-width: 0">
                   <n-text strong style="font-size: 15px">{{ project.name }}</n-text>
                 </n-ellipsis>
+                <div @click.stop @keydown.stop>
+                  <n-dropdown
+                    trigger="click"
+                    :options="projectMenuOptions(project)"
+                    @select="(key: string) => handleProjectAction(project, key)"
+                  >
+                    <n-button
+                      quaternary
+                      circle
+                      size="small"
+                      :data-testid="`project-card-menu-${project.id}`"
+                      :aria-label="`项目 ${project.name} 更多操作`"
+                    >
+                      <template #icon><KbIcon name="iconoven:more-horizontal" :size="16" /></template>
+                    </n-button>
+                  </n-dropdown>
+                </div>
               </n-flex>
               <n-flex class="project-card-meta" align="center" :size="8">
                 <n-tag size="small" :bordered="false">已归档</n-tag>
@@ -256,6 +374,12 @@ function openProject(project: Project): void {
           </n-space>
         </n-form>
       </n-modal>
+
+      <DeleteProjectModal
+        v-model:show="showDelete"
+        :project="deleteTarget"
+        @deleted="handleProjectDeleted"
+      />
     </n-space>
   </n-layout-content>
 </template>

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useMessage } from "naive-ui";
-import { useRoute } from "vue-router";
+import { useRoute, useRouter } from "vue-router";
 import { kbApi } from "../api";
-import type { AutomationActionType as ActionType, AutomationRule, CustomField, FieldType, ItemKind, ItemTemplate } from "../api/types";
+import type { AutomationActionType as ActionType, AutomationRule, CustomField, FieldType, ItemKind, ItemTemplate, Project } from "../api/types";
 import { webModules } from "../modules";
+import DeleteProjectModal from "../components/DeleteProjectModal.vue";
 import EmptyState from "../components/EmptyState.vue";
 import GithubSyncTabPanel from "../components/GithubSyncTabPanel.vue";
 import RecurringTabPanel from "../components/RecurringTabPanel.vue";
@@ -13,11 +14,14 @@ interface RuleCondition { field: string; op: string; value: string }
 interface RuleActionForm { type: ActionType; field: string; value: string }
 
 const route = useRoute();
+const router = useRouter();
 const message = useMessage();
 const pid = computed(() => String(route.params.pid));
 const recurringEnabled = computed(() => webModules.isEnabled("mod.recurring"));
 const githubSyncEnabled = computed(() => webModules.isEnabled("mod.github-sync"));
-const activeTab = ref<"fields" | "automation" | "recurring" | "github">("fields");
+const activeTab = ref<"fields" | "automation" | "recurring" | "github" | "danger">("fields");
+const currentProject = ref<Project | null>(null);
+const deleteProjectOpen = ref(false);
 const fields = ref<CustomField[]>([]);
 const rules = ref<AutomationRule[]>([]);
 const templates = ref<ItemTemplate[]>([]);
@@ -104,12 +108,14 @@ async function load(): Promise<void> {
   loading.value = true;
   loadError.value = "";
   try {
-    const [fieldData, ruleData, templateData, boardData] = await Promise.all([
+    const [projectData, fieldData, ruleData, templateData, boardData] = await Promise.all([
+      kbApi.projects.get(pid.value).catch(() => null),
       kbApi.fields.list(pid.value),
       kbApi.automation.list(pid.value),
       kbApi.templates.list(pid.value),
       kbApi.board.get(pid.value).catch(() => ({ columns: [] })),
     ]);
+    currentProject.value = projectData?.project ?? null;
     fields.value = fieldData.fields;
     rules.value = ruleData.rules;
     templates.value = templateData.templates;
@@ -404,6 +410,10 @@ function dateOnly(timestamp: number): string {
   const date = new Date(timestamp);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
+
+async function handleProjectDeleted(): Promise<void> {
+  await router.push("/");
+}
 </script>
 
 <template>
@@ -610,7 +620,45 @@ function dateOnly(timestamp: number): string {
           <template #tab><span data-testid="settings-github-tab">GitHub 同步</span></template>
           <GithubSyncTabPanel :project-id="pid" />
         </n-tab-pane>
+
+        <n-tab-pane name="danger">
+          <template #tab><span data-testid="settings-danger-tab">项目维护与删除</span></template>
+          <n-space vertical :size="16" style="padding-top: 8px">
+            <n-card>
+              <template #header>
+                <div class="card-header-stack">
+                  <span class="card-header-title">删除项目</span>
+                  <n-text depth="3" class="card-header-sub">永久移除本地项目目录、SQLite 数据库与附件，并清理关联的跨项目连线。</n-text>
+                </div>
+              </template>
+              <n-flex align="center" justify="space-between" :size="16" wrap>
+                <n-space vertical :size="4">
+                  <n-text strong>{{ currentProject?.name ?? "当前项目" }}</n-text>
+                  <n-text depth="3" style="font-size: 13px">
+                    删除前可选择向保险库留存一份完整快照，以便误删后在「全量备份 → 项目保险库」恢复。
+                  </n-text>
+                </n-space>
+                <n-button
+                  data-testid="settings-delete-project-button"
+                  type="error"
+                  secondary
+                  :disabled="!currentProject"
+                  @click="deleteProjectOpen = true"
+                >
+                  <template #icon><KbIcon name="iconoven:trash" :size="16" /></template>
+                  删除此项目
+                </n-button>
+              </n-flex>
+            </n-card>
+          </n-space>
+        </n-tab-pane>
       </n-tabs>
+
+      <DeleteProjectModal
+        v-model:show="deleteProjectOpen"
+        :project="currentProject"
+        @deleted="handleProjectDeleted"
+      />
 
       <n-modal :show="fieldModal" preset="card" :title="editField ? '编辑字段' : '新建字段'" class="settings-modal" :mask-closable="!fieldSaving" @update:show="fieldModal = $event">
         <n-form @submit.prevent="saveField">

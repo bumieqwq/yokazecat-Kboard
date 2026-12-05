@@ -12,6 +12,7 @@ import type { SettingsService } from "../services/settings-service.js";
 import type { BackupService } from "../services/backup-service.js";
 import type { BackupScheduler } from "../services/backup-scheduler.js";
 import type { VaultService } from "../services/vault-service.js";
+import type { WorkspaceBackupService } from "../services/workspace-backup-service.js";
 import type { FieldService } from "../services/field-service.js";
 import type { AutomationService } from "../services/automation-service.js";
 import type { SearchService } from "../services/search-service.js";
@@ -76,6 +77,7 @@ export interface ServicesContainer {
   backupService: BackupService | undefined;
   backupScheduler: BackupScheduler | undefined;
   vaultService: VaultService | undefined;
+  workspaceBackupService: WorkspaceBackupService | undefined;
   fieldService: FieldService | undefined;
   automationService: AutomationService | undefined;
   sprintService: SprintService | undefined;
@@ -132,6 +134,7 @@ export function createServicesContainer(options: ContainerOptions): ServicesCont
     backupService: services.optional(TOKENS.backupService),
     backupScheduler: services.optional(TOKENS.backupScheduler),
     vaultService: services.optional(TOKENS.vaultService),
+    workspaceBackupService: services.optional(TOKENS.workspaceBackupService),
     fieldService: services.optional(TOKENS.fieldService),
     automationService: services.optional(TOKENS.automationService),
     sprintService: services.optional(TOKENS.sprintService),

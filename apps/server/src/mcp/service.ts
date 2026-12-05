@@ -29,12 +29,22 @@ export interface McpServices {
   sprints?: SprintService | undefined; releases?: ReleaseService | undefined; m5?: M5Service | undefined; views: ViewService;
   fields?: FieldService | undefined;
   relations?: RelationService | undefined;
-  backups?: { list(projectId: string): Promise<unknown>; export(projectId: string): Promise<unknown>; verify(projectId: string, name: string): Promise<unknown>; preview(projectId: string, name: string): Promise<unknown>; restore(projectId: string, name: string, token: string): Promise<unknown> } | undefined;
+  backups?: {
+    list(projectId: string): Promise<unknown>;
+    export(projectId: string): Promise<unknown>;
+    verify(projectId: string, name: string): Promise<unknown>;
+    preview(projectId: string, name: string): Promise<unknown>;
+    restore(projectId: string, name: string, token: string): Promise<unknown>;
+    workspaceList?(): Promise<unknown>;
+    workspaceExport?(includeAttachments?: boolean): Promise<unknown>;
+    workspaceVerify?(name: string): Promise<unknown>;
+    workspaceDelete?(name: string): Promise<void>;
+  } | undefined;
   reports?: Pick<ReportService, "sla"> | undefined;
   attachments?: { list(projectId: string, itemKey: string): unknown; upload(projectId: string, itemKey: string, input: { name: string; mime: string; data: Buffer }): Promise<unknown>; delete(projectId: string, attachmentId: string): Promise<{ name: string; size: number }> } | undefined;
   git?: { sync(projectId: string): Promise<unknown>; commits(projectId: string, key: string): unknown; status(projectId: string): Promise<unknown> } | undefined;
 }
-export interface McpInput { action?: string; projectId?: string; id?: string; attachmentId?: string; key?: string; parentKey?: string | null; name?: string; mime?: string; data?: string; slug?: string; icon?: string; color?: string; title?: string; kind?: string; statusId?: string; version?: number; body?: string; content?: string; query?: string; filters?: Record<string, unknown>; priority?: number; severity?: number | null; estimatePts?: number | null; labelIds?: string[]; labelId?: string; sprintId?: string | null; releaseId?: string | null; startDate?: string | null; endDate?: string | null; targetDate?: string | null; goal?: string | null; dueDate?: string | null; from?: string; to?: string; type?: string; options?: string[]; required?: boolean; position?: number; status?: string; done?: boolean; dry_run?: boolean; keys?: string[]; changes?: Record<string, unknown>; [key: string]: unknown }
+export interface McpInput { action?: string; projectId?: string; id?: string; attachmentId?: string; key?: string; parentKey?: string | null; name?: string; mime?: string; data?: string; slug?: string; icon?: string; color?: string; title?: string; kind?: string; statusId?: string; version?: number; body?: string; content?: string; query?: string; filters?: Record<string, unknown>; priority?: number; severity?: number | null; estimatePts?: number | null; labelIds?: string[]; labelId?: string; sprintId?: string | null; releaseId?: string | null; startDate?: string | null; endDate?: string | null; targetDate?: string | null; goal?: string | null; dueDate?: string | null; from?: string; to?: string; type?: string; options?: string[]; required?: boolean; position?: number; status?: string; done?: boolean; dry_run?: boolean; keys?: string[]; changes?: Record<string, unknown>; confirmName?: string; backupBeforeDelete?: boolean; deleteVaultBackups?: boolean; includeAttachments?: boolean; [key: string]: unknown }
 export class McpToolService {
   public constructor(
     private readonly services: McpServices,
@@ -73,6 +83,20 @@ export class McpToolService {
         if (action === "create") { const result = await this.services.projects.create({ name: required(input.name, "name"), slug: required(input.slug, "slug"), icon: input.icon ?? "iconoven:folder-open", color: input.color ?? "#39C5BB", git: { enabled: false, repoPath: null } }); ok = true; target = result.project.id; return result; }
         if (action === "update") { const result = await this.services.projects.patch(required(input.projectId, "projectId"), { ...(input.name ? { name: input.name } : {}), ...(input.icon ? { icon: input.icon } : {}), ...(input.color ? { color: input.color } : {}) }); ok = true; return result; }
         if (action === "archive") { await this.services.projects.archive(required(input.projectId, "projectId")); ok = true; return { archived: true }; }
+        if (action === "delete") {
+          if (token?.scope !== "admin") throw new DomainError("FORBIDDEN_SCOPE", "删除项目要求 admin 令牌", { field: "scope" });
+          if (token.projects !== "*") throw new DomainError("FORBIDDEN_PROJECT", "删除项目要求 workspace 范围令牌", { field: "projectId" });
+          const pid = required(input.projectId, "projectId");
+          const confirmName = required(typeof input.confirmName === "string" ? input.confirmName : undefined, "confirmName");
+          const result = await this.services.projects.delete(pid, {
+            confirmName,
+            backupBeforeDelete: input.backupBeforeDelete === true,
+            deleteVaultBackups: input.deleteVaultBackups === true,
+          });
+          target = pid;
+          ok = true;
+          return result;
+        }
         if (action === "rescan") { if (token?.scope !== "admin") throw new DomainError("FORBIDDEN_SCOPE", "项目重扫要求 admin 令牌", { field: "scope" }); const result = await this.services.projects.rescan(); ok = true; return result; }
       }
       if (tool === "kb_item") {
@@ -352,6 +376,37 @@ export class McpToolService {
         if (action === "delete") { const deleted = await this.services.attachments.delete(pid, required(input.attachmentId ?? input.id, "attachmentId")); target = deleted.name; attachmentAudit = deleted; ok = true; return { deleted: true }; }
       }
       if (tool === "kb_backup" && this.services.backups) {
+        if (action?.startsWith("workspace.")) {
+          if (token && token.projects !== "*") {
+            throw new DomainError("FORBIDDEN_PROJECT", "工作区全量备份要求 workspace 范围令牌", { field: "projectId" });
+          }
+          if (action === "workspace.list" && this.services.backups.workspaceList) {
+            const result = await this.services.backups.workspaceList();
+            ok = true;
+            return result;
+          }
+          if (action === "workspace.export" && this.services.backups.workspaceExport) {
+            const includeAttachments = input.includeAttachments !== false;
+            const result = await this.services.backups.workspaceExport(includeAttachments);
+            ok = true;
+            return result;
+          }
+          if (action === "workspace.verify" && this.services.backups.workspaceVerify) {
+            const name = required(typeof input.backupName === "string" ? input.backupName : input.name, "name");
+            const result = await this.services.backups.workspaceVerify(name);
+            target = name;
+            ok = true;
+            return result;
+          }
+          if (action === "workspace.delete" && this.services.backups.workspaceDelete) {
+            if (token?.scope !== "admin") throw new DomainError("FORBIDDEN_SCOPE", "删除工作区全量备份要求 admin 令牌", { field: "scope" });
+            const name = required(typeof input.backupName === "string" ? input.backupName : input.name, "name");
+            await this.services.backups.workspaceDelete(name);
+            target = name;
+            ok = true;
+            return { deleted: true, name };
+          }
+        }
         const pid = required(projectId, "projectId");
         if (action === "list") { const result = await this.services.backups.list(pid); ok = true; return result; }
         if (action === "export") { const result = await this.services.backups.export(pid); ok = true; return result; }
@@ -427,4 +482,4 @@ function redactAuditValue(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !/body|token|path|secret|authorization|changes|filters|data/i.test(key)).map(([key, nested]) => [key, redactAuditValue(nested)]));
 }
 function redactAuditString(value: string | null): string | null { return value?.replace(/kb_[a-f0-9]{12}_[a-f0-9]{32}/gi, "[redacted]") ?? null; }
-function isWrite(tool: McpToolName, action: string | null): boolean { return ["create", "update", "move", "archive", "delete", "upload", "export", "restore", "sync", "start", "complete", "release", "add", "toggle", "remove", "rescan", "set_labels", "set_sprint", "set_release", "set_parent", "bulk_update", "milestone.create", "milestone.update", "milestone.delete", "label.create", "label.update", "label.delete", "field.create", "field.update", "field.delete"].includes(action ?? "") || tool === "kb_bulk"; }
+function isWrite(tool: McpToolName, action: string | null): boolean { return ["create", "update", "move", "archive", "delete", "upload", "export", "restore", "sync", "start", "complete", "release", "add", "toggle", "remove", "rescan", "set_labels", "set_sprint", "set_release", "set_parent", "bulk_update", "milestone.create", "milestone.update", "milestone.delete", "label.create", "label.update", "label.delete", "field.create", "field.update", "field.delete", "workspace.export", "workspace.delete"].includes(action ?? "") || tool === "kb_bulk"; }

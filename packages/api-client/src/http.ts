@@ -24,6 +24,12 @@ export class KboardError extends Error {
 const KNOWN_ERROR_MESSAGES: Readonly<Record<string, string>> = {
   ITEM_VERSION_CONFLICT: "条目已被修改，请刷新后重试",
   PROJECT_SLUG_TAKEN: "项目标识已存在，请更换后重试",
+  PROJECT_DELETE_CONFIRM_MISMATCH: "输入的项目名称与当前项目不一致，未执行删除",
+  PROJECT_BUSY: "项目或工作区正在维护中，请稍后重试",
+  BACKUP_INVALID: "备份文件格式无效或已损坏",
+  BACKUP_HASH_MISMATCH: "备份文件校验哈希不匹配，可能已被篡改或损坏",
+  RESTORE_TOKEN_INVALID: "恢复令牌无效或已过期，请重新执行预演",
+  VAULT_BACKUP_NOT_FOUND: "保险库备份不存在或已被删除",
   VALIDATION_FAILED: "提交内容不符合要求，请检查后重试",
   ITEM_NOT_FOUND: "条目不存在，请刷新看板",
   PROJECT_NOT_FOUND: "项目不存在，请返回项目列表",
@@ -64,7 +70,7 @@ export interface HttpTransport {
   post<T>(path: string, body?: unknown): Promise<T>;
   upload<T>(path: string, form: FormData): Promise<T>;
   patch<T>(path: string, body: unknown): Promise<T>;
-  delete<T>(path: string): Promise<T>;
+  delete<T>(path: string, body?: unknown): Promise<T>;
 }
 
 export function createHttpTransport(options: KboardClientOptions = {}): HttpTransport {
@@ -119,7 +125,11 @@ export function createHttpTransport(options: KboardClientOptions = {}): HttpTran
       request<T>(path, { method: "POST", body: form }),
     patch: <T>(path: string, body: unknown) =>
       request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
-    delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+    delete: <T>(path: string, body?: unknown) =>
+      request<T>(path, {
+        method: "DELETE",
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      }),
   };
 }
 

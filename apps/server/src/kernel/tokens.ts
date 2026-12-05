@@ -30,6 +30,7 @@ import type { GitService } from "../services/git-service.js";
 import type { BackupService } from "../services/backup-service.js";
 import type { BackupScheduler } from "../services/backup-scheduler.js";
 import type { VaultService } from "../services/vault-service.js";
+import type { WorkspaceBackupService } from "../services/workspace-backup-service.js";
 import type { McpTokenService } from "../services/mcp-token-service.js";
 import type { McpToolService } from "../mcp/service.js";
 import type { AgentChangeService } from "../services/agent-change-service.js";
@@ -66,6 +67,7 @@ export const TOKENS = {
   backupService: createServiceToken<BackupService>("mod.backups.service"),
   backupScheduler: createServiceToken<BackupScheduler>("mod.backups.scheduler"),
   vaultService: createServiceToken<VaultService>("mod.backups.vault"),
+  workspaceBackupService: createServiceToken<WorkspaceBackupService>("mod.backups.workspace"),
   mcpTokenService: createServiceToken<McpTokenService>("mod.mcp.tokens"),
   mcpToolService: createServiceToken<McpToolService>("mod.mcp.tools"),
   agentChangeService: createServiceToken<AgentChangeService>("mod.mcp.agentChanges"),
