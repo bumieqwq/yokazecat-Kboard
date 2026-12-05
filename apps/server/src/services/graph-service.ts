@@ -8,9 +8,15 @@ import type {
   GraphResponseDto,
 } from "@kboard/shared";
 import type { Clock } from "../infra/clock.js";
+import type { EventBus } from "../infra/event-bus.js";
 import type { RegistryRepo } from "../repos/registry-repo.js";
 import type { ProjectStore } from "../repos/project-store.js";
-import type { GraphRepo, GraphRepoItemRow } from "../repos/graph-repo.js";
+import type {
+  GraphRepo,
+  GraphRepoExplicitRelationRow,
+  GraphRepoItemRow,
+} from "../repos/graph-repo.js";
+import type { RelationService } from "./relation-service.js";
 
 interface CacheEntry {
   at: number;
@@ -27,9 +33,17 @@ interface CollectedProjectData {
   gitRepoPath: string | null;
   items: GraphRepoItemRow[];
   references: Array<{ sourceKey: string; targetKey: string; archived: boolean }>;
+  explicitRelations: GraphRepoExplicitRelationRow[];
   archivedItemCount: number;
   summary: GraphProjectSummaryDto;
 }
+
+const EXPLICIT_KIND_LABEL: Record<"blocks" | "relates_to" | "duplicates" | "project_depends", string> = {
+  blocks: "阻塞",
+  relates_to: "关联",
+  duplicates: "重复",
+  project_depends: "项目依赖",
+};
 
 const TTL_MS = 5_000;
 const MAX_TOTAL_NODES = 2_500;
@@ -51,7 +65,17 @@ export class GraphService {
     private readonly store: ProjectStore,
     private readonly repo: GraphRepo,
     private readonly clock: Clock,
-  ) {}
+    private readonly relations?: RelationService,
+    bus?: EventBus,
+  ) {
+    bus?.subscribe(() => {
+      this.cache.clear();
+    });
+  }
+
+  public invalidateCache(): void {
+    this.cache.clear();
+  }
 
   public getGraph(query: GraphQuery): GraphResponseDto {
     const includeArchived = query.includeArchived === "1";
@@ -120,6 +144,7 @@ export class GraphService {
           gitRepoPath: opened.manifest.git.enabled ? normalizePath(opened.manifest.git.repoPath) : null,
           items: snapshot.items,
           references: snapshot.references,
+          explicitRelations: snapshot.explicitRelations,
           archivedItemCount: snapshot.archivedItemCount,
           summary,
         });
@@ -288,6 +313,76 @@ export class GraphService {
           archived: project.archived || ref.archived,
           label: `引用 #${ref.targetKey}`,
         });
+      }
+
+      for (const rel of project.explicitRelations) {
+        if (!keySet.has(rel.sourceKey) || !keySet.has(rel.targetKey)) continue;
+        const srcId = itemNodeId(project.id, rel.sourceKey);
+        const tgtId = itemNodeId(project.id, rel.targetKey);
+        if (!includedItemIds.has(srcId) || !includedItemIds.has(tgtId)) continue;
+        addEdge({
+          id: `explicit:proj:${rel.id}`,
+          source: srcId,
+          target: tgtId,
+          kind: rel.kind,
+          projectId: project.id,
+          archived: project.archived || rel.archived,
+          label: EXPLICIT_KIND_LABEL[rel.kind],
+          explicit: true,
+          relationId: rel.id,
+          relationScope: "project",
+          ...(rel.note ? { note: rel.note } : {}),
+        });
+      }
+    }
+
+    // 工作区显式跨项目连线（项目间依赖/关联 与 跨项目条目阻塞/关联/重复）
+    if (this.relations && !projectIdFilter) {
+      const projectById = new Map(collected.map((p) => [p.id, p]));
+      const itemArchivedById = new Map(allItemNodes.map((n) => [n.id, n.archived]));
+      for (const link of this.relations.listWorkspaceLinks()) {
+        if (link.sourceType === "project" && link.targetType === "project") {
+          const srcProj = projectById.get(link.sourceProjectId);
+          const tgtProj = projectById.get(link.targetProjectId);
+          if (!srcProj || !tgtProj) continue;
+          addEdge({
+            id: `explicit:ws:${link.id}`,
+            source: projectNodeId(srcProj.id),
+            target: projectNodeId(tgtProj.id),
+            kind: link.kind,
+            projectId: null,
+            archived: srcProj.archived || tgtProj.archived,
+            label: link.kind === "project_depends" ? "项目依赖" : "项目关联",
+            explicit: true,
+            relationId: link.id,
+            relationScope: "workspace",
+            ...(link.note ? { note: link.note } : {}),
+          });
+          continue;
+        }
+        if (
+          link.sourceType === "item" &&
+          link.targetType === "item" &&
+          link.sourceItemKey &&
+          link.targetItemKey
+        ) {
+          const srcId = itemNodeId(link.sourceProjectId, link.sourceItemKey);
+          const tgtId = itemNodeId(link.targetProjectId, link.targetItemKey);
+          if (!includedItemIds.has(srcId) || !includedItemIds.has(tgtId)) continue;
+          addEdge({
+            id: `explicit:ws:${link.id}`,
+            source: srcId,
+            target: tgtId,
+            kind: link.kind,
+            projectId: null,
+            archived: Boolean(itemArchivedById.get(srcId) || itemArchivedById.get(tgtId)),
+            label: `跨项目${EXPLICIT_KIND_LABEL[link.kind]}`,
+            explicit: true,
+            relationId: link.id,
+            relationScope: "workspace",
+            ...(link.note ? { note: link.note } : {}),
+          });
+        }
       }
     }
 

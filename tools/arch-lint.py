@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """轻量架构门禁校验（无第三方依赖，stdlib only）。
 
-校验项（对照 项目分层架构 与界面契约）：
+校验项（对照项目分层架构与界面契约）：
   1. 后端 L2 services 禁止依赖 Fastify 或 L3 接入层（http/ws/mcp/modules）
   2. 后端 L3 http 路由禁止直接依赖 L1 repos
   3. 后端 L1 repos 禁止反向依赖 L2 services 或 L3 接入层

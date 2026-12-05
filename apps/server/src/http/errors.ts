@@ -64,6 +64,9 @@ const STATUS_BY_CODE: Readonly<Record<DomainErrorCode, number>> = {
   EXPORT_IMPORT_EMPTY: 400,
   GITHUB_NOT_CONFIGURED: 400,
   GITHUB_API_FAILED: 502,
+  RELATION_CYCLE: 409,
+  RELATION_EXISTS: 409,
+  RELATION_NOT_FOUND: 404,
 };
 
 function isClientError(status: number): boolean {

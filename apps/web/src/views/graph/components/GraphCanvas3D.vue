@@ -19,6 +19,7 @@ import { HologramAssetPool } from "../hologramAssets";
 import { buildHologramNode, type HoloSpinTarget } from "../hologramNodes";
 import {
   checkWebGLAvailable,
+  createCentripetalForce,
   createHologramLights,
   createStarfieldBackdrop,
   disposeObject3D,
@@ -36,6 +37,7 @@ const props = defineProps<{
   nodes: readonly GraphNode[];
   edges: readonly GraphEdge[];
   degreeById: ReadonlyMap<string, number>;
+  blockedNodeIds: ReadonlySet<string>;
   highlight: HighlightState;
   expandedProjectIds: ReadonlySet<string>;
   colorBy: GraphColorBy;
@@ -44,6 +46,7 @@ const props = defineProps<{
   bloomEnabled: boolean;
   showItemLabels: boolean;
   animateMotion: boolean;
+  rightInset: number;
 }>();
 
 const emit = defineEmits<{
@@ -88,6 +91,8 @@ interface ActiveEdgeVisualMaterials {
 let currentNodes: Graph3DNode[] = [];
 let currentLinks: Graph3DLink[] = [];
 let lastTopologyKey = "";
+let lastVisualSig = "";
+let simulationFrozen = false;
 const posCache = graphSession.posCache3D;
 const spinnersByNode = new Map<string, HoloSpinTarget[]>();
 const activeLinkMaterials = new Map<GraphEdgeKind, ActiveEdgeVisualMaterials>();
@@ -97,11 +102,24 @@ const ACTIVE_EDGE_HEX: Readonly<Record<GraphEdgeKind, { dark: string; light: str
   parent_child: { dark: "#5EEAD4", light: "#0D9488" },
   reference: { dark: "#FCD34D", light: "#D97706" },
   project_related: { dark: "#C4B5FD", light: "#7C3AED" },
+  blocks: { dark: "#FDA4AF", light: "#E11D48" },
+  relates_to: { dark: "#7DD3FC", light: "#0284C7" },
+  duplicates: { dark: "#F9A8D4", light: "#DB2777" },
+  project_depends: { dark: "#D8B4FE", light: "#7C3AED" },
 };
 
 function initActiveLinkMaterials(): void {
   if (!assetPool) return;
-  const kinds: GraphEdgeKind[] = ["belongs_to", "parent_child", "reference", "project_related"];
+  const kinds: GraphEdgeKind[] = [
+    "belongs_to",
+    "parent_child",
+    "reference",
+    "project_related",
+    "blocks",
+    "relates_to",
+    "duplicates",
+    "project_depends",
+  ];
   for (const kind of kinds) {
     const palette = ACTIVE_EDGE_HEX[kind];
     const base = new THREE.Color(props.isDark ? palette.dark : palette.light);
@@ -206,6 +224,7 @@ function buildNodeVisual(rawNode: NodeObject): THREE.Object3D {
     isHighlighted,
     isDimmed,
     isCollapsedProject,
+    isBlocked: props.blockedNodeIds.has(rawNode.id),
     showItemLabels: props.showItemLabels,
     pool: assetPool,
     spinners: nodeSpinners,
@@ -236,11 +255,12 @@ function applyLinkStyles(): void {
       const isDimmed = props.highlight.active && !isHighlighted;
       return resolveEdgeColor(rawLink.data, props.isDark, isHighlighted, isDimmed);
     })
-    .linkDirectionalArrowLength((rawLink: LinkObject) =>
-      isGraph3DLink(rawLink) && (rawLink.data.kind === "parent_child" || rawLink.data.kind === "reference")
-        ? 1.15
-        : 0,
-    )
+    .linkDirectionalArrowLength((rawLink: LinkObject) => {
+      if (!isGraph3DLink(rawLink)) return 0;
+      if (rawLink.data.kind === "blocks" || rawLink.data.kind === "project_depends") return 1.45;
+      if (rawLink.data.kind === "parent_child" || rawLink.data.kind === "reference") return 1.15;
+      return 0;
+    })
     .linkDirectionalArrowRelPos(1)
     // 激活链路：大间隔（2 颗）、缓慢流动、极小电波脉冲光点
     .linkDirectionalParticles((rawLink: LinkObject) => {
@@ -292,7 +312,13 @@ function buildTopologyKey(): string {
   return `${nKey}#${eKey}`;
 }
 
-function syncGraphData(fitAfter = false, forceReplace = false): void {
+function unlockSimulation(): void {
+  if (!graph || !simulationFrozen) return;
+  simulationFrozen = false;
+  graph.cooldownTicks(Infinity);
+}
+
+function syncGraphData(fitAfter = false, forceReplace = false, freezeLayout = false): void {
   if (!graph) return;
   snapshotPositions();
 
@@ -321,9 +347,11 @@ function syncGraphData(fitAfter = false, forceReplace = false): void {
     if (!nextIds.has(key)) spinnersByNode.delete(key);
   }
 
+  let hasUncachedNode = false;
   const nextNodes: Graph3DNode[] = props.nodes.map((node) => {
     const cached = posCache.get(node.id);
     if (cached) return { id: node.id, data: node, ...cached };
+    hasUncachedNode = true;
     if (node.nodeType === "item") {
       const anchor = posCache.get(`project:${node.projectId}`);
       if (anchor) {
@@ -345,6 +373,14 @@ function syncGraphData(fitAfter = false, forceReplace = false): void {
     target: edge.target,
     data: edge,
   }));
+
+  // 全部节点命中坐标缓存且要求冻结时，保持 cooldownTicks(0)，彻底消除切页/切模式导致的斥力向外扩散
+  if (freezeLayout && !hasUncachedNode) {
+    simulationFrozen = true;
+    graph.cooldownTicks(0);
+  } else {
+    unlockSimulation();
+  }
 
   currentNodes = nextNodes;
   currentLinks = nextLinks;
@@ -399,10 +435,26 @@ function focusNode(nodeId: string): void {
     return;
   }
   const distance = target.data.nodeType === "project" ? 165 : 135;
-  const distRatio = 1 + distance / Math.max(1, Math.hypot(target.x, target.y, target.z));
+  const baseVec = new THREE.Vector3(target.x, target.y, target.z);
+  const camDir = baseVec.lengthSq() > 1 ? baseVec.clone().normalize() : new THREE.Vector3(0, 0.15, 1).normalize();
+  const camPos = baseVec.clone().addScaledVector(camDir, distance);
+  camPos.y += 18;
+
+  // 若右侧嵌入式侧栏展开，将注视点向相机右方向微调，使目标节点稳定落在左侧可见星空正中
+  const lookAt = baseVec.clone();
+  const hostW = hostRef.value?.clientWidth ?? 0;
+  if (props.rightInset > 0 && hostW > props.rightInset + 120) {
+    const viewDir = lookAt.clone().sub(camPos).normalize();
+    const rightAxis = new THREE.Vector3().crossVectors(viewDir, new THREE.Vector3(0, 1, 0)).normalize();
+    const shiftFrac = (props.rightInset / hostW) * 0.42;
+    const shiftWorld = distance * shiftFrac;
+    lookAt.addScaledVector(rightAxis, shiftWorld);
+    camPos.addScaledVector(rightAxis, shiftWorld);
+  }
+
   graph.cameraPosition(
-    { x: target.x * distRatio, y: target.y * distRatio + 18, z: target.z * distRatio },
-    { x: target.x, y: target.y, z: target.z },
+    { x: camPos.x, y: camPos.y, z: camPos.z },
+    { x: lookAt.x, y: lookAt.y, z: lookAt.z },
     reducedMotion ? 0 : 600,
   );
 }
@@ -415,13 +467,33 @@ function resetCamera(): void {
     delete node.fz;
   }
   clearSpatialSnapshot("3d", true);
+  unlockSimulation();
   graph.d3ReheatSimulation();
   graph.zoomToFit(reducedMotion ? 0 : 500, 60);
 }
 
 function fitToView(): void {
   if (!graph) return;
-  window.setTimeout(() => graph?.zoomToFit(reducedMotion ? 0 : 450, 60), 180);
+  const pad = props.rightInset > 0 ? 96 : 60;
+  window.setTimeout(() => graph?.zoomToFit(reducedMotion ? 0 : 450, pad), 180);
+}
+
+function zoomBy(factor: number): void {
+  if (!graph) return;
+  const cam = graph.camera();
+  const controls = graph.controls();
+  const target = hasControlsTarget(controls)
+    ? new THREE.Vector3(controls.target.x, controls.target.y, controls.target.z)
+    : new THREE.Vector3(0, 0, 0);
+  const offset = cam.position.clone().sub(target);
+  const nextDist = Math.max(36, Math.min(1800, offset.length() / factor));
+  offset.setLength(nextDist);
+  const nextPos = target.clone().add(offset);
+  graph.cameraPosition(
+    { x: nextPos.x, y: nextPos.y, z: nextPos.z },
+    { x: target.x, y: target.y, z: target.z },
+    reducedMotion ? 0 : 220,
+  );
 }
 
 async function exportPng(): Promise<Blob | null> {
@@ -458,6 +530,7 @@ function togglePinNode(nodeId: string): boolean {
     delete target.fx;
     delete target.fy;
     delete target.fz;
+    unlockSimulation();
     graph?.d3ReheatSimulation();
     return false;
   }
@@ -474,7 +547,7 @@ function togglePinNode(nodeId: string): boolean {
   return false;
 }
 
-defineExpose({ focusNode, resetCamera, fitToView, togglePinNode, isNodePinned, exportPng });
+defineExpose({ focusNode, resetCamera, fitToView, zoomBy, togglePinNode, isNodePinned, exportPng });
 
 onMounted(() => {
   const el = hostRef.value;
@@ -497,8 +570,16 @@ onMounted(() => {
       .showNavInfo(false)
       .lights(createHologramLights())
       .nodeThreeObject((node) => buildNodeVisual(node))
-      .nodeLabel((node) => (isGraph3DNode(node) ? formatNodeTooltipHtml(node.data) : ""))
+      .nodeLabel((node) =>
+        isGraph3DNode(node) ? formatNodeTooltipHtml(node.data, props.blockedNodeIds.has(node.id)) : "",
+      )
       .linkLabel((link) => (isGraph3DLink(link) ? formatEdgeTooltipHtml(link.data) : ""))
+      .d3VelocityDecay(0.36)
+      .d3AlphaDecay(0.032)
+      .d3Force(
+        "gravity",
+        createCentripetalForce(true, () => (props.layoutMode === "force" ? 0.045 : 0)),
+      )
       .linkWidth(0)
       .linkOpacity(0.58)
       .onDagError(() => false)
@@ -540,21 +621,16 @@ onMounted(() => {
     }
 
     const savedCam = graphSession.camera3D.value;
-    const restoring =
-      Boolean(savedCam) &&
-      props.nodes.length > 0 &&
-      props.nodes.every((n) => posCache.has(n.id));
+    const allNodesCached = props.nodes.length > 0 && props.nodes.every((n) => posCache.has(n.id));
 
-    if (restoring && savedCam) {
-      // 切页返回：首帧冻结力导向，零漂移还原上次节点位置与精确镜头姿态
-      instance.cooldownTicks(0);
-      syncGraphData(false, true);
+    if (allNodesCached && savedCam) {
+      // 切页或 2D/3D 切回：冻结力导向不触发二次斥力脉冲，严格零漂移复原坐标与镜头
+      syncGraphData(false, true, true);
       instance.cameraPosition(savedCam.pos, savedCam.lookAt, 0);
-      window.requestAnimationFrame(() => {
-        graph?.cooldownTicks(Infinity);
-      });
+    } else if (allNodesCached) {
+      syncGraphData(true, true, true);
     } else {
-      syncGraphData(true, true);
+      syncGraphData(true, true, false);
     }
 
     lastFrameMs = 0;
@@ -581,16 +657,30 @@ watch(
 );
 
 watch(
+  () => props.bloomEnabled,
+  () => {
+    syncThemeAndBloom();
+  },
+);
+
+watch(
   () =>
     [
       props.highlight,
       props.colorBy,
       props.isDark,
-      props.bloomEnabled,
       props.expandedProjectIds,
+      props.blockedNodeIds,
       props.showItemLabels,
     ] as const,
   () => {
+    const hNodes = props.highlight.active ? Array.from(props.highlight.nodeIds).sort().join(",") : "";
+    const hEdges = props.highlight.active ? Array.from(props.highlight.edgeIds).sort().join(",") : "";
+    const blockedSig = Array.from(props.blockedNodeIds).sort().join(",");
+    const expSig = Array.from(props.expandedProjectIds).sort().join(",");
+    const sig = `${props.highlight.active}|${hNodes}|${hEdges}|${props.colorBy}|${props.isDark}|${expSig}|${blockedSig}|${props.showItemLabels}`;
+    if (sig === lastVisualSig) return;
+    lastVisualSig = sig;
     syncThemeAndBloom();
     if (!graph) return;
     graph.nodeThreeObject((node) => buildNodeVisual(node));
@@ -602,6 +692,7 @@ watch(
   () => props.layoutMode,
   (mode) => {
     if (!graph) return;
+    unlockSimulation();
     graph.dagMode(mode === "force" ? (null as unknown as "td") : mode);
   },
 );
@@ -610,6 +701,8 @@ onUnmounted(() => {
   snapshotPositions();
   snapshotCamera();
   lastTopologyKey = "";
+  lastVisualSig = "";
+  simulationFrozen = false;
   if (rafId !== null) {
     window.cancelAnimationFrame(rafId);
     rafId = null;

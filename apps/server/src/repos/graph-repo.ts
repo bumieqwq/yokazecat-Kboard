@@ -1,4 +1,4 @@
-import type { ItemKind, Priority, StatusCategory } from "@kboard/shared";
+import type { ExplicitItemRelationKind, ItemKind, Priority, StatusCategory } from "@kboard/shared";
 import type { ProjectDbRepo } from "./project-db.js";
 import { extractMentionedKeys } from "./reference-repo.js";
 
@@ -27,6 +27,15 @@ export interface GraphRepoReferenceRow {
   archived: boolean;
 }
 
+export interface GraphRepoExplicitRelationRow {
+  id: string;
+  sourceKey: string;
+  targetKey: string;
+  kind: ExplicitItemRelationKind;
+  note: string;
+  archived: boolean;
+}
+
 export interface GraphRepoProjectSnapshot {
   statuses: Array<{ id: string; name: string; category: StatusCategory; color: string }>;
   sprints: Array<{ id: string; name: string; status: string }>;
@@ -34,6 +43,7 @@ export interface GraphRepoProjectSnapshot {
   labels: Array<{ id: string; name: string; color: string }>;
   items: GraphRepoItemRow[];
   references: GraphRepoReferenceRow[];
+  explicitRelations: GraphRepoExplicitRelationRow[];
   archivedItemCount: number;
 }
 
@@ -58,6 +68,16 @@ interface RawItemRow {
 interface RawRefRow {
   sourceKey: string;
   targetKey: string;
+  sourceArchived: number;
+  targetArchived: number;
+}
+
+interface RawExplicitRelRow {
+  id: string;
+  sourceKey: string;
+  targetKey: string;
+  kind: ExplicitItemRelationKind;
+  note: string;
   sourceArchived: number;
   targetArchived: number;
 }
@@ -158,6 +178,27 @@ export class GraphRepo {
         archived: row.sourceArchived === 1 || row.targetArchived === 1,
       }));
 
+      const rawExplicit = database
+        .prepare(
+          `SELECT r.id, src.key AS sourceKey, tgt.key AS targetKey, r.kind, r.note,
+                  CASE WHEN src.archived_at IS NOT NULL THEN 1 ELSE 0 END AS sourceArchived,
+                  CASE WHEN tgt.archived_at IS NOT NULL THEN 1 ELSE 0 END AS targetArchived
+           FROM item_relations r
+           JOIN items src ON src.id = r.source_item_id
+           JOIN items tgt ON tgt.id = r.target_item_id
+           ${refWhere}`,
+        )
+        .all() as RawExplicitRelRow[];
+
+      const explicitRelations: GraphRepoExplicitRelationRow[] = rawExplicit.map((row) => ({
+        id: row.id,
+        sourceKey: row.sourceKey,
+        targetKey: row.targetKey,
+        kind: row.kind,
+        note: row.note,
+        archived: row.sourceArchived === 1 || row.targetArchived === 1,
+      }));
+
       return {
         statuses,
         sprints,
@@ -165,6 +206,7 @@ export class GraphRepo {
         labels,
         items,
         references,
+        explicitRelations,
         archivedItemCount: archivedCountRow?.count ?? 0,
       };
     });

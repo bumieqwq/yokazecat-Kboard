@@ -17,6 +17,7 @@ export interface BoardItemRecord extends ItemRecord {
   modifiedByAgent: boolean;
   lastAgentActor: string | null;
   recurringRuleId: string | null;
+  blockedByCount: number;
 }
 
 export interface BoardColumnMeta {
@@ -138,6 +139,23 @@ export class BoardRepo {
         )
         .all() as Array<{ source_item_id: string; id: string }>;
 
+      const blockerRows = database
+        .prepare(
+          `SELECT r.target_item_id AS itemId, COUNT(*) AS count
+           FROM item_relations r
+           JOIN items src ON src.id = r.source_item_id
+           JOIN statuses s ON s.id = src.status_id
+           WHERE r.kind = 'blocks'
+             AND src.archived_at IS NULL
+             AND s.category NOT IN ('completed', 'canceled')
+           GROUP BY r.target_item_id`,
+        )
+        .all() as Array<{ itemId: string; count: number }>;
+
+      const blockedByItem = new Map<string, number>(
+        blockerRows.map((row) => [row.itemId, row.count]),
+      );
+
       const lastAgentByItem = new Map<string, string>();
       for (const row of agentRows) {
         if (!lastAgentByItem.has(row.item_id)) {
@@ -188,6 +206,7 @@ export class BoardRepo {
           modifiedByAgent: lastAgentByItem.has(row.id),
           lastAgentActor: lastAgentByItem.get(row.id) ?? null,
           recurringRuleId: recurringByItem.get(row.id) ?? null,
+          blockedByCount: blockedByItem.get(row.id) ?? 0,
         });
         itemsByStatus.set(row.status_id, bucket);
       }

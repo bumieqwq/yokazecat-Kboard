@@ -55,6 +55,10 @@ const priorityOptions: Array<{ label: string; value: Priority }> = [
 ];
 
 const edgeKindOptions: Array<{ label: string; value: GraphEdgeKind }> = [
+  { label: "阻塞连线（blocks）", value: "blocks" },
+  { label: "显式关联（relates_to）", value: "relates_to" },
+  { label: "重复条目（duplicates）", value: "duplicates" },
+  { label: "项目依赖（project_depends）", value: "project_depends" },
   { label: "项目隶属线", value: "belongs_to" },
   { label: "父子任务线", value: "parent_child" },
   { label: "#KEY 引用线", value: "reference" },
@@ -107,6 +111,15 @@ function patchFilter<K extends keyof GraphFilterState>(key: K, value: GraphFilte
             :value="filters.hideIsolated"
             size="small"
             @update:value="(v: boolean) => patchFilter('hideIsolated', v)"
+          />
+        </n-space>
+        <n-space justify="space-between" align="center">
+          <n-text>仅看存在阻塞关系的链路</n-text>
+          <n-switch
+            :value="filters.onlyBlockedChain"
+            size="small"
+            data-testid="graph-only-blocked-toggle"
+            @update:value="(v: boolean) => patchFilter('onlyBlockedChain', v)"
           />
         </n-space>
         <n-space justify="space-between" align="center">

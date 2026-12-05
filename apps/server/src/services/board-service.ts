@@ -1,4 +1,5 @@
 import { EventBus } from "../infra/event-bus.js";
+import type { RelationService } from "./relation-service.js";
 import type {
   BoardColumn,
   BoardColumnMeta,
@@ -11,10 +12,21 @@ export class BoardService {
   public constructor(
     private readonly boards: BoardRepo,
     private readonly bus: EventBus = new EventBus(),
+    private readonly relations?: RelationService,
   ) {}
 
   public get(projectId: string): { columns: BoardColumn[] } {
-    return { columns: this.boards.snapshot(projectId) };
+    const columns = this.boards.snapshot(projectId);
+    const crossBlockers = this.relations?.countCrossProjectBlockers(projectId);
+    if (crossBlockers && crossBlockers.size > 0) {
+      for (const col of columns) {
+        for (const item of col.items) {
+          const extra = crossBlockers.get(item.key) ?? 0;
+          if (extra > 0) item.blockedByCount += extra;
+        }
+      }
+    }
+    return { columns };
   }
 
   public createColumn(projectId: string, input: CreateColumnInput): BoardColumnMeta {

@@ -22,6 +22,9 @@ export type {
   DistributionRowDto as DistributionRow,
   ExportFormat,
   ExportResultDto as ExportResult,
+  ExplicitItemRelationKind,
+  ExplicitRelationDto as ExplicitRelation,
+  ExplicitRelationPeerDto as ExplicitRelationPeer,
   GithubConfigDto as GithubConfig,
   GithubItemLinkDto as GithubItemLink,
   GithubSyncLogDto as GithubSyncLog,
@@ -71,5 +74,7 @@ export type {
   ThroughputRowDto as ThroughputRow,
   TrashedItemDto as TrashedItem,
   VelocityRowDto as VelocityRow,
+  WorkspaceLinkDto as WorkspaceLink,
+  WorkspaceLinkKind,
   WsTicketDto as WsTicket,
 } from "@kboard/shared";

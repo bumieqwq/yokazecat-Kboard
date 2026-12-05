@@ -1,4 +1,4 @@
-import { computed, ref, watch } from "vue";
+import { computed, effectScope, ref, watch } from "vue";
 import { kbApi } from "../api";
 import type { GraphEdge, GraphNode, GraphProjectSummary, GraphResponse } from "../api/types";
 import {
@@ -42,11 +42,10 @@ const expandedProjectIds = ref<Set<string>>(new Set());
 const selection = ref<GraphSelection>({ nodeId: null, edgeId: null });
 const isolatedNodeId = ref<string | null>(null);
 
-let prefSyncBound = false;
-
-function ensurePrefSync(): void {
-  if (prefSyncBound) return;
-  prefSyncBound = true;
+// 使用独立游离 effectScope(true) 持久同步偏好到 localStorage，
+// 避免随 GraphView 组件卸载被销毁导致切页回来后 2D/3D 切换无法永久记录
+const prefSyncScope = effectScope(true);
+prefSyncScope.run(() => {
   watch(
     () => [
       graphSession.viewMode.value,
@@ -74,11 +73,11 @@ function ensurePrefSync(): void {
         edgeKinds: [...filters.value.edgeKinds],
       });
     },
+    { flush: "sync" },
   );
-}
+});
 
 export function useGraph() {
-  ensurePrefSync();
 
   const activeProjectSummary = computed<GraphProjectSummary | null>(() => {
     if (!selectedProjectId.value) return null;
@@ -93,6 +92,7 @@ export function useGraph() {
         nodes: [] as GraphNode[],
         edges: [] as GraphEdge[],
         degreeById: new Map<string, number>(),
+        blockedNodeIds: new Set<string>(),
       };
     }
     return buildVisibleGraph(raw.value, filters.value, expandedProjectIds.value);

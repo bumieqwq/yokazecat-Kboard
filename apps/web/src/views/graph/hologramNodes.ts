@@ -18,6 +18,7 @@ export interface BuildHologramNodeOptions {
   isHighlighted: boolean;
   isDimmed: boolean;
   isCollapsedProject: boolean;
+  isBlocked: boolean;
   showItemLabels: boolean;
   pool: HologramAssetPool;
   spinners: HoloSpinTarget[];
@@ -78,6 +79,7 @@ export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Obje
     isHighlighted,
     isDimmed,
     isCollapsedProject,
+    isBlocked,
     showItemLabels,
     pool,
     spinners,
@@ -258,6 +260,22 @@ export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Obje
     reticle.rotation.x = Math.PI / 2.8;
     group.add(reticle);
     spinners.push({ object: reticle, axis: "z", speed: -0.36 });
+  }
+
+  // 被未完成前置任务阻塞时，叠加外层珊瑚红正交警示环
+  if (isBlocked && !node.archived) {
+    const blockedMat = new THREE.MeshBasicMaterial({
+      color: isDark ? "#fb7185" : "#e11d48",
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: isDimmed ? 0.14 : isHighlighted ? 0.95 : 0.78,
+      depthWrite: false,
+    });
+    const blockedRing = new THREE.Mesh(pool.reticleRingGeo, blockedMat);
+    blockedRing.scale.setScalar(radius * 1.18);
+    blockedRing.rotation.y = Math.PI / 3;
+    group.add(blockedRing);
+    spinners.push({ object: blockedRing, axis: "x", speed: 0.42 });
   }
 
   // 任务标签：高亮展示 KEY + 标题；常驻开关打开时展示紧凑 KEY

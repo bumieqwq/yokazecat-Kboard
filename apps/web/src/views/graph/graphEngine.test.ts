@@ -9,7 +9,7 @@ import {
   isolateNodeSubgraph,
 } from "./graphEngine";
 import { ITEM_KIND_SHAPE_NAMES } from "./hologramNodes";
-import { resolveEdgeCurvature } from "./sceneHelpers";
+import { createCentripetalForce, resolveEdgeCurvature } from "./sceneHelpers";
 
 function makeFixture(): GraphResponse {
   return {
@@ -322,5 +322,84 @@ describe("graphEngine 纯 TS 星图筛选与链路高亮", () => {
     const missing = isolateNodeSubgraph(visible, "item:p1:NOT-EXIST");
     expect(missing.active).toBe(false);
     expect(missing.result.nodes.length).toBe(visible.nodes.length);
+  });
+
+  it("显式 blocks 阻塞连线自动纳入链路高亮穿透与子图隔离", () => {
+    const data = makeFixture();
+    data.edges.push({
+      id: "explicit:proj:rel-1",
+      source: "item:p1:CORE-2",
+      target: "item:p1:CORE-3",
+      kind: "blocks",
+      projectId: "p1",
+      archived: false,
+      label: "阻塞",
+      explicit: true,
+      relationId: "rel-1",
+      relationScope: "project",
+    });
+    const visible = buildVisibleGraph(data, createDefaultFilterState(), new Set(["p1"]));
+    const chain = computeHighlightState(
+      visible.nodes,
+      visible.edges,
+      { nodeId: "item:p1:CORE-1", edgeId: null },
+      "chain",
+    );
+    expect(chain.nodeIds.has("item:p1:CORE-3")).toBe(true);
+    expect(chain.edgeIds.has("explicit:proj:rel-1")).toBe(true);
+    expect(visible.blockedNodeIds.has("item:p1:CORE-3")).toBe(true);
+    expect(visible.blockedNodeIds.has("item:p1:CORE-2")).toBe(false);
+  });
+
+  it("blockedNodeIds 仅标记未完成阻塞源的目标节点，onlyBlockedChain 仅保留阻塞链路", () => {
+    const data = makeFixture();
+    data.edges.push({
+      id: "explicit:proj:rel-active",
+      source: "item:p1:CORE-1",
+      target: "item:p1:CORE-2",
+      kind: "blocks",
+      projectId: "p1",
+      archived: false,
+      label: "阻塞",
+      explicit: true,
+      relationId: "rel-active",
+      relationScope: "project",
+    });
+
+    const filtered = buildVisibleGraph(
+      data,
+      { ...createDefaultFilterState(), onlyBlockedChain: true },
+      new Set(["p1"]),
+    );
+    const ids = new Set(filtered.nodes.map((n) => n.id));
+    expect(ids.has("project:p1")).toBe(true);
+    expect(ids.has("item:p1:CORE-1")).toBe(true);
+    expect(ids.has("item:p1:CORE-2")).toBe(true);
+    expect(ids.has("item:p1:CORE-3")).toBe(false);
+    expect(filtered.blockedNodeIds.has("item:p1:CORE-2")).toBe(true);
+
+    // 阻塞源完成后，不再标记为被阻塞
+    const blocker = data.nodes.find((n) => n.id === "item:p1:CORE-1");
+    if (blocker && blocker.nodeType === "item") {
+      blocker.statusCategory = "completed";
+    }
+    const resolved = buildVisibleGraph(data, createDefaultFilterState(), new Set(["p1"]));
+    expect(resolved.blockedNodeIds.has("item:p1:CORE-2")).toBe(false);
+  });
+
+  it("向心引力在 3D/2D 下将远离原点的节点拉向中心且 strength=0 时不施力", () => {
+    let strength = 0.05;
+    const force3d = createCentripetalForce(true, () => strength);
+    const nodes = [{ x: 200, y: -100, z: 50, vx: 0, vy: 0, vz: 0 }];
+    force3d.initialize(nodes);
+    force3d(1);
+    expect(nodes[0]!.vx).toBeLessThan(0);
+    expect(nodes[0]!.vy).toBeGreaterThan(0);
+    expect(nodes[0]!.vz).toBeLessThan(0);
+
+    strength = 0;
+    const prevVx = nodes[0]!.vx;
+    force3d(1);
+    expect(nodes[0]!.vx).toBe(prevVx);
   });
 });

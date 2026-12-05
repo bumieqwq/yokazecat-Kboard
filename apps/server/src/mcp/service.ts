@@ -1,4 +1,13 @@
-import { DomainError, ITEM_KINDS, PRIORITY_VALUES, ViewQuerySchema } from "@kboard/shared";
+import {
+  CreateItemRelationSchema,
+  CreateWorkspaceLinkSchema,
+  DomainError,
+  ITEM_KINDS,
+  PRIORITY_VALUES,
+  SearchQuerySchema,
+  ViewQuerySchema,
+  type Priority,
+} from "@kboard/shared";
 import type { McpAuditRepo } from "../repos/mcp-audit-repo.js";
 import type { McpTokenService, VerifiedMcpToken } from "../services/mcp-token-service.js";
 import type { ItemService } from "../services/item-service.js";
@@ -12,18 +21,20 @@ import type { ViewService } from "../services/view-service.js";
 import type { ReportService } from "../services/report-service.js";
 import type { Actor } from "../types/actor.js";
 import type { FieldService } from "../services/field-service.js";
+import type { RelationService } from "../services/relation-service.js";
 import { MCP_AVAILABLE_ACTIONS, MCP_TOOLS, type McpToolName } from "./tools.js";
 
 export interface McpServices {
   projects: ProjectService; items: ItemService; collaboration: CollaborationService; search: SearchService;
   sprints?: SprintService | undefined; releases?: ReleaseService | undefined; m5?: M5Service | undefined; views: ViewService;
   fields?: FieldService | undefined;
+  relations?: RelationService | undefined;
   backups?: { list(projectId: string): Promise<unknown>; export(projectId: string): Promise<unknown>; verify(projectId: string, name: string): Promise<unknown>; preview(projectId: string, name: string): Promise<unknown>; restore(projectId: string, name: string, token: string): Promise<unknown> } | undefined;
   reports?: Pick<ReportService, "sla"> | undefined;
   attachments?: { list(projectId: string, itemKey: string): unknown; upload(projectId: string, itemKey: string, input: { name: string; mime: string; data: Buffer }): Promise<unknown>; delete(projectId: string, attachmentId: string): Promise<{ name: string; size: number }> } | undefined;
   git?: { sync(projectId: string): Promise<unknown>; commits(projectId: string, key: string): unknown; status(projectId: string): Promise<unknown> } | undefined;
 }
-export interface McpInput { action?: string; projectId?: string; id?: string; attachmentId?: string; key?: string; parentKey?: string | null; name?: string; mime?: string; data?: string; slug?: string; icon?: string; color?: string; title?: string; kind?: typeof ITEM_KINDS[number]; statusId?: string; version?: number; body?: string; content?: string; query?: string; filters?: Record<string, unknown>; labelIds?: string[]; labelId?: string; sprintId?: string | null; releaseId?: string | null; startDate?: string | null; endDate?: string | null; targetDate?: string | null; goal?: string | null; dueDate?: string | null; status?: string; done?: boolean; dry_run?: boolean; keys?: string[]; changes?: Record<string, unknown>; [key: string]: unknown }
+export interface McpInput { action?: string; projectId?: string; id?: string; attachmentId?: string; key?: string; parentKey?: string | null; name?: string; mime?: string; data?: string; slug?: string; icon?: string; color?: string; title?: string; kind?: string; statusId?: string; version?: number; body?: string; content?: string; query?: string; filters?: Record<string, unknown>; priority?: number; severity?: number | null; estimatePts?: number | null; labelIds?: string[]; labelId?: string; sprintId?: string | null; releaseId?: string | null; startDate?: string | null; endDate?: string | null; targetDate?: string | null; goal?: string | null; dueDate?: string | null; from?: string; to?: string; type?: string; options?: string[]; required?: boolean; position?: number; status?: string; done?: boolean; dry_run?: boolean; keys?: string[]; changes?: Record<string, unknown>; [key: string]: unknown }
 export class McpToolService {
   public constructor(
     private readonly services: McpServices,
@@ -67,8 +78,55 @@ export class McpToolService {
       if (tool === "kb_item") {
         const pid = required(projectId, "projectId"); const actor = token ? { type: "agent" as const, id: token.name, tokenId: token.tokenId } : { type: "user" as const };
         if (action === "get") { ok = true; return this.services.items.getDetail(pid, required(input.key, "key")); }
-        if (action === "create") { const result = this.services.items.create(pid, { title: required(input.title, "title"), kind: input.kind ?? "task", statusId: input.statusId, ...(input.parentKey !== undefined ? { parentKey: input.parentKey } : {}) }, actor); target = result.key; ok = true; return { ...result, hints: ["kb_item get"] }; }
-        if (action === "update") { const result = this.services.items.patch(pid, required(input.key, "key"), { version: requiredNumber(input.version, "version"), ...(input.title ? { title: input.title } : {}), ...(input.body ? { body: input.body } : {}) }, actor); ok = true; return result; }
+        if (action === "create") {
+          const itemKind =
+            input.kind && (ITEM_KINDS as readonly string[]).includes(input.kind)
+              ? (input.kind as (typeof ITEM_KINDS)[number])
+              : input.kind
+                ? (() => { throw new DomainError("VALIDATION_FAILED", `无效的条目类型：${input.kind}`, { field: "kind" }); })()
+                : "task";
+          const priority = optionalPriority(input.priority);
+          const severity = optionalSeverity(input.severity);
+          const result = this.services.items.create(
+            pid,
+            {
+              title: required(input.title, "title"),
+              kind: itemKind,
+              statusId: input.statusId,
+              ...(input.body !== undefined ? { body: input.body } : {}),
+              ...(priority !== undefined ? { priority } : {}),
+              ...(severity !== undefined && severity !== null ? { severity } : {}),
+              ...(input.sprintId !== undefined ? { sprintId: input.sprintId } : {}),
+              ...(input.releaseId !== undefined ? { releaseId: input.releaseId } : {}),
+              ...(input.estimatePts !== undefined ? { estimatePts: input.estimatePts } : {}),
+              ...(input.parentKey !== undefined ? { parentKey: input.parentKey } : {}),
+            },
+            actor,
+          );
+          target = result.key; ok = true; return { ...result, hints: ["kb_item get"] };
+        }
+        if (action === "update") {
+          const priority = optionalPriority(input.priority);
+          const severity = optionalSeverity(input.severity);
+          const result = this.services.items.patch(
+            pid,
+            required(input.key, "key"),
+            {
+              version: requiredNumber(input.version, "version"),
+              ...(input.title !== undefined ? { title: input.title } : {}),
+              ...(input.body !== undefined ? { body: input.body } : {}),
+              ...(priority !== undefined ? { priority } : {}),
+              ...(severity !== undefined ? { severity } : {}),
+              ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}),
+              ...(input.estimatePts !== undefined ? { estimatePts: input.estimatePts } : {}),
+              ...(input.sprintId !== undefined ? { sprintId: input.sprintId } : {}),
+              ...(input.releaseId !== undefined ? { releaseId: input.releaseId } : {}),
+            },
+            actor,
+          );
+          ok = true;
+          return result;
+        }
         if (action === "move") { const result = this.services.items.move(pid, required(input.key, "key"), { statusId: required(input.statusId, "statusId") }, actor); ok = true; return result; }
         if (action === "archive") { this.services.items.archive(pid, required(input.key, "key"), actor); ok = true; return { archived: true }; }
         if (action === "list") { ok = true; return this.services.items.list(pid); }
@@ -96,7 +154,23 @@ export class McpToolService {
           ok = true; return { key, labels: labels.filter((label) => desired.includes(label.id)) };
         }
       }
-      if (tool === "kb_search" && action === "search") { ok = true; return this.services.search.search(required(projectId, "projectId"), { q: input.query ?? "", limit: 50 }); }
+      if (tool === "kb_search" && action === "search") {
+        const pid = required(projectId, "projectId");
+        const rawQuery: Record<string, unknown> = {
+          ...(input.filters ?? {}),
+          ...(input.query !== undefined ? { q: input.query } : {}),
+        };
+        if (rawQuery.includeArchived === true) rawQuery.includeArchived = "true";
+        if (rawQuery.includeArchived === false) rawQuery.includeArchived = "false";
+        const parsed = SearchQuerySchema.safeParse(rawQuery);
+        if (!parsed.success) {
+          throw new DomainError("VALIDATION_FAILED", "搜索过滤参数无效", {
+            field: parsed.error.issues[0]?.path.join(".") || "filters",
+          });
+        }
+        ok = true;
+        return this.services.search.search(pid, parsed.data);
+      }
       if (tool === "kb_comment") {
         const pid = required(projectId, "projectId"); const key = required(input.key, "key"); const actor = token ? { type: "agent" as const, id: token.name, tokenId: token.tokenId } : { type: "user" as const };
         if (action === "list") { ok = true; return this.services.collaboration.commentsFor(pid, key); }
@@ -161,6 +235,103 @@ export class McpToolService {
         if (action === "delete") { this.services.views.delete(pid, required(input.id, "id")); ok = true; return { deleted: true }; }
       }
       if (tool === "kb_activity" && action === "list") { ok = true; return this.services.collaboration.projectActivity(required(projectId, "projectId"), 100); }
+      if (tool === "kb_link" && this.services.relations) {
+        const actor = token ? { type: "agent" as const, id: token.name, tokenId: token.tokenId } : { type: "user" as const };
+        if (action === "list") {
+          if (projectId && input.key) {
+            ok = true;
+            return this.services.relations.listItemRelations(projectId, input.key);
+          }
+          const links = this.services.relations.listWorkspaceLinks().filter((link) => {
+            if (!token || token.projects === "*") return true;
+            return token.projects.includes(link.sourceProjectId) && token.projects.includes(link.targetProjectId);
+          });
+          ok = true;
+          return { links };
+        }
+        if (action === "create") {
+          const targetPid = typeof input.targetProjectId === "string" ? input.targetProjectId : projectId;
+          if (targetPid && token && token.projects !== "*" && !token.projects.includes(targetPid)) {
+            throw new DomainError("FORBIDDEN_PROJECT", "令牌无权访问目标项目", { field: "targetProjectId" });
+          }
+          if (input.key && typeof input.targetKey === "string") {
+            const pid = required(projectId, "projectId");
+            const parsed = CreateItemRelationSchema.safeParse({
+              ...(typeof input.targetProjectId === "string" ? { targetProjectId: input.targetProjectId } : {}),
+              targetKey: input.targetKey,
+              kind: input.kind,
+              ...(input.direction === "incoming" || input.direction === "outgoing" ? { direction: input.direction } : {}),
+              ...(typeof input.note === "string" ? { note: input.note } : {}),
+            });
+            if (!parsed.success) {
+              throw new DomainError("VALIDATION_FAILED", "关系参数无效", {
+                field: parsed.error.issues[0]?.path.join(".") || "kind",
+              });
+            }
+            const relation = this.services.relations.createItemRelation(pid, input.key, parsed.data, actor);
+            target = relation.id;
+            ok = true;
+            return { relation };
+          }
+          const sourcePid = required(
+            typeof input.sourceProjectId === "string" ? input.sourceProjectId : projectId,
+            "sourceProjectId",
+          );
+          const wsTargetPid = required(
+            typeof input.targetProjectId === "string" ? input.targetProjectId : undefined,
+            "targetProjectId",
+          );
+          if (token && token.projects !== "*" && !token.projects.includes(sourcePid)) {
+            throw new DomainError("FORBIDDEN_PROJECT", "令牌无权访问源项目", { field: "sourceProjectId" });
+          }
+          if (token && token.projects !== "*" && !token.projects.includes(wsTargetPid)) {
+            throw new DomainError("FORBIDDEN_PROJECT", "令牌无权访问目标项目", { field: "targetProjectId" });
+          }
+          const parsedWs = CreateWorkspaceLinkSchema.safeParse({
+            sourceType: input.sourceType ?? "project",
+            sourceProjectId: sourcePid,
+            ...(typeof input.sourceItemKey === "string" ? { sourceItemKey: input.sourceItemKey } : {}),
+            targetType: input.targetType ?? "project",
+            targetProjectId: wsTargetPid,
+            ...(typeof input.targetItemKey === "string" ? { targetItemKey: input.targetItemKey } : {}),
+            kind: input.kind,
+            ...(typeof input.note === "string" ? { note: input.note } : {}),
+          });
+          if (!parsedWs.success) {
+            throw new DomainError("VALIDATION_FAILED", "跨项目关系参数无效", {
+              field: parsedWs.error.issues[0]?.path.join(".") || "kind",
+            });
+          }
+          const link = this.services.relations.createWorkspaceLink(parsedWs.data, actor);
+          target = link.id;
+          ok = true;
+          return { link };
+        }
+        if (action === "delete") {
+          const id = required(input.id, "id");
+          const scope = input.scope === "workspace" || !projectId ? "workspace" : "project";
+          if (scope === "workspace") {
+            if (token && token.projects !== "*") {
+              const existing = this.services.relations.listWorkspaceLinks().find((link) => link.id === id);
+              if (
+                existing &&
+                (!token.projects.includes(existing.sourceProjectId) ||
+                  !token.projects.includes(existing.targetProjectId))
+              ) {
+                throw new DomainError("FORBIDDEN_PROJECT", "令牌无权删除涉及未授权项目的跨项目关系", {
+                  field: "id",
+                });
+              }
+            }
+            this.services.relations.deleteWorkspaceLink(id);
+          } else {
+            this.services.relations.deleteProjectRelation(required(projectId, "projectId"), id, actor);
+          }
+          target = id;
+          ok = true;
+          return { deleted: true };
+        }
+      }
       if (tool === "kb_attachment" && this.services.attachments) {
         const pid = required(projectId, "projectId");
         if (action === "list") { ok = true; return this.services.attachments.list(pid, required(input.key, "key")); }
@@ -235,6 +406,20 @@ export class McpToolService {
 }
 function required(value: string | null | undefined, field: string): string { if (!value) throw new DomainError("VALIDATION_FAILED", `${field} 必填`, { field }); return value; }
 function requiredNumber(value: number | undefined, field: string): number { if (value === undefined) throw new DomainError("VALIDATION_FAILED", `${field} 必填`, { field }); return value; }
+function optionalPriority(value: number | undefined): Priority | undefined {
+  if (value === undefined) return undefined;
+  if (!(PRIORITY_VALUES as readonly number[]).includes(value)) {
+    throw new DomainError("VALIDATION_FAILED", "优先级必须为 0-4 的整数", { field: "priority" });
+  }
+  return value as Priority;
+}
+function optionalSeverity(value: number | null | undefined): number | null | undefined {
+  if (value === undefined || value === null) return value;
+  if (!Number.isInteger(value) || value < 1 || value > 4) {
+    throw new DomainError("VALIDATION_FAILED", "严重度必须为 1-4 的整数", { field: "severity" });
+  }
+  return value;
+}
 function redactAuditValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redactAuditValue);
   if (typeof value === "string") return redactAuditString(value);

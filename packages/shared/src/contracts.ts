@@ -110,6 +110,7 @@ export interface ItemDto {
   modifiedByAgent?: boolean;
   lastAgentActor?: string | null;
   recurringRuleId?: string | null;
+  blockedByCount?: number;
 }
 
 export interface TrashedItemDto {
@@ -632,6 +633,42 @@ export interface GraphItemNodeDto {
 
 export type GraphNodeDto = GraphProjectNodeDto | GraphItemNodeDto;
 
+export interface ExplicitRelationPeerDto {
+  projectId: string;
+  projectName: string;
+  projectColor: string;
+  key: string;
+  title: string;
+  kind: ItemKind;
+  statusId: string;
+  statusName: string;
+  statusCategory: StatusCategory;
+  archived: boolean;
+}
+
+export interface ExplicitRelationDto {
+  id: string;
+  scope: "project" | "workspace";
+  kind: import("./schema.js").ExplicitItemRelationKind;
+  direction: "outgoing" | "incoming";
+  note: string;
+  createdAt: string;
+  peer: ExplicitRelationPeerDto;
+}
+
+export interface WorkspaceLinkDto {
+  id: string;
+  sourceType: import("./schema.js").GraphNodeType;
+  sourceProjectId: string;
+  sourceItemKey: string | null;
+  targetType: import("./schema.js").GraphNodeType;
+  targetProjectId: string;
+  targetItemKey: string | null;
+  kind: import("./schema.js").WorkspaceLinkKind;
+  note: string;
+  createdAt: string;
+}
+
 export interface GraphEdgeDto {
   id: string;
   source: string;
@@ -640,6 +677,10 @@ export interface GraphEdgeDto {
   projectId: string | null;
   archived: boolean;
   label: string;
+  explicit?: boolean;
+  relationId?: string;
+  relationScope?: "project" | "workspace";
+  note?: string;
 }
 
 export interface GraphProjectSummaryDto {

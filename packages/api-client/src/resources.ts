@@ -14,8 +14,11 @@ import type {
   CustomFieldType,
   DashboardTodayDto,
   DistributionRowDto,
+  CreateItemRelationInput,
+  CreateWorkspaceLinkInput,
   ExportFormat,
   ExportResultDto,
+  ExplicitRelationDto,
   GithubConfigDto,
   GithubItemLinkDto,
   GithubSyncLogDto,
@@ -48,6 +51,7 @@ import type {
   ThroughputRowDto,
   TrashedItemDto,
   VelocityRowDto,
+  WorkspaceLinkDto,
   WsTicketDto,
 } from "@kboard/shared";
 import type { HttpTransport } from "./http.js";
@@ -608,6 +612,20 @@ export function createResources(transport: HttpTransport) {
         ),
     },
 
+    relations: {
+      listForItem: (projectId: string, key: string) =>
+        transport.get<{ relations: ExplicitRelationDto[]; blockedByCount: number }>(
+          `${projectBase(projectId)}/items/${enc(key)}/relations`,
+        ),
+      createForItem: (projectId: string, key: string, input: CreateItemRelationInput) =>
+        transport.post<{ relation: ExplicitRelationDto }>(
+          `${projectBase(projectId)}/items/${enc(key)}/relations`,
+          input,
+        ),
+      removeProjectRelation: (projectId: string, relationId: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/relations/${enc(relationId)}`),
+    },
+
     graph: {
       get: (query?: {
         projectId?: string | null;
@@ -621,6 +639,11 @@ export function createResources(transport: HttpTransport) {
             refresh: query?.refresh ? "1" : undefined,
           })}`,
         ),
+      listLinks: () => transport.get<{ links: WorkspaceLinkDto[] }>("/api/v1/graph/links"),
+      createLink: (input: CreateWorkspaceLinkInput) =>
+        transport.post<{ link: WorkspaceLinkDto }>("/api/v1/graph/links", input),
+      removeLink: (linkId: string) =>
+        transport.delete<void>(`/api/v1/graph/links/${enc(linkId)}`),
     },
   };
 }

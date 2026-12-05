@@ -22,6 +22,7 @@ import type { BulkService } from "../services/bulk-service.js";
 import type { TrashService } from "../services/trash-service.js";
 import type { DashboardService } from "../services/dashboard-service.js";
 import type { GraphService } from "../services/graph-service.js";
+import type { RelationService } from "../services/relation-service.js";
 import type { RecurringService } from "../services/recurring-service.js";
 import type { ExportService } from "../services/export-service.js";
 import type { GithubSyncService } from "../services/github-sync-service.js";
@@ -36,6 +37,7 @@ import type { AgentChangeService } from "../services/agent-change-service.js";
 export const TOKENS = {
   projectService: createServiceToken<ProjectService>("core.projects.service"),
   itemService: createServiceToken<ItemService>("core.items.service"),
+  relationService: createServiceToken<RelationService>("core.items.relations"),
   boardService: createServiceToken<BoardService>("core.board.service"),
   collaborationService: createServiceToken<CollaborationService>("core.collaboration.service"),
   searchService: createServiceToken<SearchService>("core.search.service"),

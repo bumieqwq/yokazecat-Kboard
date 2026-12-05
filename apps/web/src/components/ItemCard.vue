@@ -167,6 +167,20 @@ function labelColor(color: string): { color: string; borderColor: string; textCo
 
       <n-flex align="center" :size="6" wrap>
         <n-tag v-if="item.priority > 0" size="small" :bordered="false" :type="priorityType">{{ priorities[item.priority] }}</n-tag>
+        <n-tooltip v-if="(item.blockedByCount ?? 0) > 0">
+          <template #trigger>
+            <n-tag
+              size="small"
+              :bordered="false"
+              type="error"
+              :data-testid="`card-blocked-${item.key}`"
+            >
+              <template #icon><KbIcon name="iconoven:warning-triangle" :size="12" /></template>
+              被阻塞{{ (item.blockedByCount ?? 0) > 1 ? ` ×${item.blockedByCount}` : "" }}
+            </n-tag>
+          </template>
+          存在 {{ item.blockedByCount }} 个尚未完成的前置阻塞条目
+        </n-tooltip>
         <n-tooltip v-if="item.modifiedByAgent">
           <template #trigger>
             <n-tag

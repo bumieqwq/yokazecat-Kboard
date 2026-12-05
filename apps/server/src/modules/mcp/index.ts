@@ -39,6 +39,7 @@ export const mcpModule: ServerModule = {
     const reportService = ctx.services.optional(TOKENS.reportService);
     const attachmentService = ctx.services.optional(TOKENS.attachmentService);
     const gitService = ctx.services.optional(TOKENS.gitService);
+    const relationService = ctx.services.optional(TOKENS.relationService);
 
     const mcpToolService = new McpToolService(
       {
@@ -65,6 +66,7 @@ export const mcpModule: ServerModule = {
         ...(reportService ? { reports: reportService } : {}),
         ...(attachmentService ? { attachments: attachmentService } : {}),
         ...(gitService ? { git: gitService } : {}),
+        ...(relationService ? { relations: relationService } : {}),
       },
       tokenService,
       mcpAudit,

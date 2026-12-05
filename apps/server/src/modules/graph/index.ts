@@ -11,15 +11,18 @@ export const graphModule: ServerModule = {
   category: "feature",
   dependsOn: ["core.projects", "core.items"],
   register(ctx) {
+    const relations = ctx.services.optional(TOKENS.relationService);
     const service = new GraphService(
       ctx.kernel.registryRepo,
       ctx.kernel.projectStore,
       new GraphRepo(ctx.kernel.projectDb),
       ctx.kernel.clock,
+      relations,
+      ctx.kernel.bus,
     );
     ctx.services.provide(TOKENS.graphService, service);
     ctx.registerRoutes((app) => {
-      registerGraphRoutes(app, service);
+      registerGraphRoutes(app, service, relations);
     });
   },
 };

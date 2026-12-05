@@ -31,6 +31,50 @@ export function checkWebGLAvailable(): boolean {
   }
 }
 
+export interface SimNodeLike {
+  x?: number;
+  y?: number;
+  z?: number;
+  vx?: number;
+  vy?: number;
+  vz?: number;
+  fx?: number;
+  fy?: number;
+  fz?: number;
+}
+
+/**
+ * 温和向心约束力：抵消 d3-force charge 全局斥力导致的独立项目星团持续向外扩散，
+ * 在非力导向 DAG 模式下自动归零，避免干扰层次/辐射布局。
+ */
+export function createCentripetalForce<N extends SimNodeLike>(
+  is3D: boolean,
+  getStrength: () => number,
+): ((alpha: number) => void) & { initialize: (nextNodes: N[]) => void } {
+  let simNodes: N[] = [];
+  const force = (alpha: number): void => {
+    const strength = getStrength();
+    if (strength <= 0) return;
+    const k = strength * alpha;
+    for (const node of simNodes) {
+      if (typeof node.fx === "number" || typeof node.fy === "number") continue;
+      if (typeof node.x === "number" && typeof node.vx === "number") {
+        node.vx -= node.x * k;
+      }
+      if (typeof node.y === "number" && typeof node.vy === "number") {
+        node.vy -= node.y * k;
+      }
+      if (is3D && typeof node.fz !== "number" && typeof node.z === "number" && typeof node.vz === "number") {
+        node.vz -= node.z * k;
+      }
+    }
+  };
+  force.initialize = (nextNodes: N[]) => {
+    simNodes = nextNodes;
+  };
+  return force;
+}
+
 export function prefersReducedMotion(): boolean {
   if (typeof window === "undefined") return false;
   return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
@@ -107,6 +151,14 @@ export function createHologramLights(): THREE.Light[] {
 
 export function resolveEdgeCurvature(edge: GraphEdge): number {
   switch (edge.kind) {
+    case "blocks":
+      return 0.22;
+    case "duplicates":
+      return 0.26;
+    case "relates_to":
+      return 0.12;
+    case "project_depends":
+      return 0.18;
     case "reference":
       return 0.18;
     case "project_related":
@@ -137,18 +189,21 @@ export function disposeObject3D(root: THREE.Object3D): void {
   });
 }
 
-export function formatNodeTooltipHtml(node: GraphNode): string {
+export function formatNodeTooltipHtml(node: GraphNode, isBlocked = false): string {
   if (node.nodeType === "project") {
     const tag = node.archived ? " [已归档]" : "";
     return `<div class="kb-graph-tooltip"><strong>${escapeHtml(node.name)}${tag}</strong><br/>前缀：${escapeHtml(node.keyPrefix)} · 条目：${node.itemCount}（进行/待办 ${node.openCount}，已完成 ${node.completedCount}）</div>`;
   }
   const archivedText = node.archived ? " · 已归档" : "";
-  return `<div class="kb-graph-tooltip"><strong>${escapeHtml(node.key)}</strong> ${escapeHtml(node.title)}<br/>项目：${escapeHtml(node.projectName)} · 状态：${escapeHtml(node.statusName)}${archivedText}</div>`;
+  const blockedLine = isBlocked ? "<br/><span style=\"color:#fb7185\">当前存在未完成的前置阻塞</span>" : "";
+  return `<div class="kb-graph-tooltip"><strong>${escapeHtml(node.key)}</strong> ${escapeHtml(node.title)}<br/>项目：${escapeHtml(node.projectName)} · 状态：${escapeHtml(node.statusName)}${archivedText}${blockedLine}</div>`;
 }
 
 export function formatEdgeTooltipHtml(edge: GraphEdge): string {
   const archivedText = edge.archived ? "（含归档）" : "";
-  return `<div class="kb-graph-tooltip">${escapeHtml(edge.label)}${archivedText}</div>`;
+  const sourceBadge = edge.explicit ? " · 手动连线" : "";
+  const noteLine = edge.note ? `<br/>备注：${escapeHtml(edge.note)}` : "";
+  return `<div class="kb-graph-tooltip">${escapeHtml(edge.label)}${sourceBadge}${archivedText}${noteLine}</div>`;
 }
 
 function escapeHtml(text: string): string {

@@ -13,6 +13,7 @@ export interface DrawNode2DOptions {
   isHighlighted: boolean;
   isDimmed: boolean;
   isCollapsedProject: boolean;
+  isBlocked: boolean;
   isPinned: boolean;
   showItemLabels: boolean;
 }
@@ -119,6 +120,7 @@ export function drawHologramNode2D(options: DrawNode2DOptions): void {
     isHighlighted,
     isDimmed,
     isCollapsedProject,
+    isBlocked,
     isPinned,
     showItemLabels,
   } = options;
@@ -215,6 +217,17 @@ export function drawHologramNode2D(options: DrawNode2DOptions): void {
     ctx.beginPath();
     ctx.arc(x, y, radius * 1.45, 0, Math.PI * 2);
     ctx.stroke();
+  }
+
+  // 被未完成前置阻塞的任务叠加外层珊瑚红虚线警示圈
+  if (isBlocked && !node.archived) {
+    ctx.strokeStyle = isDark ? "#fb7185" : "#e11d48";
+    ctx.lineWidth = strokeWidth * 1.05;
+    ctx.setLineDash([2.8, 2.0]);
+    ctx.beginPath();
+    ctx.arc(x, y, radius * 1.72, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   if (isPinned) {

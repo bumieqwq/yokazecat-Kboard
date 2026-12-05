@@ -7,6 +7,7 @@ import KbIcon from "../../../components/KbIcon.vue";
 export type GraphContextAction =
   | "focus"
   | "detail"
+  | "manage-relations"
   | "highlight"
   | "toggle-isolate"
   | "toggle-expand"
@@ -42,6 +43,11 @@ const options = computed<DropdownOption[]>(() => {
   if (target.nodeType === "project") {
     const items: DropdownOption[] = [
       { label: "聚焦镜头", key: "focus", icon: renderIcon("iconoven:focus") },
+      {
+        label: "管理项目依赖 / 关联",
+        key: "manage-relations",
+        icon: renderIcon("iconoven:link"),
+      },
       {
         label: props.isolated ? "退出子图隔离" : "仅看上下游子图",
         key: "toggle-isolate",
@@ -81,6 +87,7 @@ const options = computed<DropdownOption[]>(() => {
 
   return [
     { label: "查看 / 编辑详情", key: "detail", icon: renderIcon("iconoven:eye") },
+    { label: "管理阻塞 / 关联连线", key: "manage-relations", icon: renderIcon("iconoven:link") },
     { label: "高亮上下游链路", key: "highlight", icon: renderIcon("iconoven:link") },
     {
       label: props.isolated ? "退出子图隔离" : "仅看上下游子图",

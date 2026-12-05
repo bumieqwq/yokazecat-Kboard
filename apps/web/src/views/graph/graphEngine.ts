@@ -23,6 +23,7 @@ export interface GraphFilterState {
   labelId: string | null;
   edgeKinds: GraphEdgeKind[];
   hideIsolated: boolean;
+  onlyBlockedChain: boolean;
 }
 
 export interface GraphSelection {
@@ -34,6 +35,7 @@ export interface VisibleGraphResult {
   nodes: GraphNode[];
   edges: GraphEdge[];
   degreeById: Map<string, number>;
+  blockedNodeIds: Set<string>;
 }
 
 export interface HighlightState {
@@ -49,7 +51,19 @@ export const ALL_EDGE_KINDS: readonly GraphEdgeKind[] = [
   "parent_child",
   "reference",
   "project_related",
+  "blocks",
+  "relates_to",
+  "duplicates",
+  "project_depends",
 ];
+
+const ITEM_CHAIN_EDGE_KINDS = new Set<GraphEdgeKind>([
+  "parent_child",
+  "reference",
+  "blocks",
+  "relates_to",
+  "duplicates",
+]);
 
 export function createDefaultFilterState(): GraphFilterState {
   return {
@@ -62,6 +76,7 @@ export function createDefaultFilterState(): GraphFilterState {
     labelId: null,
     edgeKinds: [...ALL_EDGE_KINDS],
     hideIsolated: false,
+    onlyBlockedChain: false,
   };
 }
 
@@ -164,7 +179,7 @@ export function buildVisibleGraph(
   if (filters.hideIsolated) {
     const connectedItemIds = new Set<string>();
     for (const edge of finalEdges) {
-      if (edge.kind === "parent_child" || edge.kind === "reference") {
+      if (ITEM_CHAIN_EDGE_KINDS.has(edge.kind)) {
         connectedItemIds.add(edge.source);
         connectedItemIds.add(edge.target);
       }
@@ -177,16 +192,53 @@ export function buildVisibleGraph(
     finalEdges = finalEdges.filter((e) => keptIds.has(e.source) && keptIds.has(e.target));
   }
 
+  if (filters.onlyBlockedChain) {
+    const blockNodeIds = new Set<string>();
+    for (const edge of finalEdges) {
+      if (edge.kind === "blocks") {
+        blockNodeIds.add(edge.source);
+        blockNodeIds.add(edge.target);
+      }
+    }
+    const anchorProjectIds = new Set<string>();
+    for (const node of finalNodes) {
+      if (blockNodeIds.has(node.id)) {
+        anchorProjectIds.add(`project:${node.projectId}`);
+      }
+    }
+    const keptIds = new Set<string>([...blockNodeIds, ...anchorProjectIds]);
+    finalNodes = finalNodes.filter((n) => keptIds.has(n.id));
+    finalEdges = finalEdges.filter((e) => keptIds.has(e.source) && keptIds.has(e.target));
+  }
+
   const degreeById = new Map<string, number>();
+  const nodeById = new Map<string, GraphNode>();
   for (const node of finalNodes) {
     degreeById.set(node.id, 0);
+    nodeById.set(node.id, node);
   }
+  const blockedNodeIds = new Set<string>();
   for (const edge of finalEdges) {
     degreeById.set(edge.source, (degreeById.get(edge.source) ?? 0) + 1);
     degreeById.set(edge.target, (degreeById.get(edge.target) ?? 0) + 1);
+    if (edge.kind === "blocks") {
+      const src = nodeById.get(edge.source);
+      const tgt = nodeById.get(edge.target);
+      if (
+        src &&
+        tgt &&
+        src.nodeType === "item" &&
+        tgt.nodeType === "item" &&
+        !src.archived &&
+        src.statusCategory !== "completed" &&
+        src.statusCategory !== "canceled"
+      ) {
+        blockedNodeIds.add(tgt.id);
+      }
+    }
   }
 
-  return { nodes: finalNodes, edges: finalEdges, degreeById };
+  return { nodes: finalNodes, edges: finalEdges, degreeById, blockedNodeIds };
 }
 
 /** 隔离模式：仅保留目标节点的完整上下游连通子图并重算节点度数。 */
@@ -213,14 +265,20 @@ export function isolateNodeSubgraph(
   const nodes = visible.nodes.filter((n) => chain.nodeIds.has(n.id));
   const edges = visible.edges.filter((e) => chain.edgeIds.has(e.id));
   const degreeById = new Map<string, number>();
+  const keptNodeSet = new Set<string>();
   for (const node of nodes) {
     degreeById.set(node.id, 0);
+    keptNodeSet.add(node.id);
   }
   for (const edge of edges) {
     degreeById.set(edge.source, (degreeById.get(edge.source) ?? 0) + 1);
     degreeById.set(edge.target, (degreeById.get(edge.target) ?? 0) + 1);
   }
-  return { result: { nodes, edges, degreeById }, active: true };
+  const blockedNodeIds = new Set<string>();
+  for (const id of visible.blockedNodeIds) {
+    if (keptNodeSet.has(id)) blockedNodeIds.add(id);
+  }
+  return { result: { nodes, edges, degreeById, blockedNodeIds }, active: true };
 }
 
 /** 计算点击节点或连线后的高亮集合，实现“点击高亮一条线”。 */
@@ -280,7 +338,11 @@ export function computeHighlightState(
         const otherNode = nodeMap.get(other);
         if (!otherNode) continue;
 
-        if (current === startNode.id && edge.kind === "project_related") {
+        if (
+          current === startNode.id &&
+          (edge.kind === "project_related" || edge.kind === "project_depends" || edge.kind === "relates_to") &&
+          otherNode.nodeType === "project"
+        ) {
           edgeIds.add(edge.id);
           nodeIds.add(other);
           continue;
@@ -305,7 +367,7 @@ export function computeHighlightState(
     const current = queue.shift();
     if (!current) continue;
     for (const edge of edges) {
-      if (edge.kind !== "parent_child" && edge.kind !== "reference") continue;
+      if (!ITEM_CHAIN_EDGE_KINDS.has(edge.kind)) continue;
       if (edge.source !== current && edge.target !== current) continue;
       const other = edge.source === current ? edge.target : edge.source;
       edgeIds.add(edge.id);
@@ -393,6 +455,14 @@ export function resolveEdgeColor(
   }
   if (isHighlighted) {
     switch (edge.kind) {
+      case "blocks":
+        return isDark ? "#FDA4AF" : "#E11D48";
+      case "relates_to":
+        return isDark ? "#7DD3FC" : "#0284C7";
+      case "duplicates":
+        return isDark ? "#F9A8D4" : "#DB2777";
+      case "project_depends":
+        return isDark ? "#D8B4FE" : "#7C3AED";
       case "reference":
         return isDark ? "#FCD34D" : "#D97706";
       case "project_related":
@@ -405,6 +475,14 @@ export function resolveEdgeColor(
     }
   }
   switch (edge.kind) {
+    case "blocks":
+      return isDark ? "rgba(251, 113, 133, 0.78)" : "rgba(225, 29, 72, 0.72)";
+    case "relates_to":
+      return isDark ? "rgba(56, 189, 248, 0.62)" : "rgba(2, 132, 199, 0.58)";
+    case "duplicates":
+      return isDark ? "rgba(244, 114, 182, 0.58)" : "rgba(219, 39, 119, 0.54)";
+    case "project_depends":
+      return isDark ? "rgba(192, 132, 252, 0.72)" : "rgba(124, 58, 237, 0.66)";
     case "reference":
       return isDark ? "rgba(245, 184, 65, 0.58)" : "rgba(217, 119, 6, 0.55)";
     case "project_related":

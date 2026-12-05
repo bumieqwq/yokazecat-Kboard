@@ -1,8 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { APP_VERSION, DomainError, ITEM_KINDS, z } from "@kboard/shared";
+import { APP_VERSION, DomainError, ITEM_KINDS, WORKSPACE_LINK_KINDS, z } from "@kboard/shared";
 import type { VerifiedMcpToken } from "../services/mcp-token-service.js";
 import type { McpInput, McpToolService } from "./service.js";
-import { MCP_TOOLS, type McpToolName } from "./tools.js";
 
 export const MCP_INPUT_SCHEMA = z.object({
   action: z.string().optional(),
@@ -10,6 +9,7 @@ export const MCP_INPUT_SCHEMA = z.object({
   id: z.string().optional(),
   attachmentId: z.string().optional(),
   key: z.string().optional(),
+  parentKey: z.string().nullable().optional(),
   name: z.string().optional(),
   backupName: z.string().optional(),
   mime: z.string().optional(),
@@ -19,9 +19,22 @@ export const MCP_INPUT_SCHEMA = z.object({
   color: z.string().optional(),
   title: z.string().optional(),
   content: z.string().optional(),
-  kind: z.enum(ITEM_KINDS).optional(),
+  kind: z.enum([...ITEM_KINDS, ...WORKSPACE_LINK_KINDS]).optional(),
+  targetProjectId: z.string().optional(),
+  targetKey: z.string().optional(),
+  direction: z.enum(["outgoing", "incoming"]).optional(),
+  scope: z.enum(["project", "workspace"]).optional(),
+  sourceType: z.enum(["project", "item"]).optional(),
+  targetType: z.enum(["project", "item"]).optional(),
+  sourceProjectId: z.string().optional(),
+  sourceItemKey: z.string().optional(),
+  targetItemKey: z.string().optional(),
+  note: z.string().optional(),
   statusId: z.string().optional(),
   version: z.number().optional(),
+  priority: z.number().int().min(0).max(4).optional(),
+  severity: z.number().int().min(1).max(4).nullable().optional(),
+  estimatePts: z.number().nullable().optional(),
   body: z.string().optional(),
   query: z.string().optional(),
   filters: z.record(z.string(), z.unknown()).optional(),
@@ -29,6 +42,12 @@ export const MCP_INPUT_SCHEMA = z.object({
   startDate: z.string().nullable().optional(),
   endDate: z.string().nullable().optional(),
   targetDate: z.string().nullable().optional(),
+  from: z.string().optional(),
+  to: z.string().optional(),
+  type: z.string().optional(),
+  options: z.array(z.string()).optional(),
+  required: z.boolean().optional(),
+  position: z.number().optional(),
   goal: z.string().nullable().optional(),
   status: z.string().optional(),
   done: z.boolean().optional(),
@@ -42,7 +61,7 @@ export const MCP_INPUT_SCHEMA = z.object({
 
 export function createMcpServer(tools: McpToolService, token: VerifiedMcpToken | null): McpServer {
   const server = new McpServer({ name: "kboard", version: APP_VERSION });
-  for (const [name, description] of MCP_TOOLS) {
+  for (const { name, description } of tools.listTools()) {
     server.registerTool(
       name,
       {
@@ -54,7 +73,7 @@ export function createMcpServer(tools: McpToolService, token: VerifiedMcpToken |
       },
       async (input) => {
         try {
-          const result = await tools.call(name as McpToolName, input as McpInput, token);
+          const result = await tools.call(name, input as McpInput, token);
           return { content: [{ type: "text", text: JSON.stringify(result) }] };
         } catch (error: unknown) {
           const code = error instanceof DomainError ? error.code : "INTERNAL_ERROR";

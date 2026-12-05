@@ -90,7 +90,7 @@ describe("runMigrations", () => {
     database.close();
   });
 
-  it("旧项目库从 10 迁移到 14 并创建附件、父子引用、周期任务、Agent 快照与 GitHub 同步表", async () => {
+  it("旧项目库从 10 迁移到 15 并创建附件、父子引用、周期任务、Agent 快照、GitHub 同步与显式关系表", async () => {
     const database = await createDatabase();
     const migrations = MIGRATIONS.map((entry) => ({
       version: entry.version,
@@ -100,8 +100,9 @@ describe("runMigrations", () => {
     expect(runMigrations(database, migrations.slice(0, 11))).toBe(11);
     expect(runMigrations(database, migrations.slice(0, 12))).toBe(12);
     expect(runMigrations(database, migrations.slice(0, 13))).toBe(13);
-    expect(runMigrations(database, migrations)).toBe(14);
-    expect(CURRENT_SCHEMA_VERSION).toBe(14);
+    expect(runMigrations(database, migrations.slice(0, 14))).toBe(14);
+    expect(runMigrations(database, migrations)).toBe(15);
+    expect(CURRENT_SCHEMA_VERSION).toBe(15);
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='attachments'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='item_references'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='recurring_rules'").get()).toBeDefined();
@@ -109,6 +110,7 @@ describe("runMigrations", () => {
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='github_sync_config'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='github_item_links'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='github_sync_logs'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='item_relations'").get()).toBeDefined();
     database.close();
   });
 });

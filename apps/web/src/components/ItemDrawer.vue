@@ -7,6 +7,7 @@ import { useItem } from "../composables/useItem";
 import { kbApi } from "../api";
 import { webModules } from "../modules";
 import ItemAttachments from "./ItemAttachments.vue";
+import ItemRelationsSection from "./ItemRelationsSection.vue";
 import ItemSubissuesSection from "./ItemSubissuesSection.vue";
 import MarkdownEditor from "./MarkdownEditor.vue";
 import MarkdownPreview from "./MarkdownPreview.vue";
@@ -26,6 +27,7 @@ const emit = defineEmits<{
   (event: "update:show", value: boolean): void;
   (event: "changed"): void;
   (event: "navigate", key: string): void;
+  (event: "navigateCrossProject", projectId: string, key: string): void;
 }>();
 
 const DrawerShell: FunctionalComponent<{ show: boolean; embedded: boolean; hasItem: boolean }> = (
@@ -603,6 +605,14 @@ async function saveItemRecurring(): Promise<void> {
           @navigate="navigateTo"
           @changed="refreshDetailSilent"
           @change-parent="changeParent"
+        />
+
+        <ItemRelationsSection
+          :project-id="projectId"
+          :item-key="data.detail.value.key"
+          @navigate="navigateTo"
+          @navigate-cross-project="(pid, key) => emit('navigateCrossProject', pid, key)"
+          @changed="() => { refreshDetailSilent(); emit('changed'); }"
         />
 
         <n-card

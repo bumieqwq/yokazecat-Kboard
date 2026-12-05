@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
-export const APP_VERSION = "2.6.4";
+export const APP_VERSION = "2.7.1";
 
 /**
  * 条目类型。与数据模型 `items.kind` 的取值保持一致。
@@ -190,6 +190,9 @@ export const DOMAIN_ERROR_CODES = {
   EXPORT_IMPORT_EMPTY: "EXPORT_IMPORT_EMPTY",
   GITHUB_NOT_CONFIGURED: "GITHUB_NOT_CONFIGURED",
   GITHUB_API_FAILED: "GITHUB_API_FAILED",
+  RELATION_CYCLE: "RELATION_CYCLE",
+  RELATION_EXISTS: "RELATION_EXISTS",
+  RELATION_NOT_FOUND: "RELATION_NOT_FOUND",
 } as const;
 
 export type DomainErrorCode =
@@ -647,13 +650,59 @@ export const GithubSyncRequestSchema = z
 export const GRAPH_NODE_TYPES = ["project", "item"] as const;
 export type GraphNodeType = (typeof GRAPH_NODE_TYPES)[number];
 
+export const EXPLICIT_ITEM_RELATION_KINDS = [
+  "blocks",
+  "relates_to",
+  "duplicates",
+] as const;
+export type ExplicitItemRelationKind = (typeof EXPLICIT_ITEM_RELATION_KINDS)[number];
+
+export const WORKSPACE_LINK_KINDS = [
+  "blocks",
+  "relates_to",
+  "duplicates",
+  "project_depends",
+] as const;
+export type WorkspaceLinkKind = (typeof WORKSPACE_LINK_KINDS)[number];
+
 export const GRAPH_EDGE_KINDS = [
   "belongs_to",
   "parent_child",
   "reference",
   "project_related",
+  "blocks",
+  "relates_to",
+  "duplicates",
+  "project_depends",
 ] as const;
 export type GraphEdgeKind = (typeof GRAPH_EDGE_KINDS)[number];
+
+export const CreateItemRelationSchema = z
+  .object({
+    targetProjectId: z.string().min(1).optional(),
+    targetKey: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/),
+    kind: z.enum(EXPLICIT_ITEM_RELATION_KINDS),
+    direction: z.enum(["outgoing", "incoming"]).default("outgoing"),
+    note: z.string().trim().max(200).optional(),
+  })
+  .strict();
+
+export type CreateItemRelationInput = z.infer<typeof CreateItemRelationSchema>;
+
+export const CreateWorkspaceLinkSchema = z
+  .object({
+    sourceType: z.enum(GRAPH_NODE_TYPES),
+    sourceProjectId: z.string().min(1),
+    sourceItemKey: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/).optional(),
+    targetType: z.enum(GRAPH_NODE_TYPES),
+    targetProjectId: z.string().min(1),
+    targetItemKey: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/).optional(),
+    kind: z.enum(WORKSPACE_LINK_KINDS),
+    note: z.string().trim().max(200).optional(),
+  })
+  .strict();
+
+export type CreateWorkspaceLinkInput = z.infer<typeof CreateWorkspaceLinkSchema>;
 
 export const GraphQuerySchema = z
   .object({

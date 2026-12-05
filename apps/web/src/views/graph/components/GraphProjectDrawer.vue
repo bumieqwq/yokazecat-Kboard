@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import type { GraphProjectNode } from "../../../api/types";
+import { computed, ref } from "vue";
+import type { GraphEdge, GraphProjectNode, GraphProjectSummary } from "../../../api/types";
 
-defineProps<{
+const props = defineProps<{
   project: GraphProjectNode;
   expanded: boolean;
   isolated: boolean;
   scopeMode: "workspace" | "project";
+  allProjects: readonly GraphProjectSummary[];
+  projectLinks: readonly GraphEdge[];
 }>();
 
 const emit = defineEmits<{
@@ -13,7 +16,45 @@ const emit = defineEmits<{
   (event: "toggleIsolate", nodeId: string): void;
   (event: "enterSingleProject", projectId: string): void;
   (event: "openBoard", projectId: string): void;
+  (
+    event: "createProjectLink",
+    payload: { targetProjectId: string; kind: "project_depends" | "relates_to" },
+  ): void;
+  (event: "deleteProjectLink", edge: GraphEdge): void;
 }>();
+
+const targetProjectId = ref<string | null>(null);
+const linkKind = ref<"project_depends" | "relates_to">("project_depends");
+
+const projectOptions = computed(() =>
+  props.allProjects
+    .filter((p) => p.id !== props.project.projectId)
+    .map((p) => ({ label: p.name, value: p.id })),
+);
+
+const projectNameByNodeId = computed(() => {
+  const map = new Map<string, string>();
+  for (const p of props.allProjects) {
+    map.set(`project:${p.id}`, p.name);
+  }
+  return map;
+});
+
+function peerLabel(edge: GraphEdge): string {
+  const isOutgoing = edge.source === props.project.id;
+  const peerNodeId = isOutgoing ? edge.target : edge.source;
+  const name = projectNameByNodeId.value.get(peerNodeId) ?? peerNodeId;
+  if (edge.kind === "project_depends") {
+    return isOutgoing ? `依赖 → ${name}` : `被依赖 ← ${name}`;
+  }
+  return `关联 ↔ ${name}`;
+}
+
+function handleAddLink(): void {
+  if (!targetProjectId.value) return;
+  emit("createProjectLink", { targetProjectId: targetProjectId.value, kind: linkKind.value });
+  targetProjectId.value = null;
+}
 </script>
 
 <template>
@@ -74,6 +115,65 @@ const emit = defineEmits<{
       </n-button>
       <n-button block @click="emit('openBoard', project.projectId)">
         前往项目看板
+      </n-button>
+    </n-space>
+
+    <n-divider v-if="scopeMode === 'workspace' && projectOptions.length > 0" style="margin: 4px 0" />
+
+    <n-space v-if="scopeMode === 'workspace' && projectOptions.length > 0" vertical :size="8">
+      <span class="kb-graph-filter-label">项目显式依赖与关联</span>
+      <div v-if="projectLinks.length > 0">
+        <div
+          v-for="edge in projectLinks"
+          :key="edge.id"
+          class="subtask-row"
+          data-testid="project-link-row"
+        >
+          <n-ellipsis style="flex: 1; min-width: 0; font-size: 13px">{{ peerLabel(edge) }}</n-ellipsis>
+          <n-button
+            size="tiny"
+            quaternary
+            data-testid="project-link-delete-btn"
+            @click="emit('deleteProjectLink', edge)"
+          >
+            移除
+          </n-button>
+        </div>
+      </div>
+      <n-text v-else depth="3" style="font-size: 12px">暂无手动建立的项目间依赖或关联</n-text>
+
+      <n-flex :size="6" :wrap="false">
+        <n-select
+          v-model:value="linkKind"
+          size="small"
+          style="width: 102px; flex: 0 0 auto"
+          :options="[
+            { label: '依赖项目', value: 'project_depends' },
+            { label: '关联项目', value: 'relates_to' },
+          ]"
+          data-testid="project-link-kind-select"
+        />
+        <n-select
+          v-model:value="targetProjectId"
+          size="small"
+          filterable
+          clearable
+          style="flex: 1; min-width: 0"
+          placeholder="选择目标项目"
+          :options="projectOptions"
+          data-testid="project-link-target-select"
+        />
+      </n-flex>
+      <n-button
+        size="small"
+        type="primary"
+        secondary
+        block
+        :disabled="!targetProjectId"
+        data-testid="project-link-add-btn"
+        @click="handleAddLink"
+      >
+        添加项目连线
       </n-button>
     </n-space>
   </n-space>

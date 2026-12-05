@@ -27,6 +27,7 @@ interface GraphCanvasHandle {
   focusNode: (nodeId: string) => void;
   resetCamera: () => void;
   fitToView: () => void;
+  zoomBy: (factor: number) => void;
   togglePinNode: (nodeId: string) => boolean;
   isNodePinned: (nodeId: string) => boolean;
   exportPng: () => Promise<Blob | null>;
@@ -46,6 +47,7 @@ const canvas2dRef = ref<GraphCanvasHandle | null>(null);
 const viewMode = graphSession.viewMode;
 const webglFallbackNotice = ref("");
 const exportingPng = ref(false);
+const deletingEdge = ref(false);
 const activePanel = graphSession.activePanel;
 const activeProjectNode = graphSession.activeProjectNode;
 const drawerProjectId = graphSession.drawerProjectId;
@@ -63,6 +65,7 @@ const activeCanvas = computed<GraphCanvasHandle | null>(() =>
 
 const sidePanelOpen = computed(() => activePanel.value !== null);
 const sidePanelWidth = computed(() => (activePanel.value === "item" ? 440 : 340));
+const canvasRightInset = computed(() => (sidePanelOpen.value ? sidePanelWidth.value : 0));
 const sidePanelTitle = computed(() => {
   switch (activePanel.value) {
     case "filter":
@@ -92,6 +95,7 @@ const activeFilterCount = computed(() => {
   if (f.releaseId) count += 1;
   if (f.labelId) count += 1;
   if (f.hideIsolated) count += 1;
+  if (f.onlyBlockedChain) count += 1;
   if (f.edgeKinds.length < ALL_EDGE_KINDS.length) count += 1;
   return count;
 });
@@ -117,6 +121,71 @@ const isolatedNodeLabel = computed(() => {
   if (!node) return "";
   return node.nodeType === "project" ? node.name : node.key;
 });
+
+const activeProjectExplicitLinks = computed(() => {
+  const proj = activeProjectNode.value;
+  if (!proj || !graph.raw.value) return [];
+  return graph.raw.value.edges.filter(
+    (edge) =>
+      edge.explicit &&
+      edge.relationScope === "workspace" &&
+      (edge.source === proj.id || edge.target === proj.id) &&
+      edge.source.startsWith("project:") &&
+      edge.target.startsWith("project:"),
+  );
+});
+
+async function handleDeleteEdge(edge: GraphEdge): Promise<void> {
+  if (!edge.explicit || !edge.relationId || deletingEdge.value) return;
+  deletingEdge.value = true;
+  try {
+    if (edge.relationScope === "workspace") {
+      await kbApi.graph.removeLink(edge.relationId);
+    } else if (edge.projectId) {
+      await kbApi.relations.removeProjectRelation(edge.projectId, edge.relationId);
+    }
+    message.success("已删除显式连线");
+    graph.clearSelection();
+    closeSidePanel();
+    await graph.load({ refresh: true, preserveExpanded: true, silent: true });
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "删除连线失败");
+  } finally {
+    deletingEdge.value = false;
+  }
+}
+
+async function handleCreateProjectLink(payload: {
+  targetProjectId: string;
+  kind: "project_depends" | "relates_to";
+}): Promise<void> {
+  const proj = activeProjectNode.value;
+  if (!proj) return;
+  try {
+    await kbApi.graph.createLink({
+      sourceType: "project",
+      sourceProjectId: proj.projectId,
+      targetType: "project",
+      targetProjectId: payload.targetProjectId,
+      kind: payload.kind,
+    });
+    message.success(payload.kind === "project_depends" ? "已添加项目依赖连线" : "已添加项目关联连线");
+    await graph.load({ refresh: true, preserveExpanded: true, silent: true });
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "创建项目连线失败");
+  }
+}
+
+async function handleDeleteProjectLink(edge: GraphEdge): Promise<void> {
+  if (!edge.relationId) return;
+  try {
+    await kbApi.graph.removeLink(edge.relationId);
+    message.success("已移除项目连线");
+    await graph.load({ refresh: true, preserveExpanded: true, silent: true });
+  } catch (cause: unknown) {
+    message.error(cause instanceof Error ? cause.message : "移除项目连线失败");
+  }
+}
 
 function closeSidePanel(): void {
   activePanel.value = null;
@@ -275,6 +344,14 @@ function handleContextAction(action: GraphContextAction, node: GraphNode): void 
     case "detail":
       if (node.nodeType === "item") void openItemDetail(node.projectId, node.key);
       return;
+    case "manage-relations":
+      if (node.nodeType === "project") {
+        activeProjectNode.value = node;
+        activePanel.value = "project";
+      } else {
+        void openItemDetail(node.projectId, node.key);
+      }
+      return;
     case "toggle-expand":
       if (node.nodeType === "project") graph.toggleProjectExpanded(node.projectId);
       return;
@@ -323,11 +400,30 @@ function handleWebglError(): void {
   viewMode.value = "2d";
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+}
+
 function handleKeydown(event: KeyboardEvent): void {
   if (event.key === "Escape") {
     contextMenu.value.show = false;
     closeSidePanel();
     graph.clearSelection();
+    return;
+  }
+  if (event.ctrlKey || event.metaKey || event.altKey || isEditableTarget(event.target)) return;
+  if (event.key === "2") {
+    viewMode.value = "2d";
+  } else if (event.key === "3") {
+    viewMode.value = "3d";
+  } else if (event.key === "f" || event.key === "F") {
+    event.preventDefault();
+    activeCanvas.value?.fitToView();
+  } else if (event.key === "l" || event.key === "L") {
+    graph.showItemLabels.value = !graph.showItemLabels.value;
   }
 }
 
@@ -451,6 +547,15 @@ onUnmounted(() => {
             {{ realtime.justSynced.value ? "刚已同步" : realtime.connected.value ? "实时同步" : "重连中" }}
           </n-tag>
           <n-tag
+            v-if="graph.visibleGraph.value.blockedNodeIds.size > 0"
+            size="small"
+            type="error"
+            :bordered="false"
+            data-testid="graph-blocked-count-tag"
+          >
+            受阻 {{ graph.visibleGraph.value.blockedNodeIds.size }}
+          </n-tag>
+          <n-tag
             v-if="graph.isolatedNode.value"
             size="small"
             type="warning"
@@ -471,6 +576,7 @@ onUnmounted(() => {
           :nodes="graph.visibleGraph.value.nodes"
           :edges="graph.visibleGraph.value.edges"
           :degree-by-id="graph.visibleGraph.value.degreeById"
+          :blocked-node-ids="graph.visibleGraph.value.blockedNodeIds"
           :highlight="graph.highlight.value"
           :expanded-project-ids="graph.expandedProjectIds.value"
           :color-by="graph.colorBy.value"
@@ -479,6 +585,7 @@ onUnmounted(() => {
           :bloom-enabled="graph.bloomEnabled.value"
           :show-item-labels="graph.showItemLabels.value"
           :animate-motion="graph.animateMotion.value"
+          :right-inset="canvasRightInset"
           @node-click="handleNodeClick"
           @node-context-menu="handleNodeContextMenu"
           @edge-click="handleEdgeClick"
@@ -492,6 +599,7 @@ onUnmounted(() => {
           :nodes="graph.visibleGraph.value.nodes"
           :edges="graph.visibleGraph.value.edges"
           :degree-by-id="graph.visibleGraph.value.degreeById"
+          :blocked-node-ids="graph.visibleGraph.value.blockedNodeIds"
           :highlight="graph.highlight.value"
           :expanded-project-ids="graph.expandedProjectIds.value"
           :color-by="graph.colorBy.value"
@@ -499,17 +607,64 @@ onUnmounted(() => {
           :is-dark="theme.isDark.value"
           :show-item-labels="graph.showItemLabels.value"
           :animate-motion="graph.animateMotion.value"
+          :right-inset="canvasRightInset"
           @node-click="handleNodeClick"
           @node-context-menu="handleNodeContextMenu"
           @edge-click="handleEdgeClick"
           @background-click="handleBackgroundClick"
         />
 
+        <div class="kb-graph-zoom-controls" data-testid="graph-zoom-controls">
+          <n-tooltip trigger="hover">
+            <template #trigger>
+              <n-button
+                size="tiny"
+                quaternary
+                aria-label="放大星图"
+                data-testid="graph-zoom-in"
+                @click="activeCanvas?.zoomBy(1.28)"
+              >
+                +
+              </n-button>
+            </template>
+            放大视图
+          </n-tooltip>
+          <n-tooltip trigger="hover">
+            <template #trigger>
+              <n-button
+                size="tiny"
+                quaternary
+                aria-label="缩小星图"
+                data-testid="graph-zoom-out"
+                @click="activeCanvas?.zoomBy(0.78)"
+              >
+                -
+              </n-button>
+            </template>
+            缩小视图
+          </n-tooltip>
+          <n-tooltip trigger="hover">
+            <template #trigger>
+              <n-button
+                size="tiny"
+                quaternary
+                aria-label="适配全部星图"
+                data-testid="graph-fit-btn"
+                @click="activeCanvas?.fitToView()"
+              >
+                适配
+              </n-button>
+            </template>
+            适配全部节点（快捷键 F）
+          </n-tooltip>
+        </div>
+
         <div class="kb-graph-legend">
-          <span class="kb-graph-legend-item"><span class="kb-graph-legend-line" style="background: #94a3b8" />所属项目</span>
-          <span class="kb-graph-legend-item"><span class="kb-graph-legend-line" style="background: #39c5bb" />父子任务</span>
+          <span class="kb-graph-legend-item"><span class="kb-graph-legend-line" style="background: #fb7185" />阻塞</span>
+          <span class="kb-graph-legend-item"><span class="kb-graph-legend-line" style="background: #38bdf8" />显式关联</span>
+          <span class="kb-graph-legend-item"><span class="kb-graph-legend-line" style="background: #39c5bb" />父子</span>
           <span class="kb-graph-legend-item"><span class="kb-graph-legend-line" style="background: #f5b841" />#KEY 引用</span>
-          <span class="kb-graph-legend-item"><span class="kb-graph-legend-line" style="background: #a78bfa" />项目联系</span>
+          <span class="kb-graph-legend-item"><span class="kb-graph-legend-line" style="background: #c084fc" />项目依赖/联系</span>
         </div>
       </div>
 
@@ -518,7 +673,9 @@ onUnmounted(() => {
         :nodes="graph.visibleGraph.value.nodes"
         :edges="graph.visibleGraph.value.edges"
         :degree-by-id="graph.visibleGraph.value.degreeById"
+        :blocked-node-ids="graph.visibleGraph.value.blockedNodeIds"
         @select-node="handleNodeClick"
+        @delete-edge="handleDeleteEdge"
       />
 
       <GraphSidePanel
@@ -562,10 +719,14 @@ onUnmounted(() => {
           :expanded="graph.expandedProjectIds.value.has(activeProjectNode.projectId)"
           :isolated="graph.isolatedNodeId.value === activeProjectNode.id"
           :scope-mode="graph.scopeMode.value"
+          :all-projects="graph.allProjects.value"
+          :project-links="activeProjectExplicitLinks"
           @toggle-expand="(pid) => graph.toggleProjectExpanded(pid)"
           @toggle-isolate="handleToggleIsolate"
           @enter-single-project="handleEnterSingleProject"
           @open-board="(pid) => router.push(`/projects/${pid}/board`)"
+          @create-project-link="handleCreateProjectLink"
+          @delete-project-link="handleDeleteProjectLink"
         />
 
         <ItemDrawer
@@ -578,6 +739,7 @@ onUnmounted(() => {
           @update:show="(v) => { if (!v) closeSidePanel(); }"
           @changed="graph.load({ refresh: true, preserveExpanded: true, silent: true })"
           @navigate="(key) => openItemDetail(drawerProjectId, key)"
+          @navigate-cross-project="(pid, key) => { void openItemDetail(pid, key); graph.selectNode(`item:${pid}:${key}`); activeCanvas?.focusNode(`item:${pid}:${key}`); }"
         />
 
         <GraphEdgePanel
@@ -585,7 +747,9 @@ onUnmounted(() => {
           :edge="graph.selectedEdge.value"
           :source-node="nodeById.get(graph.selectedEdge.value.source) ?? null"
           :target-node="nodeById.get(graph.selectedEdge.value.target) ?? null"
+          :deleting="deletingEdge"
           @select-node="handleNodeClick"
+          @delete-edge="handleDeleteEdge"
         />
 
         <template v-if="activePanel === 'filter'" #footer>

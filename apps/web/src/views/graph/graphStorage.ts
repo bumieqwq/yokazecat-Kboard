@@ -53,6 +53,13 @@ function getStorage(): Storage | null {
   }
 }
 
+const NEW_V27_EDGE_KINDS: readonly GraphEdgeKind[] = [
+  "blocks",
+  "relates_to",
+  "duplicates",
+  "project_depends",
+];
+
 export function parseGraphPrefs(rawJson: string | null): GraphStoredPrefs {
   const defaults = createDefaultGraphPrefs();
   if (!rawJson) return defaults;
@@ -67,6 +74,10 @@ export function parseGraphPrefs(rawJson: string | null): GraphStoredPrefs {
           (item): item is GraphEdgeKind => typeof item === "string" && VALID_EDGE_KINDS.has(item),
         )
       : null;
+    const isV27EdgeSchema = obj.edgeKindsVersion === 2;
+    const normalizedEdgeKinds = edgeKindsRaw
+      ? Array.from(new Set(isV27EdgeSchema ? edgeKindsRaw : [...edgeKindsRaw, ...NEW_V27_EDGE_KINDS]))
+      : defaults.edgeKinds;
 
     return {
       viewMode:
@@ -94,7 +105,7 @@ export function parseGraphPrefs(rawJson: string | null): GraphStoredPrefs {
         typeof obj.includeArchived === "boolean" ? obj.includeArchived : defaults.includeArchived,
       hideIsolated:
         typeof obj.hideIsolated === "boolean" ? obj.hideIsolated : defaults.hideIsolated,
-      edgeKinds: edgeKindsRaw ? Array.from(new Set(edgeKindsRaw)) : defaults.edgeKinds,
+      edgeKinds: normalizedEdgeKinds,
     };
   } catch {
     return defaults;
@@ -115,7 +126,7 @@ export function saveGraphPrefs(prefs: GraphStoredPrefs): void {
   const storage = getStorage();
   if (!storage) return;
   try {
-    storage.setItem(GRAPH_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    storage.setItem(GRAPH_PREFS_STORAGE_KEY, JSON.stringify({ ...prefs, edgeKindsVersion: 2 }));
   } catch {
     // 无痕模式或配额已满时静默忽略
   }

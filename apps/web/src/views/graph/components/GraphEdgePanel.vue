@@ -5,10 +5,12 @@ defineProps<{
   edge: GraphEdge;
   sourceNode: GraphNode | null;
   targetNode: GraphNode | null;
+  deleting?: boolean;
 }>();
 
 const emit = defineEmits<{
   (event: "selectNode", node: GraphNode): void;
+  (event: "deleteEdge", edge: GraphEdge): void;
 }>();
 
 function labelFor(node: GraphNode | null, fallback: string): string {
@@ -20,9 +22,16 @@ function labelFor(node: GraphNode | null, fallback: string): string {
 <template>
   <n-space vertical :size="14" data-testid="graph-edge-panel">
     <n-space align="center" :size="8">
-      <n-tag size="small" type="warning">{{ edge.label }}</n-tag>
+      <n-tag size="small" :type="edge.kind === 'blocks' ? 'error' : 'warning'">{{ edge.label }}</n-tag>
+      <n-tag size="small" :type="edge.explicit ? 'info' : 'default'" :bordered="false">
+        {{ edge.explicit ? "手动显式连线" : "自动推导连线" }}
+      </n-tag>
       <n-tag v-if="edge.archived" size="small" type="default">含已归档</n-tag>
     </n-space>
+
+    <n-text v-if="edge.note" depth="2" style="font-size: 13px">
+      备注：{{ edge.note }}
+    </n-text>
 
     <div class="kb-graph-edge-endpoint">
       <n-space vertical :size="2" style="min-width: 0; flex: 1">
@@ -43,5 +52,21 @@ function labelFor(node: GraphNode | null, fallback: string): string {
         查看
       </n-button>
     </div>
+
+    <n-button
+      v-if="edge.explicit && edge.relationId"
+      type="error"
+      secondary
+      block
+      size="small"
+      :loading="Boolean(deleting)"
+      data-testid="graph-edge-delete-btn"
+      @click="emit('deleteEdge', edge)"
+    >
+      删除此显式连线
+    </n-button>
+    <n-text v-else depth="3" style="font-size: 12px">
+      该连线由父子层级、#KEY 引用或共享 Git 仓库自动推导生成。
+    </n-text>
   </n-space>
 </template>
