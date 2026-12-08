@@ -16,6 +16,7 @@ export interface SearchFilters {
   labelId?: string | undefined;
   sprintId?: string | undefined;
   releaseId?: string | undefined;
+  moduleId?: string | undefined;
   includeArchived?: boolean | undefined;
   limit?: number | undefined;
   field?: string | undefined;
@@ -88,6 +89,14 @@ export class SearchRepo {
       if (filters.releaseId !== undefined) {
         clauses.push("items.release_id=?");
         values.push(filters.releaseId);
+      }
+      if (filters.moduleId === "__unassigned__") {
+        clauses.push("items.module_id IS NULL");
+      } else if (filters.moduleId !== undefined) {
+        clauses.push(
+          "items.module_id IN (WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT m.id FROM modules m JOIN sub s ON m.parent_id=s.id WHERE m.archived_at IS NULL) SELECT id FROM sub)",
+        );
+        values.push(filters.moduleId);
       }
       if (filters.field !== undefined && filters.fieldValue !== undefined) {
         clauses.push(

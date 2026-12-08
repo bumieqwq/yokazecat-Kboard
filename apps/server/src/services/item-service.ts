@@ -1,4 +1,4 @@
-import type { ItemKind, Priority } from "@kboard/shared";
+import type { ItemKind, Priority, ProjectDocSummaryDto } from "@kboard/shared";
 import type { Clock } from "../infra/clock.js";
 import { ActivityRepo } from "../repos/activity-repo.js";
 import { EventBus } from "../infra/event-bus.js";
@@ -26,9 +26,12 @@ export interface CreateItemCommand {
   statusId?: string | undefined;
   priority?: Priority | undefined;
   body?: string | undefined;
+  startDate?: string | null | undefined;
+  dueDate?: string | null | undefined;
   severity?: number | undefined;
   sprintId?: string | null | undefined;
   releaseId?: string | null | undefined;
+  moduleId?: string | null | undefined;
   estimatePts?: number | null | undefined;
   parentKey?: string | null | undefined;
 }
@@ -40,6 +43,7 @@ export interface CreateItemCommand {
 export class ItemService {
   private readonly agentChanges: AgentChangeRepo;
   private onItemCompleted?: (projectId: string, itemId: string) => void;
+  private listRelatedDocs?: (projectId: string, itemId: string) => ProjectDocSummaryDto[];
 
   public constructor(
     private readonly items: ItemRepo,
@@ -53,17 +57,19 @@ export class ItemService {
     this.agentChanges = new AgentChangeRepo(activities);
   }
 
-  /** 供可插拔业务模块（SLA / 自定义字段 / 自动化 / 周期任务）在启用时反向挂载扩展能力。 */
+  /** 供可插拔业务模块（SLA / 自定义字段 / 自动化 / 周期任务 / 项目文档）在启用时反向挂载扩展能力。 */
   public attachExtensions(extensions: {
     sla?: SlaRepo;
     fields?: FieldRepo;
     automation?: AutomationRepo;
     onItemCompleted?: (projectId: string, itemId: string) => void;
+    relatedDocs?: (projectId: string, itemId: string) => ProjectDocSummaryDto[];
   }): void {
     if (extensions.sla) this.sla = extensions.sla;
     if (extensions.fields) this.fields = extensions.fields;
     if (extensions.automation) this.automation = extensions.automation;
     if (extensions.onItemCompleted) this.onItemCompleted = extensions.onItemCompleted;
+    if (extensions.relatedDocs) this.listRelatedDocs = extensions.relatedDocs;
   }
 
   public list(projectId: string, filters: ItemFilters = {}): ItemRecord[] {
@@ -87,7 +93,13 @@ export class ItemService {
       },
       this.clock,
     );
-    return { ...item, fields: this.fields?.itemFields(projectId,item.id) ?? [], sla };
+    const relatedDocs = this.listRelatedDocs ? this.listRelatedDocs(projectId, item.id) : [];
+    return {
+      ...item,
+      fields: this.fields?.itemFields(projectId, item.id) ?? [],
+      sla,
+      relatedDocs,
+    };
   }
 
   public create(projectId: string, input: CreateItemCommand, actor: Actor = { type: "user" }): ItemRecord {
@@ -100,9 +112,12 @@ export class ItemService {
         statusId: input.statusId ?? "backlog",
         priority: input.priority ?? 0,
         body: input.body ?? "",
+        startDate: input.startDate ?? null,
+        dueDate: input.dueDate ?? null,
         severity: severity ?? undefined,
         sprintId: input.sprintId,
         releaseId: input.releaseId,
+        moduleId: input.moduleId,
         estimatePts: input.estimatePts,
         parentKey: input.parentKey,
       },
@@ -142,7 +157,13 @@ export class ItemService {
       projectId,
       kind: "item.created",
       entityId: record.id,
-      data: { id: record.id, key: record.key, title: record.title },
+      data: {
+        id: record.id,
+        key: record.key,
+        title: record.title,
+        actorType: actor.type,
+        actorId: actor.id ?? null,
+      },
     });
     return record;
   }
@@ -202,8 +223,11 @@ export class ItemService {
       data: {
         id: record.id,
         key: record.key,
+        title: record.title,
         changed: Object.keys(changes),
         version: record.version,
+        actorType: actor.type,
+        actorId: actor.id ?? null,
       },
     });
     return record;
@@ -287,8 +311,12 @@ export class ItemService {
       data: {
         id: record.id,
         key: record.key,
+        title: record.title,
         statusId: record.statusId,
         version: record.version,
+        completed: transitionedToCompleted,
+        actorType: actor.type,
+        actorId: actor.id ?? null,
       },
     });
     if (transitionedToCompleted) {

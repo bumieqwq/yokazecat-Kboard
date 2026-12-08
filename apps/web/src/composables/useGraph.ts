@@ -3,6 +3,7 @@ import { kbApi } from "../api";
 import type { GraphEdge, GraphNode, GraphProjectSummary, GraphResponse } from "../api/types";
 import {
   buildVisibleGraph,
+  collectSearchableNodes,
   computeDefaultExpandedProjects,
   computeHighlightState,
   createDefaultFilterState,
@@ -12,8 +13,10 @@ import {
   type GraphHighlightMode,
   type GraphLayoutMode,
   type GraphSelection,
+  type SearchableGraphNode,
 } from "../views/graph/graphEngine";
 import { loadGraphPrefs, saveGraphPrefs } from "../views/graph/graphStorage";
+import type { GraphItemLabelMode } from "../views/graph/labelLayout";
 import { graphSession } from "./graphSession";
 
 const initialPrefs = loadGraphPrefs();
@@ -30,13 +33,14 @@ const filters = ref<GraphFilterState>({
   ...createDefaultFilterState(),
   includeArchived: initialPrefs.includeArchived,
   hideIsolated: initialPrefs.hideIsolated,
+  showDocs: initialPrefs.showDocs,
   edgeKinds: [...initialPrefs.edgeKinds],
 });
 const colorBy = ref<GraphColorBy>(initialPrefs.colorBy);
 const layoutMode = ref<GraphLayoutMode>(initialPrefs.layoutMode);
 const highlightMode = ref<GraphHighlightMode>(initialPrefs.highlightMode);
 const bloomEnabled = ref(initialPrefs.bloomEnabled);
-const showItemLabels = ref(initialPrefs.showItemLabels);
+const itemLabelMode = ref<GraphItemLabelMode>(initialPrefs.itemLabelMode);
 const animateMotion = ref(initialPrefs.animateMotion);
 const expandedProjectIds = ref<Set<string>>(new Set());
 const selection = ref<GraphSelection>({ nodeId: null, edgeId: null });
@@ -53,10 +57,11 @@ prefSyncScope.run(() => {
       layoutMode.value,
       highlightMode.value,
       bloomEnabled.value,
-      showItemLabels.value,
+      itemLabelMode.value,
       animateMotion.value,
       filters.value.includeArchived,
       filters.value.hideIsolated,
+      filters.value.showDocs,
       filters.value.edgeKinds.join(","),
     ],
     () => {
@@ -66,10 +71,11 @@ prefSyncScope.run(() => {
         layoutMode: layoutMode.value,
         highlightMode: highlightMode.value,
         bloomEnabled: bloomEnabled.value,
-        showItemLabels: showItemLabels.value,
+        itemLabelMode: itemLabelMode.value,
         animateMotion: animateMotion.value,
         includeArchived: filters.value.includeArchived,
         hideIsolated: filters.value.hideIsolated,
+        showDocs: filters.value.showDocs,
         edgeKinds: [...filters.value.edgeKinds],
       });
     },
@@ -103,6 +109,11 @@ export function useGraph() {
   );
 
   const visibleGraph = computed(() => isolatedState.value.result);
+
+  const searchableNodes = computed<SearchableGraphNode[]>(() => {
+    if (!raw.value) return [];
+    return collectSearchableNodes(raw.value, filters.value, expandedProjectIds.value);
+  });
 
   const isolatedNode = computed<GraphNode | null>(() => {
     if (!isolatedNodeId.value || !isolatedState.value.active) return null;
@@ -234,7 +245,7 @@ export function useGraph() {
     layoutMode,
     highlightMode,
     bloomEnabled,
-    showItemLabels,
+    itemLabelMode,
     animateMotion,
     expandedProjectIds,
     selection,
@@ -242,6 +253,7 @@ export function useGraph() {
     isolatedNode,
     baseVisibleGraph,
     visibleGraph,
+    searchableNodes,
     highlight,
     selectedEdge,
     load,

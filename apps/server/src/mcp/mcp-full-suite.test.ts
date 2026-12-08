@@ -71,13 +71,13 @@ async function issueVerified(
   return { plain: created.token, tokenId: created.tokenId, verified };
 }
 
-describe("MCP 全套 20 工具全动作真实集成测试", () => {
+describe("MCP 全套 26 工具全动作真实集成测试", () => {
   it("覆盖 kb_context / kb_schema / kb_project 全部 6 个动作及权限约束", async () => {
     const env = await createEnv();
     const mcp = env.container.mcpToolService!;
 
-    expect(MCP_TOOLS).toHaveLength(20);
-    expect(mcp.listTools()).toHaveLength(20);
+    expect(MCP_TOOLS).toHaveLength(26);
+    expect(mcp.listTools()).toHaveLength(26);
 
     const admin = await issueVerified(env, "admin-all", "admin", "*");
     const writeAll = await issueVerified(env, "write-all", "write", "*");
@@ -892,8 +892,6 @@ describe("MCP 全套 20 工具全动作真实集成测试", () => {
     const unimplementedCases: Array<[keyof typeof MCP_AVAILABLE_ACTIONS, string]> = [
       ["kb_time", "log"],
       ["kb_metrics", "cfd"],
-      ["kb_activity", "undo"],
-      ["kb_planning", "module.list"],
       ["kb_backup", "import"],
       ["kb_git", "link"],
       ["kb_project", "restore"],

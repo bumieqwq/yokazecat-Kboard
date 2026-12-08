@@ -3,6 +3,7 @@ import { McpTokenRepo } from "../../repos/mcp-token-repo.js";
 import { McpAuditRepo } from "../../repos/mcp-audit-repo.js";
 import { AgentChangeRepo } from "../../repos/agent-change-repo.js";
 import { McpTokenService } from "../../services/mcp-token-service.js";
+import { McpAuditService } from "../../services/mcp-audit-service.js";
 import { AgentChangeService } from "../../services/agent-change-service.js";
 import { McpToolService } from "../../mcp/service.js";
 import { registerMcpRoutes } from "../../http/routes/mcp.js";
@@ -41,14 +42,24 @@ export const mcpModule: ServerModule = {
     const attachmentService = ctx.services.optional(TOKENS.attachmentService);
     const gitService = ctx.services.optional(TOKENS.gitService);
     const relationService = ctx.services.optional(TOKENS.relationService);
+    const graphService = ctx.services.optional(TOKENS.graphService);
+    const dashboardService = ctx.services.optional(TOKENS.dashboardService);
+    const recurringService = ctx.services.optional(TOKENS.recurringService);
+    const docService = ctx.services.optional(TOKENS.docService);
+    const roadmapService = ctx.services.optional(TOKENS.roadmapService);
+    const trashService = ctx.services.optional(TOKENS.trashService);
+    const projectService = ctx.services.get(TOKENS.projectService);
+    const auditService = new McpAuditService(mcpAudit, projectService);
 
     const mcpToolService = new McpToolService(
       {
-        projects: ctx.services.get(TOKENS.projectService),
+        projects: projectService,
         items: ctx.services.get(TOKENS.itemService),
+        modules: ctx.services.get(TOKENS.moduleService),
         collaboration: ctx.services.get(TOKENS.collaborationService),
         search: ctx.services.get(TOKENS.searchService),
         views: ctx.services.get(TOKENS.viewService),
+        agentChanges: agentChangeService,
         ...(sprintService ? { sprints: sprintService } : {}),
         ...(releaseService ? { releases: releaseService } : {}),
         ...(m5Service ? { m5: m5Service } : {}),
@@ -77,6 +88,12 @@ export const mcpModule: ServerModule = {
         ...(attachmentService ? { attachments: attachmentService } : {}),
         ...(gitService ? { git: gitService } : {}),
         ...(relationService ? { relations: relationService } : {}),
+        ...(graphService ? { graph: graphService } : {}),
+        ...(dashboardService ? { dashboard: dashboardService } : {}),
+        ...(recurringService ? { recurring: recurringService } : {}),
+        ...(docService ? { docs: docService } : {}),
+        ...(roadmapService ? { roadmaps: roadmapService } : {}),
+        ...(trashService ? { trash: trashService } : {}),
       },
       tokenService,
       mcpAudit,
@@ -88,7 +105,7 @@ export const mcpModule: ServerModule = {
     ctx.services.provide(TOKENS.mcpToolService, mcpToolService);
     ctx.services.provide(TOKENS.agentChangeService, agentChangeService);
     ctx.registerRoutes((app) => {
-      registerMcpRoutes(app, mcpToolService, tokenService, agentChangeService);
+      registerMcpRoutes(app, mcpToolService, tokenService, agentChangeService, auditService);
     });
   },
 };

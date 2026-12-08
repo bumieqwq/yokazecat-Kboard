@@ -63,10 +63,10 @@ async function createToken(context: ReturnType<typeof setup>, scope: "read" | "w
 }
 
 describe("MCP 工具面与令牌", () => {
-  it("注册恰好 20 个工具", () => { expect(MCP_TOOLS).toHaveLength(20); });
-  it("工具名称互不重复", () => { expect(new Set(MCP_TOOLS.map(([name]) => name)).size).toBe(20); });
+  it("注册恰好 26 个工具", () => { expect(MCP_TOOLS).toHaveLength(26); });
+  it("工具名称互不重复", () => { expect(new Set(MCP_TOOLS.map(([name]) => name)).size).toBe(26); });
   it("每个工具都有非空描述", () => { expect(MCP_TOOLS.every(([, description]) => description.length > 0)).toBe(true); });
-  it("列出工具时包含完整名称和描述", () => { expect(setup().service.listTools()).toHaveLength(20); });
+  it("列出工具时包含完整名称和描述", () => { expect(setup().service.listTools()).toHaveLength(26); });
   it("项目速览返回项目与状态枚举", async () => { const c = setup(); const result = await c.service.call("kb_context", {}, null) as { projects: Array<{ statuses: string[] }> }; expect(result.projects[0]?.statuses).toContain("started"); });
   it("schema 自省列出 kind 枚举", async () => { const c = setup(); const result = await c.service.call("kb_schema", {}, null) as { enums: { kind: string[] } }; expect(result.enums.kind).toContain("bug"); });
   it("条目创建传入 Agent actor 与 token 名", async () => { const c = setup(); const token = await createToken(c); await c.service.call("kb_item", { action: "create", projectId: "p_a", title: "代理创建", kind: "task" }, token.verified); expect(c.actor()).toMatchObject({ type: "agent", id: "测试代理" }); });
@@ -199,7 +199,7 @@ describe("MCP 工具面与令牌", () => {
         sprints: { list: () => [] } as unknown as McpServices["sprints"], releases: {} as McpServices["releases"],
         m5: {} as McpServices["m5"], views: {} as McpServices["views"],
       }, tokenService, new McpAuditRepo(registry));
-      expect(mcp.listTools()).toHaveLength(20);
+      expect(mcp.listTools()).toHaveLength(26);
       const context = await mcp.call("kb_context", {}, verified) as { projects: unknown[] };
       expect(context.projects).toHaveLength(1);
       const item = await mcp.call("kb_item", { action: "create", projectId, title: "Agent 条目", kind: "task" }, verified) as { key: string };

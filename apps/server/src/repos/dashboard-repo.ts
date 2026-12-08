@@ -11,6 +11,7 @@ export interface DashboardProjectSnapshot {
     statusName: string;
     statusCategory: StatusCategory;
     priority: Priority;
+    startDate: string | null;
     dueDate: string | null;
     updatedAt: string;
   }>;
@@ -29,7 +30,8 @@ export class DashboardRepo {
       const rows = database
         .prepare(
           `SELECT i.key, i.title, i.kind, i.status_id AS statusId, s.name AS statusName,
-                  s.category AS statusCategory, i.priority, i.due_date AS dueDate, i.updated_at AS updatedAt
+                  s.category AS statusCategory, i.priority, i.start_date AS startDate,
+                  i.due_date AS dueDate, i.updated_at AS updatedAt
            FROM items i
            JOIN statuses s ON s.id = i.status_id
            WHERE i.archived_at IS NULL AND s.category NOT IN ('completed', 'canceled')

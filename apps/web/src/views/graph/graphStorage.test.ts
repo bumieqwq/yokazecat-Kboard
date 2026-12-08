@@ -19,11 +19,12 @@ describe("graphStorage 偏好持久化与容错解析", () => {
         layoutMode: "td",
         highlightMode: "neighbors",
         bloomEnabled: false,
-        showItemLabels: true,
+        itemLabelMode: "full",
         animateMotion: false,
         includeArchived: true,
         hideIsolated: true,
-        edgeKindsVersion: 2,
+        showDocs: true,
+        edgeKindsVersion: 3,
         edgeKinds: ["parent_child", "reference", "blocks", "parent_child", "unknown_edge"],
       }),
     );
@@ -33,23 +34,37 @@ describe("graphStorage 偏好持久化与容错解析", () => {
     expect(parsed.layoutMode).toBe("td");
     expect(parsed.highlightMode).toBe("neighbors");
     expect(parsed.bloomEnabled).toBe(false);
-    expect(parsed.showItemLabels).toBe(true);
+    expect(parsed.itemLabelMode).toBe("full");
     expect(parsed.animateMotion).toBe(false);
     expect(parsed.includeArchived).toBe(true);
     expect(parsed.hideIsolated).toBe(true);
+    expect(parsed.showDocs).toBe(true);
     expect(parsed.edgeKinds).toEqual(["parent_child", "reference", "blocks"]);
   });
 
-  it("旧版 v1 偏好升级时自动并入新增显式关系边类型", () => {
+  it("旧版 v1 / v2 偏好升级时自动并入新增显式关系与 doc_link 边类型，并保留 module 着色", () => {
     const migrated = parseGraphPrefs(
       JSON.stringify({
         viewMode: "2d",
+        colorBy: "module",
         edgeKinds: ["belongs_to", "parent_child"],
       }),
     );
     expect(migrated.viewMode).toBe("2d");
+    expect(migrated.colorBy).toBe("module");
     expect(migrated.edgeKinds).toContain("blocks");
     expect(migrated.edgeKinds).toContain("project_depends");
+    expect(migrated.edgeKinds).toContain("doc_link");
+
+    const migratedV2 = parseGraphPrefs(
+      JSON.stringify({
+        edgeKindsVersion: 2,
+        showItemLabels: true,
+        edgeKinds: ["belongs_to", "blocks"],
+      }),
+    );
+    expect(migratedV2.edgeKinds).toContain("doc_link");
+    expect(migratedV2.itemLabelMode).toBe("key");
   });
 
   it("useGraph 偏好持久化使用独立 effectScope，组件卸载后切换 2D/3D 仍持续写入 localStorage", () => {

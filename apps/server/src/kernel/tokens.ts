@@ -1,6 +1,7 @@
 import { createServiceToken } from "./service-registry.js";
 import type { ProjectService } from "../services/project-service.js";
 import type { ItemService } from "../services/item-service.js";
+import type { ModuleService } from "../services/module-service.js";
 import type { BoardService } from "../services/board-service.js";
 import type { CollaborationService } from "../services/collaboration-service.js";
 import type { SearchService } from "../services/search-service.js";
@@ -24,6 +25,10 @@ import type { DashboardService } from "../services/dashboard-service.js";
 import type { GraphService } from "../services/graph-service.js";
 import type { RelationService } from "../services/relation-service.js";
 import type { RecurringService } from "../services/recurring-service.js";
+import type { DocService } from "../services/doc-service.js";
+import type { NotificationService } from "../services/notification-service.js";
+import type { CalendarService } from "../services/calendar-service.js";
+import type { RoadmapService } from "../services/roadmap-service.js";
 import type { ExportService } from "../services/export-service.js";
 import type { GithubSyncService } from "../services/github-sync-service.js";
 import type { GitService } from "../services/git-service.js";
@@ -38,6 +43,7 @@ import type { AgentChangeService } from "../services/agent-change-service.js";
 export const TOKENS = {
   projectService: createServiceToken<ProjectService>("core.projects.service"),
   itemService: createServiceToken<ItemService>("core.items.service"),
+  moduleService: createServiceToken<ModuleService>("core.items.modules"),
   relationService: createServiceToken<RelationService>("core.items.relations"),
   boardService: createServiceToken<BoardService>("core.board.service"),
   collaborationService: createServiceToken<CollaborationService>("core.collaboration.service"),
@@ -61,6 +67,10 @@ export const TOKENS = {
   dashboardService: createServiceToken<DashboardService>("mod.dashboard.service"),
   graphService: createServiceToken<GraphService>("mod.graph.service"),
   recurringService: createServiceToken<RecurringService>("mod.recurring.service"),
+  docService: createServiceToken<DocService>("mod.docs.service"),
+  notificationService: createServiceToken<NotificationService>("mod.notifications.service"),
+  calendarService: createServiceToken<CalendarService>("mod.calendar.service"),
+  roadmapService: createServiceToken<RoadmapService>("mod.roadmaps.service"),
   exportService: createServiceToken<ExportService>("mod.export.service"),
   githubSyncService: createServiceToken<GithubSyncService>("mod.github-sync.service"),
   gitService: createServiceToken<GitService>("mod.git.service"),

@@ -10,6 +10,7 @@ export const graphModule: ServerModule = {
   version: APP_VERSION,
   category: "feature",
   dependsOn: ["core.projects", "core.items"],
+  mcpTools: ["kb_graph"],
   register(ctx) {
     const relations = ctx.services.optional(TOKENS.relationService);
     const service = new GraphService(

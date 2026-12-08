@@ -1,4 +1,12 @@
-import type { ExplicitItemRelationKind, ItemKind, Priority, StatusCategory } from "@kboard/shared";
+import type {
+  DocCategory,
+  ExplicitItemRelationKind,
+  ItemKind,
+  Priority,
+  RoadmapAutoRule,
+  RoadmapType,
+  StatusCategory,
+} from "@kboard/shared";
 import type { ProjectDbRepo } from "./project-db.js";
 import { extractMentionedKeys } from "./reference-repo.js";
 
@@ -13,12 +21,29 @@ export interface GraphRepoItemRow {
   priority: Priority;
   sprintId: string | null;
   releaseId: string | null;
+  moduleId: string | null;
+  moduleName: string | null;
+  roadmapIds: string[];
+  linkedDocCount: number;
   parentKey: string | null;
+  startDate: string | null;
   dueDate: string | null;
   archived: boolean;
   updatedAt: string;
   labelIds: string[];
   mentionedKeys: string[];
+}
+
+export interface GraphRepoDocRow {
+  id: string;
+  title: string;
+  category: DocCategory;
+  moduleId: string | null;
+  moduleName: string | null;
+  pinned: boolean;
+  linkedItemKeys: string[];
+  archived: boolean;
+  updatedAt: string;
 }
 
 export interface GraphRepoReferenceRow {
@@ -41,6 +66,9 @@ export interface GraphRepoProjectSnapshot {
   sprints: Array<{ id: string; name: string; status: string }>;
   releases: Array<{ id: string; name: string; status: string }>;
   labels: Array<{ id: string; name: string; color: string }>;
+  modules: Array<{ id: string; name: string; parentId: string | null }>;
+  roadmaps: Array<{ id: string; name: string; type: RoadmapType }>;
+  docs: GraphRepoDocRow[];
   items: GraphRepoItemRow[];
   references: GraphRepoReferenceRow[];
   explicitRelations: GraphRepoExplicitRelationRow[];
@@ -58,7 +86,9 @@ interface RawItemRow {
   priority: Priority;
   sprintId: string | null;
   releaseId: string | null;
+  moduleId: string | null;
   parentKey: string | null;
+  startDate: string | null;
   dueDate: string | null;
   archivedAt: string | null;
   updatedAt: string;
@@ -107,6 +137,70 @@ export class GraphRepo {
         .prepare("SELECT id, name, color FROM labels ORDER BY name")
         .all() as Array<{ id: string; name: string; color: string }>;
 
+      const modules = database
+        .prepare("SELECT id, name, parent_id AS parentId FROM modules WHERE archived_at IS NULL ORDER BY rank ASC, created_at ASC")
+        .all() as Array<{ id: string; name: string; parentId: string | null }>;
+      const moduleNameById = new Map(modules.map((m) => [m.id, m.name]));
+
+      const rawRoadmaps = database
+        .prepare("SELECT id, name, type, auto_rule_json AS autoRuleJson FROM roadmaps WHERE archived_at IS NULL ORDER BY rank ASC, updated_at DESC")
+        .all() as Array<{ id: string; name: string; type: RoadmapType; autoRuleJson: string | null }>;
+      const roadmaps = rawRoadmaps.map((rm) => ({ id: rm.id, name: rm.name, type: rm.type }));
+
+      const roadmapLinks = database
+        .prepare("SELECT roadmap_id AS roadmapId, item_id AS itemId FROM roadmap_items")
+        .all() as Array<{ roadmapId: string; itemId: string }>;
+      const roadmapsByItem = new Map<string, Set<string>>();
+      for (const link of roadmapLinks) {
+        const set = roadmapsByItem.get(link.itemId) ?? new Set<string>();
+        set.add(link.roadmapId);
+        roadmapsByItem.set(link.itemId, set);
+      }
+
+      const rawDocs = database
+        .prepare(
+          `SELECT id, title, category, module_id AS moduleId, pinned, archived_at AS archivedAt, updated_at AS updatedAt
+           FROM project_docs
+           ${includeArchivedItems ? "" : "WHERE archived_at IS NULL"}
+           ORDER BY pinned DESC, updated_at DESC`,
+        )
+        .all() as Array<{
+          id: string;
+          title: string;
+          category: DocCategory;
+          moduleId: string | null;
+          pinned: number;
+          archivedAt: string | null;
+          updatedAt: string;
+        }>;
+      const docLinks = database
+        .prepare(
+          `SELECT l.doc_id AS docId, i.id AS itemId, i.key AS itemKey
+           FROM doc_item_links l
+           JOIN items i ON i.id = l.item_id
+           ${includeArchivedItems ? "" : "WHERE i.archived_at IS NULL"}`,
+        )
+        .all() as Array<{ docId: string; itemId: string; itemKey: string }>;
+      const docKeysByDoc = new Map<string, string[]>();
+      const docCountByItem = new Map<string, number>();
+      for (const link of docLinks) {
+        const list = docKeysByDoc.get(link.docId);
+        if (list) list.push(link.itemKey);
+        else docKeysByDoc.set(link.docId, [link.itemKey]);
+        docCountByItem.set(link.itemId, (docCountByItem.get(link.itemId) ?? 0) + 1);
+      }
+      const docs: GraphRepoDocRow[] = rawDocs.map((doc) => ({
+        id: doc.id,
+        title: doc.title,
+        category: doc.category,
+        moduleId: doc.moduleId ?? null,
+        moduleName: doc.moduleId ? (moduleNameById.get(doc.moduleId) ?? null) : null,
+        pinned: doc.pinned === 1,
+        linkedItemKeys: docKeysByDoc.get(doc.id) ?? [],
+        archived: doc.archivedAt !== null,
+        updatedAt: doc.updatedAt,
+      }));
+
       const archivedCountRow = database
         .prepare("SELECT COUNT(*) AS count FROM items WHERE archived_at IS NOT NULL")
         .get() as { count: number } | undefined;
@@ -126,8 +220,8 @@ export class GraphRepo {
         .prepare(
           `SELECT i.id, i.key, i.title, i.kind, i.status_id AS statusId,
                   s.name AS statusName, s.category AS statusCategory,
-                  i.priority, i.sprint_id AS sprintId, i.release_id AS releaseId,
-                  p.key AS parentKey, i.due_date AS dueDate,
+                  i.priority, i.sprint_id AS sprintId, i.release_id AS releaseId, i.module_id AS moduleId,
+                  p.key AS parentKey, i.start_date AS startDate, i.due_date AS dueDate,
                   i.archived_at AS archivedAt, i.updated_at AS updatedAt,
                   CASE WHEN instr(i.body, '#') > 0 THEN i.body ELSE '' END AS body
            FROM items i
@@ -138,24 +232,53 @@ export class GraphRepo {
         )
         .all() as RawItemRow[];
 
-      const items: GraphRepoItemRow[] = rawItems.map((row) => ({
-        id: row.id,
-        key: row.key,
-        title: row.title,
-        kind: row.kind,
-        statusId: row.statusId,
-        statusName: row.statusName,
-        statusCategory: row.statusCategory,
-        priority: row.priority,
-        sprintId: row.sprintId,
-        releaseId: row.releaseId,
-        parentKey: row.parentKey,
-        dueDate: row.dueDate,
-        archived: row.archivedAt !== null,
-        updatedAt: row.updatedAt,
-        labelIds: labelsByItem.get(row.id) ?? [],
-        mentionedKeys: row.body ? extractMentionedKeys(row.body) : [],
-      }));
+      const parsedAutoRules = rawRoadmaps
+        .map((rm) => {
+          if (!rm.autoRuleJson) return null;
+          try {
+            const rule = JSON.parse(rm.autoRuleJson) as RoadmapAutoRule;
+            if (!rule || rule.enabled === false) return null;
+            const subtree = rule.moduleId
+              ? collectModuleSubtreeIds(modules, rule.moduleId, rule.includeChildModules !== false)
+              : null;
+            return { roadmapId: rm.id, rule, subtree };
+          } catch {
+            return null;
+          }
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+      const items: GraphRepoItemRow[] = rawItems.map((row) => {
+        const rmSet = new Set(roadmapsByItem.get(row.id) ?? []);
+        for (const auto of parsedAutoRules) {
+          if (matchesAutoRule(row, auto.rule, auto.subtree)) {
+            rmSet.add(auto.roadmapId);
+          }
+        }
+        return {
+          id: row.id,
+          key: row.key,
+          title: row.title,
+          kind: row.kind,
+          statusId: row.statusId,
+          statusName: row.statusName,
+          statusCategory: row.statusCategory,
+          priority: row.priority,
+          sprintId: row.sprintId,
+          releaseId: row.releaseId,
+          moduleId: row.moduleId ?? null,
+          moduleName: row.moduleId ? (moduleNameById.get(row.moduleId) ?? null) : null,
+          roadmapIds: Array.from(rmSet),
+          linkedDocCount: docCountByItem.get(row.id) ?? 0,
+          parentKey: row.parentKey,
+          startDate: row.startDate ?? null,
+          dueDate: row.dueDate,
+          archived: row.archivedAt !== null,
+          updatedAt: row.updatedAt,
+          labelIds: labelsByItem.get(row.id) ?? [],
+          mentionedKeys: row.body ? extractMentionedKeys(row.body) : [],
+        };
+      });
 
       const refWhere = includeArchivedItems
         ? ""
@@ -204,6 +327,9 @@ export class GraphRepo {
         sprints,
         releases,
         labels,
+        modules,
+        roadmaps,
+        docs,
         items,
         references,
         explicitRelations,
@@ -211,4 +337,51 @@ export class GraphRepo {
       };
     });
   }
+}
+
+function collectModuleSubtreeIds(
+  modules: ReadonlyArray<{ id: string; parentId: string | null }>,
+  rootId: string,
+  includeChildren: boolean,
+): Set<string> {
+  const result = new Set<string>([rootId]);
+  if (!includeChildren) return result;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const mod of modules) {
+      if (mod.parentId && result.has(mod.parentId) && !result.has(mod.id)) {
+        result.add(mod.id);
+        changed = true;
+      }
+    }
+  }
+  return result;
+}
+
+function matchesAutoRule(
+  row: RawItemRow,
+  rule: RoadmapAutoRule,
+  moduleSubtree: ReadonlySet<string> | null,
+): boolean {
+  if (row.archivedAt !== null) return false;
+  const hasAny = Boolean(
+    rule.moduleId ||
+      rule.releaseId ||
+      rule.sprintId ||
+      (rule.priorities && rule.priorities.length > 0) ||
+      (rule.kinds && rule.kinds.length > 0),
+  );
+  if (!hasAny) return false;
+  if (moduleSubtree && (!row.moduleId || !moduleSubtree.has(row.moduleId))) return false;
+  if (rule.releaseId && row.releaseId !== rule.releaseId) return false;
+  if (rule.sprintId && row.sprintId !== rule.sprintId) return false;
+  if (rule.priorities && rule.priorities.length > 0 && !rule.priorities.includes(row.priority)) {
+    return false;
+  }
+  if (rule.kinds && rule.kinds.length > 0 && !rule.kinds.includes(row.kind)) return false;
+  if (rule.excludeDone && (row.statusCategory === "completed" || row.statusCategory === "canceled")) {
+    return false;
+  }
+  return true;
 }

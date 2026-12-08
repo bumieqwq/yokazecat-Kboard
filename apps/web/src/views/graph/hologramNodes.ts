@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import SpriteText from "three-spritetext";
 import type { GraphNode, ItemKind } from "../../api/types";
 import { resolveNodeColor, type GraphColorBy } from "./graphEngine";
 import type { HologramAssetPool } from "./hologramAssets";
@@ -17,9 +16,7 @@ export interface BuildHologramNodeOptions {
   isDark: boolean;
   isHighlighted: boolean;
   isDimmed: boolean;
-  isCollapsedProject: boolean;
   isBlocked: boolean;
-  showItemLabels: boolean;
   pool: HologramAssetPool;
   spinners: HoloSpinTarget[];
 }
@@ -34,8 +31,29 @@ export const ITEM_KIND_SHAPE_NAMES: Readonly<Record<ItemKind, string>> = {
   chore: "四面体微星",
 };
 
-function truncateText(text: string, maxLen: number): string {
-  return text.length > maxLen ? `${text.slice(0, maxLen)}...` : text;
+/** 计算 3D 节点主体几何半径（不含外部星盘/警示环）。 */
+export function computeNode3DBaseRadius(node: GraphNode, degree: number): number {
+  if (node.nodeType === "project") {
+    return 6.2 + Math.min(5.2, Math.log2(node.itemCount + 1) * 1.3);
+  }
+  if (node.nodeType === "doc") {
+    return Math.min(4.6, 2.7 + Math.log2(degree + 1) * 0.55 + (node.pinned ? 0.45 : 0));
+  }
+  return Math.min(5.2, 2.8 + Math.log2(degree + 1) * 0.72 + (node.priority === 1 ? 0.65 : 0));
+}
+
+/** 计算 3D 节点含外圈星盘或警示环的完整包围半径，用于屏幕牵引线起点与悬停外环贴合。 */
+export function computeNode3DOuterRadius(node: GraphNode, degree: number, isBlocked: boolean): number {
+  const base = computeNode3DBaseRadius(node, degree);
+  if (node.nodeType === "project") {
+    return base * 1.58;
+  }
+  if (node.nodeType === "doc") {
+    return base * 1.24;
+  }
+  if (isBlocked && !node.archived) return base * 1.78;
+  if (node.priority === 1 && !node.archived) return base * 1.46;
+  return base * 1.12;
 }
 
 function adjustColorForWire(hex: string, isDark: boolean): THREE.Color {
@@ -44,53 +62,41 @@ function adjustColorForWire(hex: string, isDark: boolean): THREE.Color {
   return base.clone().lerp(target, isDark ? 0.34 : 0.24);
 }
 
-function createFloatingLabel(options: {
-  text: string;
-  height: number;
-  yOffset: number;
-  isDark: boolean;
-  isDimmed: boolean;
-  isHighlighted: boolean;
-}): SpriteText {
-  const { text, height, yOffset, isDark, isDimmed, isHighlighted } = options;
-  const textColor = isDark ? (isHighlighted ? "#ffffff" : "#e2e8f0") : isHighlighted ? "#020617" : "#1e293b";
-  const sprite = new SpriteText(text, height, textColor);
-  sprite.backgroundColor = isDark
-    ? isHighlighted
-      ? "rgba(6, 12, 26, 0.68)"
-      : "rgba(6, 12, 26, 0.42)"
-    : isHighlighted
-      ? "rgba(255, 255, 255, 0.86)"
-      : "rgba(248, 250, 252, 0.66)";
-  sprite.padding = [1.0, 2.4];
-  sprite.borderRadius = 2.5;
-  sprite.position.set(0, yOffset, 0);
-  sprite.material.opacity = isDimmed ? 0.16 : 0.96;
-  return sprite;
+function disableRaycast(obj: THREE.Object3D): void {
+  obj.raycast = () => undefined;
 }
 
-/** 全息星盘视觉：构建项目全息星盘仪与 7 类嵌套全息晶体任务节点。 */
+function createRootHitSphere(pool: HologramAssetPool, hitRadius: number): THREE.Mesh {
+  const hitMat = new THREE.MeshBasicMaterial({
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    depthTest: false,
+  });
+  const mesh = new THREE.Mesh(pool.hitSphereGeo, hitMat);
+  mesh.scale.setScalar(hitRadius);
+  mesh.renderOrder = -10;
+  return mesh;
+}
+
+/**
+ * 全息星盘视觉：构建项目全息星盘仪与 7 类嵌套全息晶体任务节点。
+ * - 全部装饰性网格/旋转星盘/光晕均关闭 raycast，统一由根部未旋转命中球承接拾取与拖拽，
+ *   根治透明方角误触、归档任务穿透与旋转子物体拖拽偏移问题；
+ * - 3D 标签已迁至屏幕空间全息牵引层，彻底免疫 Bloom 糊字与几何穿模。
+ */
 export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Object3D {
-  const {
-    node,
-    degree,
-    colorBy,
-    isDark,
-    isHighlighted,
-    isDimmed,
-    isCollapsedProject,
-    isBlocked,
-    showItemLabels,
-    pool,
-    spinners,
-  } = options;
+  const { node, degree, colorBy, isDark, isHighlighted, isDimmed, isBlocked, pool, spinners } = options;
 
   const baseHex = resolveNodeColor(node, colorBy, isDark);
   const wireColor = adjustColorForWire(baseHex, isDark);
   const group = new THREE.Group();
+  const radius = computeNode3DBaseRadius(node, degree);
 
   if (node.nodeType === "project") {
-    const radius = 6.2 + Math.min(5.2, Math.log2(node.itemCount + 1) * 1.3);
+    // 唯一根部命中球：覆盖晶笼与星盘主体，不含透明方角
+    group.add(createRootHitSphere(pool, radius * 1.18));
+
     const baseOpacity = isDimmed ? 0.14 : node.archived && !isHighlighted ? 0.44 : 0.95;
 
     // 1. 内层切面发光晶核（归档项目改为休眠空壳，不放实心核）
@@ -107,11 +113,12 @@ export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Obje
       });
       const coreMesh = new THREE.Mesh(pool.projectCoreGeo, coreMat);
       coreMesh.scale.setScalar(radius * 0.54);
+      disableRaycast(coreMesh);
       group.add(coreMesh);
       spinners.push({ object: coreMesh, axis: "y", speed: 0.22 });
     }
 
-    // 2. 暗色下的柔和内部光晕 Sprite（克制半径，不遮蔽外层线框）
+    // 2. 暗色下的柔和内部光晕 Sprite（关闭射线避免透明方框抢占）
     if (isDark && !isDimmed && !node.archived) {
       const haloMat = new THREE.SpriteMaterial({
         map: pool.coreHaloTexture,
@@ -123,10 +130,11 @@ export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Obje
       });
       const halo = new THREE.Sprite(haloMat);
       halo.scale.setScalar(radius * 2.25);
+      disableRaycast(halo);
       group.add(halo);
     }
 
-    // 3. 外层测地线全息线框球（EdgesGeometry，锐利无杂乱斜线）
+    // 3. 外层测地线全息线框球
     const cageMat = new THREE.LineBasicMaterial({
       color: wireColor,
       transparent: true,
@@ -134,6 +142,7 @@ export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Obje
     });
     const cageLines = new THREE.LineSegments(pool.projectCageGeo, cageMat);
     cageLines.scale.setScalar(radius * 0.98);
+    disableRaycast(cageLines);
     group.add(cageLines);
     spinners.push({ object: cageLines, axis: "y", speed: -0.14 });
 
@@ -146,15 +155,17 @@ export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Obje
     const topPin = new THREE.Mesh(pool.projectPinGeo, pinMat);
     topPin.scale.setScalar(radius * 0.42);
     topPin.position.set(0, radius * 1.18, 0);
+    disableRaycast(topPin);
     group.add(topPin);
 
     const bottomPin = new THREE.Mesh(pool.projectPinGeo, pinMat);
     bottomPin.scale.setScalar(radius * 0.42);
     bottomPin.rotation.x = Math.PI;
     bottomPin.position.set(0, -radius * 1.18, 0);
+    disableRaycast(bottomPin);
     group.add(bottomPin);
 
-    // 5. 程序化精密刻度星盘主环（倾斜载体 + Z 轴平滑自转）
+    // 5. 程序化精密刻度星盘主环（倾斜载体 + Z 轴平滑自转，关闭射线避免拖拽坐标偏移）
     const dialPivot = new THREE.Group();
     dialPivot.rotation.set(Math.PI / 2.7, 0, Math.PI / 10);
     const dialMat = new THREE.MeshBasicMaterial({
@@ -168,6 +179,7 @@ export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Obje
     });
     const dialPlane = new THREE.Mesh(pool.projectDialGeo, dialMat);
     dialPlane.scale.setScalar(radius * 3.15);
+    disableRaycast(dialPlane);
     dialPivot.add(dialPlane);
     group.add(dialPivot);
     spinners.push({ object: dialPlane, axis: "z", speed: 0.18 });
@@ -183,33 +195,20 @@ export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Obje
     const gimbalRing = new THREE.Mesh(pool.projectGimbalGeo, gimbalMat);
     gimbalRing.scale.setScalar(radius * 1.12);
     gimbalRing.rotation.set(Math.PI / 3.2, Math.PI / 4, 0);
+    disableRaycast(gimbalRing);
     group.add(gimbalRing);
     spinners.push({ object: gimbalRing, axis: "y", speed: 0.11 });
-
-    // 7. 轻量化项目悬浮标签
-    const suffix = isCollapsedProject && node.itemCount > 0 ? ` (+${node.itemCount})` : "";
-    const archivedTag = node.archived ? " [归档]" : "";
-    const labelText = `${truncateText(node.name, 14)}${archivedTag}${suffix}`;
-    group.add(
-      createFloatingLabel({
-        text: labelText,
-        height: 3.5,
-        yOffset: radius * 1.52 + 3.2,
-        isDark,
-        isDimmed,
-        isHighlighted,
-      }),
-    );
 
     return group;
   }
 
-  // 任务节点：按 ItemKind 呈现双层嵌套全息晶体
-  const shape = pool.itemShapes[node.kind];
-  const radius = Math.min(5.2, 2.8 + Math.log2(degree + 1) * 0.72 + (node.priority === 1 ? 0.65 : 0));
+  // 任务 / 文档节点：统一根部命中球（归档空壳同样稳定可点中）
+  group.add(createRootHitSphere(pool, Math.max(4.0, radius * 1.32)));
+
+  const effectiveKind: ItemKind = node.nodeType === "doc" ? "doc" : node.kind;
+  const shape = pool.itemShapes[effectiveKind];
   const coreOpacity = isDimmed ? 0.14 : 0.92;
 
-  // 已归档任务：仅保留冷灰半透明线框外壳
   if (!node.archived || isHighlighted) {
     const coreMat = new THREE.MeshStandardMaterial({
       color: baseHex,
@@ -223,13 +222,13 @@ export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Obje
     });
     const coreMesh = new THREE.Mesh(shape.core, coreMat);
     coreMesh.scale.setScalar(radius * 0.56);
-    if (node.kind === "task") {
+    if (effectiveKind === "task") {
       coreMesh.rotation.set(Math.PI / 4, Math.PI / 4, 0);
     }
+    disableRaycast(coreMesh);
     group.add(coreMesh);
   }
 
-  // 外层全息线框晶壳
   const shellMat = new THREE.LineBasicMaterial({
     color: wireColor,
     transparent: true,
@@ -237,17 +236,18 @@ export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Obje
   });
   const shellLines = new THREE.LineSegments(shape.cage, shellMat);
   shellLines.scale.setScalar(radius * 1.02);
-  if (node.kind === "task") {
+  if (effectiveKind === "task") {
     shellLines.rotation.set(Math.PI / 4, Math.PI / 4, 0);
   }
+  disableRaycast(shellLines);
   group.add(shellLines);
 
-  if (isHighlighted || node.priority === 1 || node.kind === "bug") {
+  const isUrgent = node.nodeType === "item" && node.priority === 1;
+  if (isHighlighted || isUrgent || effectiveKind === "bug") {
     spinners.push({ object: shellLines, axis: "y", speed: isHighlighted ? 0.45 : 0.22 });
   }
 
-  // P1 紧急任务附带旋转全息定位环
-  if (node.priority === 1 && !node.archived) {
+  if (isUrgent && !node.archived) {
     const reticleMat = new THREE.MeshBasicMaterial({
       color: isDark ? "#fb7185" : "#dc2626",
       side: THREE.DoubleSide,
@@ -258,11 +258,11 @@ export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Obje
     const reticle = new THREE.Mesh(pool.reticleRingGeo, reticleMat);
     reticle.scale.setScalar(radius * 0.96);
     reticle.rotation.x = Math.PI / 2.8;
+    disableRaycast(reticle);
     group.add(reticle);
     spinners.push({ object: reticle, axis: "z", speed: -0.36 });
   }
 
-  // 被未完成前置任务阻塞时，叠加外层珊瑚红正交警示环
   if (isBlocked && !node.archived) {
     const blockedMat = new THREE.MeshBasicMaterial({
       color: isDark ? "#fb7185" : "#e11d48",
@@ -274,33 +274,9 @@ export function buildHologramNode(options: BuildHologramNodeOptions): THREE.Obje
     const blockedRing = new THREE.Mesh(pool.reticleRingGeo, blockedMat);
     blockedRing.scale.setScalar(radius * 1.18);
     blockedRing.rotation.y = Math.PI / 3;
+    disableRaycast(blockedRing);
     group.add(blockedRing);
     spinners.push({ object: blockedRing, axis: "x", speed: 0.42 });
-  }
-
-  // 任务标签：高亮展示 KEY + 标题；常驻开关打开时展示紧凑 KEY
-  if (isHighlighted) {
-    group.add(
-      createFloatingLabel({
-        text: `${node.key} ${truncateText(node.title, 14)}`,
-        height: 2.3,
-        yOffset: radius + 3.2,
-        isDark,
-        isDimmed: false,
-        isHighlighted: true,
-      }),
-    );
-  } else if (showItemLabels && !isDimmed) {
-    group.add(
-      createFloatingLabel({
-        text: node.key,
-        height: 2.3,
-        yOffset: radius + 2.8,
-        isDark,
-        isDimmed: false,
-        isHighlighted: false,
-      }),
-    );
   }
 
   return group;

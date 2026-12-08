@@ -30,9 +30,11 @@ export function snapshotFromRow(row: ItemRow): AgentChangeSnapshotStateDto {
     statusId: row.status_id,
     priority: row.priority,
     severity: row.severity,
+    startDate: row.start_date ?? null,
     dueDate: row.due_date,
     sprintId: row.sprint_id,
     releaseId: row.release_id,
+    moduleId: row.module_id ?? null,
     parentId: row.parent_id,
     archivedAt: row.archived_at,
   };
@@ -45,9 +47,11 @@ export function snapshotFromRecord(record: ItemRecord): AgentChangeSnapshotState
     statusId: record.statusId,
     priority: record.priority,
     severity: record.severity,
+    startDate: record.startDate,
     dueDate: record.dueDate,
     sprintId: record.sprintId,
     releaseId: record.releaseId,
+    moduleId: record.moduleId,
     parentId: record.parentId,
     archivedAt: record.archivedAt,
   };
@@ -180,6 +184,11 @@ export class AgentChangeRepo {
         database.prepare("SELECT id FROM releases WHERE id=?").get(before.releaseId)
           ? before.releaseId
           : null;
+      const nextModuleId =
+        before.moduleId &&
+        database.prepare("SELECT id FROM modules WHERE id=? AND archived_at IS NULL").get(before.moduleId)
+          ? before.moduleId
+          : null;
       const nextParentId =
         before.parentId &&
         before.parentId !== current.id &&
@@ -191,14 +200,15 @@ export class AgentChangeRepo {
       const nextBody = before.body ?? current.body;
       const nextPriority = before.priority ?? current.priority;
       const nextSeverity = before.severity !== undefined ? before.severity : current.severity;
+      const nextStartDate = before.startDate !== undefined ? before.startDate : (current.start_date ?? null);
       const nextDueDate = before.dueDate !== undefined ? before.dueDate : current.due_date;
       const nextArchivedAt = before.archivedAt !== undefined ? before.archivedAt : null;
 
       database
         .prepare(
           `UPDATE items SET
-             title=?, body=?, status_id=?, rank=?, priority=?, severity=?, due_date=?,
-             sprint_id=?, release_id=?, parent_id=?, archived_at=?, closed_at=?,
+             title=?, body=?, status_id=?, rank=?, priority=?, severity=?, start_date=?, due_date=?,
+             sprint_id=?, release_id=?, module_id=?, parent_id=?, archived_at=?, closed_at=?,
              version=version+1, updated_at=?
            WHERE id=?`,
         )
@@ -209,9 +219,11 @@ export class AgentChangeRepo {
           nextRank,
           nextPriority,
           nextSeverity,
+          nextStartDate,
           nextDueDate,
           nextSprintId,
           nextReleaseId,
+          nextModuleId,
           nextParentId,
           nextArchivedAt,
           closedAt,

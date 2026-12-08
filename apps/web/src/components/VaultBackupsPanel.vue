@@ -153,7 +153,7 @@ async function executeRestore(): Promise<void> {
     restoreOpen.value = false;
     message.success("已从保险库恢复为新项目");
     await projectsData.load();
-    await router.push(`/projects/${restored.projectId}/board`);
+    await router.push(`/projects/${restored.projectId}/roadmaps`);
   } catch (cause: unknown) {
     message.error(cause instanceof Error ? cause.message : "从保险库恢复失败");
   } finally {

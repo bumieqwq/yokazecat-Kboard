@@ -10,6 +10,7 @@ export const trashModule: ServerModule = {
   version: APP_VERSION,
   category: "feature",
   dependsOn: ["core.items"],
+  mcpTools: ["kb_trash"],
   register(ctx) {
     const trashService = new TrashService(
       new TrashRepo(ctx.kernel.projectDb),

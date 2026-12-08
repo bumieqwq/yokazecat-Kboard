@@ -2,6 +2,7 @@ import { WebModuleRegistry, type WebModule } from "../kernel";
 import { projectsWebModule } from "./projects";
 import { boardWebModule } from "./board";
 import { viewsWebModule } from "./list";
+import { docsWebModule } from "./docs";
 import { sprintsWebModule } from "./sprints";
 import { releasesWebModule } from "./releases";
 import { milestonesWebModule, reportsWebModule } from "./reports";
@@ -12,6 +13,9 @@ import { settingsWebModule } from "./settings";
 import { trashWebModule } from "./trash";
 import { backupsWebModule } from "./backups";
 import { mcpWebModule } from "./mcp";
+import { notificationsWebModule } from "./notifications";
+import { calendarWebModule } from "./calendar";
+import { roadmapsWebModule } from "./roadmaps";
 import {
   attachmentsWebModule,
   exportWebModule,
@@ -25,6 +29,7 @@ export const BUILTIN_WEB_MODULES: readonly WebModule[] = [
   projectsWebModule,
   boardWebModule,
   viewsWebModule,
+  docsWebModule,
   sprintsWebModule,
   releasesWebModule,
   milestonesWebModule,
@@ -36,6 +41,9 @@ export const BUILTIN_WEB_MODULES: readonly WebModule[] = [
   trashWebModule,
   backupsWebModule,
   mcpWebModule,
+  notificationsWebModule,
+  calendarWebModule,
+  roadmapsWebModule,
   attachmentsWebModule,
   gitWebModule,
   slaWebModule,

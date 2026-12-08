@@ -27,8 +27,15 @@ export function useBoard(projectId: string) {
     try { await kbApi.items.move(projectId, item.key, { statusId: targetId, beforeKey, afterKey }); }
     catch (cause: unknown) { columns.value = snapshot; throw cause as KboardError; }
   }
-  async function createItem(input: { title: string; kind: ItemKind; priority: Priority; statusId: string; body?: string; fields?: Record<string, unknown> }): Promise<Item> {
-    const result = await kbApi.items.create(projectId, { title: input.title, kind: input.kind, priority: input.priority, statusId: input.statusId, ...(input.body !== undefined ? { body: input.body } : {}) });
+  async function createItem(input: { title: string; kind: ItemKind; priority: Priority; statusId: string; body?: string; moduleId?: string | null; fields?: Record<string, unknown> }): Promise<Item> {
+    const result = await kbApi.items.create(projectId, {
+      title: input.title,
+      kind: input.kind,
+      priority: input.priority,
+      statusId: input.statusId,
+      ...(input.body !== undefined ? { body: input.body } : {}),
+      ...(input.moduleId !== undefined ? { moduleId: input.moduleId } : {}),
+    });
     if (input.fields && Object.keys(input.fields).length) await kbApi.items.patch(projectId, result.item.key, { version: result.item.version, fields: input.fields });
     await load(); return result.item;
   }

@@ -68,7 +68,7 @@ async function create(): Promise<void> {
     showCreate.value = false;
     message.success("项目已创建");
     await data.load();
-    await router.push(`/projects/${project.id}/board`);
+    await router.push(`/projects/${project.id}/roadmaps`);
   } catch (cause: unknown) {
     formError.value = cause instanceof Error ? cause.message : "创建项目失败，请重试";
   } finally {
@@ -102,7 +102,7 @@ function openProject(project: Project): void {
     message.warning("该项目目录缺失，请前往备份或重新扫描恢复");
     return;
   }
-  void router.push(`/projects/${project.id}/board`);
+  void router.push(`/projects/${project.id}/roadmaps`);
 }
 
 function projectMenuOptions(project: Project): DropdownOption[] {
@@ -169,7 +169,7 @@ async function handleProjectDeleted(): Promise<void> {
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
+  <n-layout-content class="kb-page-fluid">
     <n-space vertical :size="16">
       <n-page-header title="项目" subtitle="管理和查看本地项目">
         <template #extra>
@@ -212,7 +212,7 @@ async function handleProjectDeleted(): Promise<void> {
           <n-text strong style="font-size: 15px">进行中的项目</n-text>
           <n-tag size="small" round :bordered="false">{{ data.active.value.length }}</n-tag>
         </n-flex>
-        <n-grid v-if="data.loading.value && !data.projects.value.length" cols="1 s:2 l:3" responsive="screen" :x-gap="16" :y-gap="16">
+        <n-grid v-if="data.loading.value && !data.projects.value.length" cols="1 s:2 m:3 xl:4" responsive="screen" :x-gap="16" :y-gap="16">
           <n-grid-item v-for="n in 3" :key="n"><n-card><n-skeleton text :repeat="3" /></n-card></n-grid-item>
         </n-grid>
         <EmptyState
@@ -222,7 +222,7 @@ async function handleProjectDeleted(): Promise<void> {
           action-type="primary"
           @action="showCreate = true"
         />
-        <n-grid v-else-if="data.active.value.length" cols="1 s:2 l:3" responsive="screen" :x-gap="16" :y-gap="16">
+        <n-grid v-else-if="data.active.value.length" cols="1 s:2 m:3 xl:4" responsive="screen" :x-gap="16" :y-gap="16">
           <n-grid-item v-for="project in data.active.value" :key="project.id">
             <n-card
               hoverable
@@ -292,7 +292,7 @@ async function handleProjectDeleted(): Promise<void> {
           <n-text strong style="font-size: 15px">已归档</n-text>
           <n-tag size="small" round :bordered="false">{{ data.archived.value.length }}</n-tag>
         </n-flex>
-        <n-grid cols="1 s:2 l:3" responsive="screen" :x-gap="16" :y-gap="16">
+        <n-grid cols="1 s:2 m:3 xl:4" responsive="screen" :x-gap="16" :y-gap="16">
           <n-grid-item v-for="project in data.archived.value" :key="project.id">
             <n-card
               hoverable

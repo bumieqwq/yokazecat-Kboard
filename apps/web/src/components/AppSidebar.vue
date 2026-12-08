@@ -7,6 +7,7 @@ import KbIcon from "./KbIcon.vue";
 import { useProjects } from "../composables/useProjects";
 import { useInboxSummary } from "../composables/useInboxSummary";
 import { contrastForeground } from "../composables/colorContrast";
+import { renderOptionWithTooltip } from "../utils/selectHelpers";
 import { webModules } from "../modules";
 
 const props = defineProps<{ collapsed: boolean }>();
@@ -57,9 +58,9 @@ const selectedAvatarStyle = computed(() => {
 
 const shortVersion = `v${APP_VERSION.split(".").slice(0, 2).join(".")}`;
 const currentSuffix = computed(() => {
-  if (!route.path.startsWith("/projects/")) return "board";
-  const suffix = route.path.split("/").at(-1) ?? "board";
-  return webModules.projectSuffixes.value.has(suffix) ? suffix : "board";
+  if (!route.path.startsWith("/projects/")) return "roadmaps";
+  const suffix = route.path.split("/")[3] ?? "roadmaps";
+  return webModules.projectSuffixes.value.has(suffix) ? suffix : "roadmaps";
 });
 
 const workspaceItems = webModules.workspaceNavItems;
@@ -205,6 +206,8 @@ watch(() => route.fullPath, () => {
         data-testid="project-switcher"
         aria-label="切换项目"
         :consistent-menu-width="false"
+        :render-option="renderOptionWithTooltip"
+        :title="selectedProject?.name ?? ''"
         :value="selectedProject ? selectedProject.id : null"
         :options="projectOptions"
         placeholder="选择项目"

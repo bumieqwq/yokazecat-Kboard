@@ -96,6 +96,7 @@ export interface ItemDto {
   body: string;
   statusId: string;
   priority: Priority;
+  startDate?: string | null | undefined;
   dueDate: string | null;
   rank: string;
   version: number;
@@ -108,6 +109,8 @@ export interface ItemDto {
   firstResponseAt: string | null;
   sprintId: string | null;
   releaseId: string | null;
+  moduleId?: string | null;
+  estimatePts?: number | null;
   parentId?: string | null;
   parentKey?: string | null;
   subtaskProgress?: SubtaskProgressDto;
@@ -170,6 +173,7 @@ export interface ItemDetailDto extends ItemDto {
   commentCount: number;
   sprint: { id: string; name: string } | null;
   release: { id: string; name: string } | null;
+  module?: { id: string; name: string } | null;
   sla: {
     severity: number | null;
     responseDue: string | null;
@@ -185,6 +189,7 @@ export interface ItemDetailDto extends ItemDto {
   subtaskProgress?: SubtaskProgressDto;
   references?: ItemReferencesDto;
   githubLinks?: GithubItemLinkDto[];
+  relatedDocs?: ProjectDocSummaryDto[];
 }
 
 export interface ItemTemplateDto {
@@ -288,6 +293,24 @@ export interface ReleaseChangelogGroupsDto {
   changed: ReleaseChangelogEntryDto[];
 }
 
+export interface ProjectModuleDto {
+  id: string;
+  parentId: string | null;
+  name: string;
+  description: string;
+  rank: string;
+  directItemCount: number;
+  totalItemCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectModulesResponseDto {
+  modules: ProjectModuleDto[];
+  totalCount: number;
+  unassignedCount: number;
+}
+
 export interface SavedViewQueryDto {
   q?: string | undefined;
   statusId?: string | undefined;
@@ -296,6 +319,7 @@ export interface SavedViewQueryDto {
   labelId?: string | undefined;
   sprintId?: string | undefined;
   releaseId?: string | undefined;
+  moduleId?: string | undefined;
   includeArchived?: boolean | undefined;
   sortBy?: ItemSortField | undefined;
   sortDir?: SortDirection | undefined;
@@ -514,6 +538,45 @@ export interface McpTokenEntryDto {
   revokedAt: string | null;
 }
 
+export interface McpAuditEntryDto {
+  id: string;
+  tokenId: string | null;
+  tokenName: string | null;
+  tool: string;
+  action: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  target: string | null;
+  ok: boolean;
+  errorCode: string | null;
+  durationMs: number;
+  params: string | null;
+  createdAt: string;
+}
+
+export interface McpAuditToolStatDto {
+  tool: string;
+  count: number;
+  errorCount: number;
+  avgDurationMs: number;
+}
+
+export interface McpAuditSummaryDto {
+  totalCount: number;
+  successCount: number;
+  errorCount: number;
+  successRate: number;
+  avgDurationMs: number;
+  p95DurationMs: number;
+  topTools: McpAuditToolStatDto[];
+}
+
+export interface McpAuditResponseDto {
+  entries: McpAuditEntryDto[];
+  total: number;
+  summary: McpAuditSummaryDto;
+}
+
 export interface WsTicketDto {
   ticket: string;
   expiresAt: string;
@@ -535,6 +598,7 @@ export interface DashboardItemDto {
   statusName: string;
   statusCategory: StatusCategory;
   priority: Priority;
+  startDate?: string | null;
   dueDate: string | null;
   updatedAt: string;
 }
@@ -588,9 +652,11 @@ export interface AgentChangeSnapshotStateDto {
   statusId?: string;
   priority?: Priority;
   severity?: number | null;
+  startDate?: string | null;
   dueDate?: string | null;
   sprintId?: string | null;
   releaseId?: string | null;
+  moduleId?: string | null;
   parentId?: string | null;
   archivedAt?: string | null;
 }
@@ -711,14 +777,36 @@ export interface GraphItemNodeDto {
   priority: Priority;
   sprintId: string | null;
   releaseId: string | null;
+  moduleId?: string | null;
+  moduleName?: string | null;
+  roadmapIds?: string[];
+  linkedDocCount?: number;
   labelIds: string[];
   parentKey: string | null;
+  startDate?: string | null;
   dueDate: string | null;
   archived: boolean;
   updatedAt: string;
 }
 
-export type GraphNodeDto = GraphProjectNodeDto | GraphItemNodeDto;
+export interface GraphDocNodeDto {
+  id: string;
+  nodeType: "doc";
+  projectId: string;
+  projectName: string;
+  projectColor: string;
+  docId: string;
+  title: string;
+  category: import("./schema.js").DocCategory;
+  moduleId: string | null;
+  moduleName: string | null;
+  pinned: boolean;
+  linkedItemCount: number;
+  archived: boolean;
+  updatedAt: string;
+}
+
+export type GraphNodeDto = GraphProjectNodeDto | GraphItemNodeDto | GraphDocNodeDto;
 
 export interface ExplicitRelationPeerDto {
   projectId: string;
@@ -784,6 +872,9 @@ export interface GraphProjectSummaryDto {
   sprints: Array<{ id: string; name: string; status: string }>;
   releases: Array<{ id: string; name: string; status: string }>;
   labels: Array<{ id: string; name: string; color: string }>;
+  modules?: Array<{ id: string; name: string; parentId: string | null }>;
+  roadmaps?: Array<{ id: string; name: string; type: import("./schema.js").RoadmapType }>;
+  docCount?: number;
 }
 
 export interface GraphResponseDto {
@@ -794,10 +885,213 @@ export interface GraphResponseDto {
   stats: {
     projectCount: number;
     itemCount: number;
+    docCount?: number;
     edgeCount: number;
     archivedProjectCount: number;
     archivedItemCount: number;
   };
   truncated: boolean;
+  warnings: Array<{ projectId: string; projectName: string; reason: string }>;
+}
+
+export interface DocAttachmentDto {
+  id: string;
+  docId: string;
+  name: string;
+  mime: string;
+  size: number;
+  createdAt: string;
+}
+
+export interface ProjectDocSummaryDto {
+  id: string;
+  title: string;
+  category: import("./schema.js").DocCategory;
+  moduleId: string | null;
+  moduleName: string | null;
+  pinned: boolean;
+  version: number;
+  excerpt: string;
+  linkedItemCount: number;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+
+export interface ProjectDocDetailDto extends ProjectDocSummaryDto {
+  body: string;
+  module: { id: string; name: string } | null;
+  linkedItems: ItemReferenceEntryDto[];
+  attachments: DocAttachmentDto[];
+}
+
+export interface ProjectDocsResponseDto {
+  docs: ProjectDocSummaryDto[];
+  total: number;
+}
+
+export interface WorkspaceSearchItemDto extends ItemDto {
+  projectId: string;
+  projectName: string;
+  projectColor: string;
+}
+
+export interface WorkspaceSearchResponseDto {
+  scope: "workspace";
+  items: WorkspaceSearchItemDto[];
+  searchedProjects: number;
+  warnings: Array<{ projectId: string; projectName: string; reason: string }>;
+}
+
+export interface NotificationDto {
+  id: string;
+  category: import("./schema.js").NotificationCategory;
+  severity: import("./schema.js").NotificationSeverity;
+  projectId: string;
+  projectName: string;
+  itemKey: string | null;
+  title: string;
+  body: string;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationsResponseDto {
+  notifications: NotificationDto[];
+  unreadCount: number;
+  total: number;
+}
+
+export interface NotificationScanResultDto {
+  created: number;
+  scannedProjects: number;
+}
+
+export interface CalendarItemDto {
+  projectId: string;
+  projectName: string;
+  projectColor: string;
+  id: string;
+  key: string;
+  title: string;
+  kind: ItemKind;
+  statusId: string;
+  statusName: string;
+  statusCategory: StatusCategory;
+  priority: Priority;
+  startDate: string | null;
+  dueDate: string | null;
+  version: number;
+  subtaskProgress?: SubtaskProgressDto;
+}
+
+export interface CalendarMilestoneDto {
+  projectId: string;
+  projectName: string;
+  projectColor: string;
+  id: string;
+  name: string;
+  targetDate: string;
+  done: boolean;
+}
+
+export interface CalendarResponseDto {
+  scope: "workspace" | "project";
+  range: { from: string; to: string };
+  items: CalendarItemDto[];
+  milestones: CalendarMilestoneDto[];
+  unscheduled: CalendarItemDto[];
+  unscheduledCount: number;
+  warnings: Array<{ projectId: string; projectName: string; reason: string }>;
+}
+
+export interface RoadmapDto {
+  id: string;
+  name: string;
+  type: import("./schema.js").RoadmapType;
+  category: string;
+  description: string;
+  config: import("./schema.js").RoadmapConfig;
+  autoRule: import("./schema.js").RoadmapAutoRule | null;
+  autoRuleActive: boolean;
+  rank: number;
+  itemCount: number;
+  completedCount: number;
+  manualCount: number;
+  autoCount: number;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+}
+
+export interface RoadmapCategoryCountDto {
+  name: string;
+  count: number;
+}
+
+export interface RoadmapListResponseDto {
+  roadmaps: RoadmapDto[];
+  categories: RoadmapCategoryCountDto[];
+  total: number;
+}
+
+export interface RoadmapMemberItemDto extends ItemDto {
+  inclusionSource: "manual" | "auto" | "both";
+  position: number;
+  statusName: string;
+  statusCategory: StatusCategory;
+  statusColor: string;
+}
+
+export interface RoadmapBlockerEdgeDto {
+  sourceKey: string;
+  targetKey: string;
+  kind: "blocks" | "relates_to" | "duplicates";
+}
+
+export interface RoadmapDetailDto {
+  roadmap: RoadmapDto;
+  items: RoadmapMemberItemDto[];
+  milestones: MilestoneDto[];
+  blockers: RoadmapBlockerEdgeDto[];
+  columns: BoardColumnDto[];
+}
+
+export interface WorkspaceRoadmapItemDto {
+  projectId: string;
+  projectName: string;
+  projectKeyPrefix: string;
+  projectColor: string;
+  id: string;
+  key: string;
+  title: string;
+  kind: ItemKind;
+  statusId: string;
+  statusName: string;
+  statusCategory: StatusCategory;
+  statusColor: string;
+  priority: Priority;
+  startDate: string | null;
+  dueDate: string | null;
+  version: number;
+  subtaskProgress?: SubtaskProgressDto;
+  updatedAt: string;
+}
+
+export interface WorkspaceRoadmapProjectSummaryDto {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  color: string;
+  itemCount: number;
+  scheduledCount: number;
+  completedCount: number;
+  statuses: Array<{ id: string; name: string; category: StatusCategory; color: string }>;
+}
+
+export interface WorkspaceRoadmapResponseDto {
+  projects: WorkspaceRoadmapProjectSummaryDto[];
+  items: WorkspaceRoadmapItemDto[];
+  milestones: CalendarMilestoneDto[];
   warnings: Array<{ projectId: string; projectName: string; reason: string }>;
 }

@@ -48,7 +48,9 @@ import {
   NDescriptionsItem,
   NList,
   NListItem,
+  NPagination,
   NPopconfirm,
+  NPopover,
   NPopselect,
   NProgress,
   NP,
@@ -60,6 +62,7 @@ import {
   NScrollbar,
   NSkeleton,
   NSpace,
+  NSpin,
   NStatistic,
   NSwitch,
   NTag,
@@ -69,6 +72,8 @@ import {
   NTabPane,
   NTabs,
   NTooltip,
+  NTree,
+  NTreeSelect,
   NUpload,
   NH1,
   NH3,
@@ -90,7 +95,7 @@ router.beforeEach((to) => {
   const name = typeof to.name === "string" ? to.name : "";
   if (name && !webModules.isRouteEnabled(name)) {
     const pid = typeof to.params.pid === "string" ? to.params.pid : "";
-    return pid ? `/projects/${pid}/board` : "/";
+    return pid ? `/projects/${pid}/roadmaps` : "/";
   }
   return true;
 });
@@ -146,7 +151,9 @@ for (const [name, component] of Object.entries({
   NDescriptionsItem,
   NList,
   NListItem,
+  NPagination,
   NPopconfirm,
+  NPopover,
   NPopselect,
   NProgress,
   NP,
@@ -158,6 +165,7 @@ for (const [name, component] of Object.entries({
   NScrollbar,
   NSkeleton,
   NSpace,
+  NSpin,
   NStatistic,
   NSwitch,
   NTag,
@@ -167,6 +175,8 @@ for (const [name, component] of Object.entries({
   NTabPane,
   NTabs,
   NTooltip,
+  NTree,
+  NTreeSelect,
   NUpload,
   NH1,
   NH3,

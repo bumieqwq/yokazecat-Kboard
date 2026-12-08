@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { AgentChangeRollbackSchema, DomainError } from "@kboard/shared";
+import { AgentChangeRollbackSchema, DomainError, McpAuditQuerySchema } from "@kboard/shared";
+import type { McpAuditService } from "../../services/mcp-audit-service.js";
 import type { McpTokenService, VerifiedMcpToken } from "../../services/mcp-token-service.js";
 import type { AgentChangeService } from "../../services/agent-change-service.js";
 import { isAllowedOrigin } from "../../infra/http-origin.js";
@@ -22,6 +23,7 @@ export function registerMcpRoutes(
   tools: McpToolService,
   tokens: McpTokenService,
   agentChanges?: AgentChangeService,
+  auditService?: McpAuditService,
 ): void {
   app.post<{ Body: { name?: unknown; scope?: unknown; projects?: unknown; expiresAt?: unknown } }>("/api/v1/mcp/tokens", async (request, reply) => {
     assertSameOrigin(request.headers.origin, request.raw.socket.localPort);
@@ -78,6 +80,19 @@ export function registerMcpRoutes(
         return agentChanges.rollback(parsed.data.projectId, request.params.id);
       },
     );
+  }
+
+  if (auditService) {
+    app.get("/api/v1/mcp/audit", async (request) => {
+      if (request.headers.origin !== undefined) {
+        assertSameOrigin(request.headers.origin, request.raw.socket.localPort);
+      }
+      const parsed = McpAuditQuerySchema.safeParse(request.query ?? {});
+      if (!parsed.success) {
+        throw validation(parsed.error.issues[0]?.path.join(".") || "query");
+      }
+      return auditService.query(parsed.data);
+    });
   }
 
   const activeSessions = new Map<string, Session>();

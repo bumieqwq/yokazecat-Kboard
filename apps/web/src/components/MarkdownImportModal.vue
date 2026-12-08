@@ -151,12 +151,12 @@ async function confirmImport(): Promise<void> {
       <n-grid cols="1 s:2" responsive="screen" :x-gap="12">
         <n-grid-item>
           <n-form-item label="默认类型" :show-feedback="false">
-            <n-select v-model:value="defaultKind" size="small" :options="kindOptions" />
+            <n-select v-model:value="defaultKind" :consistent-menu-width="false" size="small" :options="kindOptions" />
           </n-form-item>
         </n-grid-item>
         <n-grid-item>
           <n-form-item label="未完成条目默认列" :show-feedback="false">
-            <n-select v-model:value="defaultStatusId" size="small" :options="statusOptions" />
+            <n-select v-model:value="defaultStatusId" :consistent-menu-width="false" size="small" :options="statusOptions" />
           </n-form-item>
         </n-grid-item>
       </n-grid>

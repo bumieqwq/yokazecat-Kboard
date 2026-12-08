@@ -80,14 +80,14 @@ function createStdioTransport(workspaceDir: string, token?: string): StdioClient
 }
 
 describe("MCP Stdio 子进程端到端测试", () => {
-  it("无 MCP_TOKEN 时以只读模式启动：可发现 20 工具并查询，拒绝写操作", async () => {
+  it("无 MCP_TOKEN 时以只读模式启动：可发现 26 工具并查询，拒绝写操作", async () => {
     const ws = await prepareWorkspace();
     const transport = createStdioTransport(ws.dir);
     const client = new Client({ name: "stdio-readonly-test", version: "1.0.0" });
     try {
       await client.connect(transport);
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(20);
+      expect(tools).toHaveLength(26);
 
       const ctxRes = await client.callTool({ name: "kb_context", arguments: {} });
       expect(ctxRes.isError).not.toBe(true);

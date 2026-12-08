@@ -18,15 +18,20 @@ import type {
   ItemSortField,
   Label,
   Priority,
+  ProjectModule,
   SavedView,
   SavedViewQuery as Query,
 } from "../api/types";
 import { webModules } from "../modules";
 import { downloadExportFile } from "../utils/fileDownload";
+import { flattenModuleSelectOptions } from "../utils/moduleTree";
+import { renderOptionWithTooltip } from "../utils/selectHelpers";
+import CreateItemDialog from "../components/CreateItemDialog.vue";
 import ItemDrawer from "../components/ItemDrawer.vue";
 import EmptyState from "../components/EmptyState.vue";
 import KbIcon from "../components/KbIcon.vue";
 import MarkdownImportModal from "../components/MarkdownImportModal.vue";
+import ModuleTreeSidebar from "../components/ModuleTreeSidebar.vue";
 import TableInlineCell from "../components/TableInlineCell.vue";
 import TableColumnConfigModal, {
   type TableColumnPreference,
@@ -49,6 +54,15 @@ const sprints = ref<Named[]>([]);
 const releases = ref<Named[]>([]);
 const views = ref<SavedView[]>([]);
 const fields = ref<CustomField[]>([]);
+const projectModules = ref<ProjectModule[]>([]);
+const moduleTotalCount = ref(0);
+const moduleUnassignedCount = ref(0);
+const moduleSidebarCollapsed = ref(false);
+const groupBy = ref<"none" | "module" | "status" | "priority">("none");
+const collapsedGroups = ref<Record<string, boolean>>({});
+const createModalOpen = ref(false);
+const createSubmitting = ref(false);
+const createError = ref("");
 const selectedView = ref<string | null>(null);
 const viewSelectKey = ref(0);
 const loading = ref(false);
@@ -66,16 +80,21 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 
 const DEFAULT_CONFIGURABLE_COLUMNS: ReadonlyArray<{ key: string; label: string; visible: boolean }> = [
   { key: "kind", label: "类型", visible: true },
+  { key: "moduleId", label: "模块", visible: true },
   { key: "statusId", label: "状态", visible: true },
   { key: "priority", label: "优先级", visible: true },
   { key: "severity", label: "严重度", visible: true },
   { key: "sprintId", label: "迭代", visible: true },
   { key: "releaseId", label: "版本", visible: true },
+  { key: "startDate", label: "开始", visible: false },
   { key: "dueDate", label: "截止", visible: true },
   { key: "updatedAt", label: "更新时间", visible: true },
 ];
 
 const statuses = computed(() => columns.value.map((c) => ({ label: c.name, value: c.id })));
+const doneStatusIds = computed(
+  () => new Set(columns.value.filter((c) => c.category === "completed" || c.category === "canceled").map((c) => c.id)),
+);
 const priorityOptions = [
   { label: "紧急", value: 1 },
   { label: "高", value: 2 },
@@ -85,6 +104,22 @@ const priorityOptions = [
 ];
 const sprintOptions = computed(() => sprints.value.map((s) => ({ label: s.name, value: s.id })));
 const releaseOptions = computed(() => releases.value.map((r) => ({ label: r.name, value: r.id })));
+const moduleSelectOptions = computed(() => flattenModuleSelectOptions(projectModules.value));
+const moduleNameById = computed(() => new Map(projectModules.value.map((m) => [m.id, m.name])));
+const defaultStatusColumn = computed(
+  () => columns.value.find((c) => c.isDefault) ?? columns.value[0] ?? { id: "backlog", name: "待排期" },
+);
+const activeModuleTitle = computed(() => {
+  if (!filters.value.moduleId) return "条目列表";
+  if (filters.value.moduleId === "__unassigned__") return "条目列表 · 未归类";
+  return `条目列表 · ${moduleNameById.value.get(filters.value.moduleId) ?? "功能模块"}`;
+});
+const groupByOptions = [
+  { label: "不分组", value: "none" as const },
+  { label: "按模块分组", value: "module" as const },
+  { label: "按状态分组", value: "status" as const },
+  { label: "按优先级分组", value: "priority" as const },
+];
 
 function colStorageKey(): string {
   return `kboard:table-cols:${pid.value}`;
@@ -142,6 +177,19 @@ function resetColumnPreferences(): void {
   message.success("已恢复默认列配置");
 }
 
+async function loadModules(): Promise<void> {
+  try {
+    const res = await kbApi.projectModules.list(pid.value);
+    projectModules.value = res.modules;
+    moduleTotalCount.value = res.totalCount;
+    moduleUnassignedCount.value = res.unassignedCount;
+  } catch {
+    projectModules.value = [];
+    moduleTotalCount.value = 0;
+    moduleUnassignedCount.value = 0;
+  }
+}
+
 async function loadMeta(): Promise<void> {
   const results = await Promise.allSettled([
     kbApi.board.get(pid.value),
@@ -150,6 +198,7 @@ async function loadMeta(): Promise<void> {
     kbApi.releases.list(pid.value),
     kbApi.views.list(pid.value),
     kbApi.fields.list(pid.value),
+    kbApi.projectModules.list(pid.value),
   ]);
   if (results[0].status === "fulfilled") columns.value = results[0].value.columns;
   if (results[1].status === "fulfilled") labels.value = results[1].value.labels;
@@ -157,6 +206,11 @@ async function loadMeta(): Promise<void> {
   if (results[3].status === "fulfilled") releases.value = results[3].value.releases;
   if (results[4].status === "fulfilled") views.value = results[4].value.views;
   if (results[5].status === "fulfilled") fields.value = results[5].value.fields;
+  if (results[6].status === "fulfilled") {
+    projectModules.value = results[6].value.modules;
+    moduleTotalCount.value = results[6].value.totalCount;
+    moduleUnassignedCount.value = results[6].value.unassignedCount;
+  }
   loadColumnPreferences();
 }
 
@@ -228,7 +282,8 @@ function searchShortcut(): void {
   document.querySelector<HTMLInputElement>("[data-testid=search-input] input")?.focus();
 }
 function createShortcut(): void {
-  void createOnBoard();
+  createError.value = "";
+  createModalOpen.value = true;
 }
 function refreshShortcut(): void {
   void load();
@@ -280,6 +335,7 @@ function clearFilters(): void {
   filters.value.labelId = undefined;
   filters.value.sprintId = undefined;
   filters.value.releaseId = undefined;
+  filters.value.moduleId = undefined;
   filters.value.includeArchived = false;
   filters.value.sortBy = undefined;
   filters.value.sortDir = undefined;
@@ -287,10 +343,49 @@ function clearFilters(): void {
   void load();
 }
 
-async function createOnBoard(): Promise<void> {
-  await router.push(`/projects/${pid.value}/board`);
-  await nextTick();
-  document.querySelector<HTMLElement>("[data-testid=new-item-button]")?.click();
+function selectModule(moduleId: string | null): void {
+  filters.value.moduleId = moduleId ?? undefined;
+}
+
+async function handleCreateSubmit(payload: {
+  title: string;
+  kind: Item["kind"];
+  priority: Priority;
+  statusId: string;
+  body: string;
+  moduleId?: string | null;
+  fields: Record<string, unknown>;
+}): Promise<void> {
+  if (createSubmitting.value) return;
+  createSubmitting.value = true;
+  createError.value = "";
+  try {
+    const created = await kbApi.items.create(pid.value, {
+      title: payload.title,
+      kind: payload.kind,
+      priority: payload.priority,
+      statusId: payload.statusId,
+      body: payload.body,
+      ...(payload.moduleId !== undefined ? { moduleId: payload.moduleId } : {}),
+    });
+    if (Object.keys(payload.fields).length > 0) {
+      await kbApi.items.patch(pid.value, created.item.key, {
+        version: created.item.version,
+        fields: payload.fields,
+      });
+    }
+    createModalOpen.value = false;
+    message.success(`已创建条目 ${created.item.key}`);
+    await Promise.all([load(), loadModules()]);
+  } catch (cause: unknown) {
+    createError.value = cause instanceof Error ? cause.message : "创建条目失败";
+  } finally {
+    createSubmitting.value = false;
+  }
+}
+
+async function refreshAll(): Promise<void> {
+  await Promise.all([load(), loadModules()]);
 }
 
 function applyView(id: string | null): void {
@@ -479,6 +574,33 @@ function buildConfigurableColumn(colKey: string): DataTableColumns<Item>[number]
         h(NTag, { size: "small", bordered: false, type: row.kind === "bug" ? "error" : "default" }, { default: () => kindLabel(row.kind) }),
     };
   }
+  if (colKey === "moduleId") {
+    return {
+      title: "模块",
+      key: "moduleId",
+      width: 142,
+      render: (row: Item) =>
+        h(TableInlineCell, {
+          kind: "select",
+          clearable: true,
+          value: row.moduleId ?? null,
+          options: moduleSelectOptions.value,
+          loading: Boolean(savingCells.value[cellBusyKey(row.key, "moduleId")]),
+          testId: `inline-module-${row.key}`,
+          onCommit: (val: string | number | null) => {
+            const next = typeof val === "string" ? val : null;
+            if (next === (row.moduleId ?? null)) return;
+            const prev = row.moduleId ?? null;
+            void inlinePatchItem(row, "moduleId", { moduleId: next }, () => {
+              row.moduleId = next;
+              return () => {
+                row.moduleId = prev;
+              };
+            }).then(() => loadModules());
+          },
+        }),
+    };
+  }
   if (colKey === "statusId") {
     return {
       title: "状态",
@@ -593,6 +715,30 @@ function buildConfigurableColumn(colKey: string): DataTableColumns<Item>[number]
         }),
     };
   }
+  if (colKey === "startDate") {
+    return {
+      title: "开始",
+      key: "startDate",
+      width: 136,
+      render: (row: Item) =>
+        h(TableInlineCell, {
+          kind: "date",
+          value: row.startDate ?? null,
+          testId: `inline-start-${row.key}`,
+          onCommit: (val: string | number | null) => {
+            const next = typeof val === "string" ? val : null;
+            if (next === (row.startDate ?? null)) return;
+            const prev = row.startDate ?? null;
+            void inlinePatchItem(row, "startDate", { startDate: next }, () => {
+              row.startDate = next;
+              return () => {
+                row.startDate = prev;
+              };
+            });
+          },
+        }),
+    };
+  }
   if (colKey === "dueDate") {
     return {
       title: "截止",
@@ -662,6 +808,13 @@ function buildConfigurableColumn(colKey: string): DataTableColumns<Item>[number]
 const columnsTable = computed<DataTableColumns<Item>>(() => {
   const base: DataTableColumns<Item> = [
     { type: "selection", width: 40 },
+    {
+      title: "#",
+      key: "__index",
+      width: 48,
+      align: "right",
+      render: (_row: Item, index: number) => h("span", { class: "num-cell kb-list-row-index" }, String(index + 1)),
+    },
     {
       title: "KEY",
       key: "key",
@@ -771,21 +924,90 @@ async function handleExport(format: string): Promise<void> {
   }
 }
 
+const groupedColumnsTable = computed<DataTableColumns<Item>>(() =>
+  columnsTable.value.map((col) => {
+    if ("key" in col && col.key === "actions") {
+      const { fixed: _omit, ...rest } = col;
+      return rest;
+    }
+    return col;
+  }),
+);
+
 const tableScrollX = computed(() =>
   columnsTable.value.reduce((sum, col) => sum + (typeof col.width === "number" ? col.width : 120), 20),
 );
+
+const groupedSections = computed<Array<{ id: string; title: string; items: Item[] }>>(() => {
+  if (groupBy.value === "none") return [];
+  const buckets = new Map<string, { id: string; title: string; items: Item[] }>();
+  const push = (id: string, title: string, item: Item) => {
+    const existing = buckets.get(id);
+    if (existing) existing.items.push(item);
+    else buckets.set(id, { id, title, items: [item] });
+  };
+  for (const item of items.value) {
+    if (groupBy.value === "module") {
+      const mid = item.moduleId ?? "__unassigned__";
+      const label = item.moduleId ? (moduleNameById.value.get(item.moduleId) ?? "未知模块") : "未归类";
+      push(mid, label, item);
+    } else if (groupBy.value === "status") {
+      const statusName = columns.value.find((c) => c.id === item.statusId)?.name ?? item.statusId;
+      push(item.statusId, statusName, item);
+    } else {
+      push(`p-${item.priority}`, `优先级：${priorityLabel(item.priority)}`, item);
+    }
+  }
+  return [...buckets.values()];
+});
+
+const orderedVisibleKeys = computed(() =>
+  groupBy.value === "none"
+    ? items.value.map((i) => i.key)
+    : groupedSections.value.flatMap((g) => g.items.map((i) => i.key)),
+);
+
+function toggleGroupCollapse(id: string): void {
+  collapsedGroups.value[id] = !collapsedGroups.value[id];
+}
+
+function buildRowProps(row: Item): Record<string, unknown> {
+  return {
+    "data-testid": `row-${row.key}`,
+    class: doneStatusIds.value.has(row.statusId) ? "kb-list-row-done" : undefined,
+    onClick: (event: MouseEvent) => {
+      if (!(event.target as HTMLElement).closest(".n-data-table-td--selection, .inline-cell-wrap")) {
+        openItem(row);
+      }
+    },
+  };
+}
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto" class="list-page">
+  <n-layout-content class="list-page kb-page-fluid is-wide">
     <div class="list-stack">
-      <n-page-header title="条目列表" :subtitle="`共 ${items.length} 条匹配条目`">
+      <n-page-header :title="activeModuleTitle" :subtitle="`共 ${items.length} 条匹配条目`">
         <template #extra>
           <n-flex align="center" :size="10" wrap>
-            <n-button-group>
-              <n-button data-testid="view-toggle-board" @click="router.push(`/projects/${pid}/board`)">看板</n-button>
-              <n-button data-testid="view-toggle-list" type="primary">列表</n-button>
-            </n-button-group>
+            <n-button
+              v-if="moduleSidebarCollapsed"
+              secondary
+              size="small"
+              data-testid="module-expand-button"
+              @click="moduleSidebarCollapsed = false"
+            >
+              <template #icon><KbIcon name="iconoven:folder-open" :size="15" /></template>
+              模块目录
+            </n-button>
+            <n-button
+              secondary
+              data-testid="view-goto-roadmaps"
+              @click="router.push(`/projects/${pid}/roadmaps`)"
+            >
+              <template #icon><KbIcon name="iconoven:roadmap" :size="15" /></template>
+              路线图
+            </n-button>
             <n-tooltip>
               <template #trigger>
                 <n-button secondary aria-label="列配置" data-testid="table-col-config-button" @click="colConfigOpen = true">
@@ -822,103 +1044,166 @@ const tableScrollX = computed(() =>
             </n-button>
             <n-tooltip>
               <template #trigger>
-                <n-button secondary aria-label="刷新列表" :loading="loading" @click="load">
+                <n-button secondary aria-label="刷新列表" :loading="loading" @click="refreshAll">
                   <template #icon><KbIcon name="iconoven:refresh" :size="16" /></template>刷新
                 </n-button>
               </template>
-              重新加载条目列表
+              重新加载条目列表与模块目录
             </n-tooltip>
-            <n-button type="primary" aria-label="新建条目" @click="createOnBoard">
+            <n-button type="primary" data-testid="list-new-item-button" aria-label="新建条目" @click="createShortcut">
               <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>新建条目
             </n-button>
           </n-flex>
         </template>
       </n-page-header>
 
-      <n-card size="small">
-        <n-flex align="center" :size="8" wrap>
-          <n-input data-testid="search-input" v-model:value="filters.q" clearable size="small" placeholder="搜索条目" style="width: 178px">
-            <template #prefix><KbIcon name="iconoven:search" :size="14" /></template>
-          </n-input>
-          <n-select data-testid="filter-status" v-model:value="filters.statusId" :consistent-menu-width="false" clearable size="small" placeholder="状态" :options="statuses" style="width: 108px" />
-          <n-select data-testid="filter-kind" v-model:value="filters.kind" :consistent-menu-width="false" clearable size="small" placeholder="类型" :options="[{label:'缺陷',value:'bug'},{label:'任务',value:'task'},{label:'功能',value:'feature'},{label:'用户故事',value:'story'},{label:'维护',value:'chore'},{label:'调研',value:'spike'},{label:'文档',value:'doc'}]" style="width: 104px" />
-          <n-select v-model:value="filters.priority" :consistent-menu-width="false" clearable size="small" placeholder="优先级" :options="priorityOptions" style="width: 96px" />
-          <n-select v-model:value="filters.labelId" :consistent-menu-width="false" clearable size="small" placeholder="标签" :options="labels.map((l) => ({ label: l.name, value: l.id }))" style="width: 106px" />
-          <n-select v-model:value="filters.sprintId" :consistent-menu-width="false" clearable size="small" placeholder="迭代" :options="sprintOptions" style="width: 106px" />
-          <n-select v-model:value="filters.releaseId" :consistent-menu-width="false" clearable size="small" placeholder="版本" :options="releaseOptions" style="width: 106px" />
-          <n-checkbox v-model:checked="filters.includeArchived">含归档</n-checkbox>
-          <n-button data-testid="filter-clear" size="small" quaternary @click="clearFilters">清空</n-button>
-        </n-flex>
+      <div class="kb-list-workspace">
+        <ModuleTreeSidebar
+          :project-id="pid"
+          :modules="projectModules"
+          :total-count="moduleTotalCount"
+          :unassigned-count="moduleUnassignedCount"
+          :selected-module-id="filters.moduleId ?? null"
+          :collapsed="moduleSidebarCollapsed"
+          @select="selectModule"
+          @changed="refreshAll"
+          @update:collapsed="moduleSidebarCollapsed = $event"
+        />
 
-        <n-divider style="margin: 10px 0" />
-
-        <n-flex align="center" justify="space-between" :size="10" wrap>
-          <n-flex align="center" :size="8" wrap>
-            <n-text depth="3" style="font-size: 12px">已保存视图</n-text>
-            <n-select
-              :key="viewSelectKey"
-              data-testid="view-select"
-              v-model:value="selectedView"
-              :consistent-menu-width="false"
-              clearable
-              size="small"
-              placeholder="选择已保存视图"
-              :options="views.map((v) => ({ label: v.name, value: v.id }))"
-              style="width: 200px"
-              @update:value="applyView"
-            />
-            <n-flex v-for="view in views" :key="view.id" align="center" :size="2" :wrap="false">
-              <n-button size="tiny" :type="selectedView === view.id ? 'primary' : 'tertiary'" @click="applyView(view.id)">
-                {{ view.name }}
-              </n-button>
-              <n-popconfirm positive-text="删除视图" negative-text="取消" @positive-click="deleteView(view.id)">
-                <template #trigger>
-                  <n-button size="tiny" quaternary type="error" :data-testid="`view-delete-${view.id}`" :aria-label="`删除 ${view.name}`">
-                    <template #icon><KbIcon name="iconoven:trash" :size="14" /></template>
-                  </n-button>
-                </template>
-                确定删除已保存视图“{{ view.name }}”？
-              </n-popconfirm>
+        <div class="kb-list-main">
+          <n-card size="small">
+            <n-flex align="center" :size="8" wrap>
+              <n-input data-testid="search-input" v-model:value="filters.q" clearable size="small" placeholder="搜索条目" style="width: 172px">
+                <template #prefix><KbIcon name="iconoven:search" :size="14" /></template>
+              </n-input>
+              <n-select data-testid="filter-status" v-model:value="filters.statusId" :consistent-menu-width="false" clearable size="small" placeholder="状态" :options="statuses" style="width: 104px" />
+              <n-select data-testid="filter-kind" v-model:value="filters.kind" :consistent-menu-width="false" clearable size="small" placeholder="类型" :options="[{label:'缺陷',value:'bug'},{label:'任务',value:'task'},{label:'功能',value:'feature'},{label:'用户故事',value:'story'},{label:'维护',value:'chore'},{label:'调研',value:'spike'},{label:'文档',value:'doc'}]" style="width: 100px" />
+              <n-select v-model:value="filters.priority" :consistent-menu-width="false" clearable size="small" placeholder="优先级" :options="priorityOptions" style="width: 94px" />
+              <n-select v-model:value="filters.labelId" :consistent-menu-width="false" :render-option="renderOptionWithTooltip" clearable size="small" placeholder="标签" :options="labels.map((l) => ({ label: l.name, value: l.id }))" style="width: 104px" />
+              <n-select v-model:value="filters.sprintId" :consistent-menu-width="false" :render-option="renderOptionWithTooltip" clearable size="small" placeholder="迭代" :options="sprintOptions" style="width: 104px" />
+              <n-select v-model:value="filters.releaseId" :consistent-menu-width="false" :render-option="renderOptionWithTooltip" clearable size="small" placeholder="版本" :options="releaseOptions" style="width: 104px" />
+              <n-select
+                v-model:value="groupBy"
+                :consistent-menu-width="false"
+                size="small"
+                style="width: 112px"
+                data-testid="list-group-select"
+                :options="groupByOptions"
+              />
+              <n-checkbox v-model:checked="filters.includeArchived">含归档</n-checkbox>
+              <n-button data-testid="filter-clear" size="small" quaternary @click="clearFilters">清空</n-button>
             </n-flex>
-          </n-flex>
-          <n-button secondary size="small" @click="saveDialog = true">保存当前筛选</n-button>
-        </n-flex>
-      </n-card>
 
-      <n-alert v-if="loadError" type="error" :title="loadError">
-        <n-button size="small" @click="load">重试读取列表</n-button>
-      </n-alert>
+            <n-divider style="margin: 10px 0" />
 
-      <BulkActionPanel
-        ref="bulkPanelRef"
-        :project-id="pid"
-        :selected-keys="selectedKeys.map(String)"
-        :statuses="statuses"
-        :sprints="sprintOptions"
-        :releases="releaseOptions"
-        :fields="fields"
-        @clear="selectedKeys = []"
-        @applied="load"
-      />
+            <n-flex align="center" justify="space-between" :size="10" wrap>
+              <n-flex align="center" :size="8" wrap>
+                <n-text depth="3" style="font-size: 12px">已保存视图</n-text>
+                <n-select
+                  :key="viewSelectKey"
+                  data-testid="view-select"
+                  v-model:value="selectedView"
+                  :consistent-menu-width="false"
+                  clearable
+                  size="small"
+                  placeholder="选择已保存视图"
+                  :options="views.map((v) => ({ label: v.name, value: v.id }))"
+                  style="width: 196px"
+                  @update:value="applyView"
+                />
+                <n-flex v-for="view in views" :key="view.id" align="center" :size="2" :wrap="false">
+                  <n-button size="tiny" :type="selectedView === view.id ? 'primary' : 'tertiary'" @click="applyView(view.id)">
+                    {{ view.name }}
+                  </n-button>
+                  <n-popconfirm positive-text="删除视图" negative-text="取消" @positive-click="deleteView(view.id)">
+                    <template #trigger>
+                      <n-button size="tiny" quaternary type="error" :data-testid="`view-delete-${view.id}`" :aria-label="`删除 ${view.name}`">
+                        <template #icon><KbIcon name="iconoven:trash" :size="14" /></template>
+                      </n-button>
+                    </template>
+                    确定删除已保存视图“{{ view.name }}”？
+                  </n-popconfirm>
+                </n-flex>
+              </n-flex>
+              <n-button secondary size="small" @click="saveDialog = true">保存当前筛选</n-button>
+            </n-flex>
+          </n-card>
 
-      <n-card class="items-table-card">
-        <n-data-table
-          :columns="columnsTable"
-          :data="items"
-          :loading="loading"
-          :pagination="{ pageSize: 50 }"
-          :row-key="(row: Item) => row.key"
-          :checked-row-keys="selectedKeys"
-          :scroll-x="tableScrollX"
-          @update:checked-row-keys="onSelection"
-          @update:sorter="onSorterChange"
-          :row-props="(row: Item) => ({ 'data-testid': `row-${row.key}`, onClick: (event: MouseEvent) => { if (!(event.target as HTMLElement).closest('.n-data-table-td--selection, .inline-cell-wrap')) openItem(row); } })"
-        >
-          <template #empty>
-            <EmptyState description="没有符合条件的条目" action-label="清除筛选" size="small" @action="clearFilters" />
-          </template>
-        </n-data-table>
-      </n-card>
+          <n-alert v-if="loadError" type="error" :title="loadError">
+            <n-button size="small" @click="load">重试读取列表</n-button>
+          </n-alert>
+
+          <BulkActionPanel
+            ref="bulkPanelRef"
+            :project-id="pid"
+            :selected-keys="selectedKeys.map(String)"
+            :statuses="statuses"
+            :sprints="sprintOptions"
+            :releases="releaseOptions"
+            :modules="moduleSelectOptions"
+            :fields="fields"
+            @clear="selectedKeys = []"
+            @applied="refreshAll"
+          />
+
+          <n-card v-if="groupBy === 'none'" class="items-table-card">
+            <n-data-table
+              :columns="columnsTable"
+              :data="items"
+              :loading="loading"
+              :pagination="{ pageSize: 50 }"
+              :row-key="(row: Item) => row.key"
+              :checked-row-keys="selectedKeys"
+              :scroll-x="tableScrollX"
+              :row-props="buildRowProps"
+              @update:checked-row-keys="onSelection"
+              @update:sorter="onSorterChange"
+            >
+              <template #empty>
+                <EmptyState description="没有符合条件的条目" action-label="清除筛选" size="small" @action="clearFilters" />
+              </template>
+            </n-data-table>
+          </n-card>
+
+          <n-space v-else vertical :size="12" data-testid="list-grouped-container">
+            <n-card v-if="!groupedSections.length && !loading">
+              <EmptyState description="没有符合条件的条目" action-label="清除筛选" size="small" @action="clearFilters" />
+            </n-card>
+            <n-card
+              v-for="group in groupedSections"
+              :key="group.id"
+              size="small"
+              class="items-table-card"
+              :data-testid="`list-group-${group.id}`"
+            >
+              <template #header>
+                <button
+                  type="button"
+                  class="kb-list-group-header"
+                  @click="toggleGroupCollapse(group.id)"
+                >
+                  <KbIcon :name="collapsedGroups[group.id] ? 'iconoven:chevron-right' : 'iconoven:chevron-down'" :size="15" />
+                  <n-text strong>{{ group.title }}</n-text>
+                  <n-tag size="tiny" round :bordered="false">{{ group.items.length }}</n-tag>
+                </button>
+              </template>
+              <n-data-table
+                v-if="!collapsedGroups[group.id]"
+                :columns="groupedColumnsTable"
+                :data="group.items"
+                :loading="loading"
+                :row-key="(row: Item) => row.key"
+                :checked-row-keys="selectedKeys"
+                :scroll-x="tableScrollX"
+                :row-props="buildRowProps"
+                size="small"
+                @update:checked-row-keys="onSelection"
+                @update:sorter="onSorterChange"
+              />
+            </n-card>
+          </n-space>
+        </div>
+      </div>
 
       <TableColumnConfigModal
         :show="colConfigOpen"
@@ -926,6 +1211,18 @@ const tableScrollX = computed(() =>
         @update:show="colConfigOpen = $event"
         @update:columns="saveColumnPreferences"
         @reset="resetColumnPreferences"
+      />
+
+      <CreateItemDialog
+        :show="createModalOpen"
+        :submitting="createSubmitting"
+        :status-id="defaultStatusColumn.id"
+        :status-name="defaultStatusColumn.name"
+        :project-id="pid"
+        :default-module-id="filters.moduleId ?? null"
+        :error="createError"
+        @update:show="createModalOpen = $event"
+        @submit="handleCreateSubmit"
       />
 
       <n-modal :show="saveDialog" preset="card" title="保存当前筛选" class="create-dialog" @update:show="saveDialog = $event">
@@ -944,8 +1241,9 @@ const tableScrollX = computed(() =>
         :show="drawer"
         :project-id="pid"
         :item="selected"
+        :item-keys="orderedVisibleKeys"
         @update:show="onDrawerShowChange"
-        @changed="load"
+        @changed="refreshAll"
         @navigate="openItemByKey"
       />
       <MarkdownImportModal
@@ -956,7 +1254,7 @@ const tableScrollX = computed(() =>
         :sprint-id="filters.sprintId ?? null"
         :release-id="filters.releaseId ?? null"
         @update:show="importModalOpen = $event"
-        @imported="load"
+        @imported="refreshAll"
       />
     </div>
   </n-layout-content>

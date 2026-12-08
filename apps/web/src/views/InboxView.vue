@@ -117,20 +117,22 @@ async function start(item: InboxItem): Promise<void> {
 }
 
 function open(item: InboxItem): void {
-  void router.push(`/projects/${item.projectId}/board?item=${encodeURIComponent(item.key)}`);
+  void router.push(`/projects/${item.projectId}/list?item=${encodeURIComponent(item.key)}`);
 }
 
 const columns: DataTableColumns<InboxItem> = [
-  { title: "项目", key: "projectName", width: 110, ellipsis: { tooltip: true } },
-  { title: "KEY", key: "key", width: 84, render: (item) => h("span", { class: "item-key" }, item.key) },
-  { title: "标题", key: "title", minWidth: 160, ellipsis: { tooltip: true } },
+  { title: "项目", key: "projectName", width: 168, ellipsis: { tooltip: true } },
+  { title: "KEY", key: "key", width: 92, render: (item) => h("span", { class: "item-key" }, item.key) },
+  { title: "标题", key: "title", minWidth: 200, ellipsis: { tooltip: true } },
   {
     title: "严重度",
     key: "severity",
-    width: 124,
+    width: 112,
     render: (item) =>
       h("div", { style: "display:flex;align-items:center;gap:6px" }, [
-        h(NTag, { size: "tiny", bordered: false, type: item.severity === 1 ? "error" : item.severity === 2 ? "warning" : "info" }, { default: () => `S${item.severity}` }),
+        h("span", {
+          style: `width:8px;height:8px;border-radius:50%;flex:0 0 8px;background:${item.severity === 1 ? "#E5484D" : item.severity === 2 ? "#E5A23B" : "#3B82F6"}`,
+        }),
         h(NSelect, {
           value: String(item.severity),
           options: severityOptions,
@@ -140,7 +142,7 @@ const columns: DataTableColumns<InboxItem> = [
           disabled: Boolean(pendingRows.value[rowId(item)]),
           "aria-label": `${item.key} 严重度`,
           "data-testid": `inbox-severity-${item.key}`,
-          style: "width: 72px",
+          style: "width: 78px",
           onClick: (event: MouseEvent) => event.stopPropagation(),
           "onUpdate:value": (value: string) => { void setSeverity(item, value); },
         }),
@@ -201,7 +203,7 @@ const rowProps = (item: InboxItem) => ({
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
+  <n-layout-content class="kb-page-fluid">
     <n-space vertical :size="16">
       <n-page-header aria-label="缺陷收件箱" title="缺陷收件箱" subtitle="集中查看并分诊各项目的缺陷">
         <template #extra>

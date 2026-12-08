@@ -5,6 +5,7 @@ import { useProjects } from "../composables/useProjects";
 import { useTheme } from "../composables/useTheme";
 import { useTopbar } from "../composables/useTopbar";
 import { useInboxSummary } from "../composables/useInboxSummary";
+import { useNotifications } from "../composables/useNotifications";
 import { webModules } from "../modules";
 
 const props = defineProps<{ isMobile?: boolean }>();
@@ -16,6 +17,7 @@ const projectsData = useProjects();
 const { mode, cycle } = useTheme();
 const { realtime } = useTopbar();
 const inbox = useInboxSummary();
+const notifications = useNotifications();
 
 const projectId = computed(() => (typeof route.params.pid === "string" ? route.params.pid : ""));
 const currentProject = computed(() =>
@@ -35,7 +37,7 @@ const breadcrumbs = computed<Crumb[]>(() => {
   if (projectId.value && meta?.scope === "project") {
     const items: Crumb[] = [{ label: "项目列表", to: "/" }];
     if (currentProject.value?.name) {
-      items.push({ label: currentProject.value.name, to: `/projects/${projectId.value}/board` });
+      items.push({ label: currentProject.value.name, to: `/projects/${projectId.value}/roadmaps` });
     }
     items.push({ label: meta.title });
     return items;
@@ -55,6 +57,14 @@ const themeIcon = computed<`${string}:${string}`>(() =>
 
 function openCommandPalette(): void {
   window.dispatchEvent(new CustomEvent("kb:shortcut:command"));
+}
+
+function openQuickCapture(): void {
+  window.dispatchEvent(new CustomEvent("kb:shortcut:quick-capture"));
+}
+
+function openNotifications(): void {
+  notifications.drawerOpen.value = true;
 }
 </script>
 
@@ -119,6 +129,45 @@ function openCommandPalette(): void {
             </n-button>
           </template>
           快速搜索或执行快捷命令（Ctrl+K）
+        </n-tooltip>
+
+        <n-tooltip>
+          <template #trigger>
+            <n-button
+              secondary
+              size="small"
+              data-testid="topbar-quick-capture"
+              aria-label="全局快速捕获任务"
+              @click="openQuickCapture"
+            >
+              <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>
+              <span v-if="!props.isMobile">快速捕获</span>
+            </n-button>
+          </template>
+          任意页面随手建卡（Alt+N）
+        </n-tooltip>
+
+        <n-tooltip v-if="notifications.enabled.value">
+          <template #trigger>
+            <n-badge
+              :value="notifications.unreadCount.value"
+              :max="99"
+              :show="notifications.unreadCount.value > 0"
+              type="error"
+              :offset="[-2, 7]"
+            >
+              <n-button
+                quaternary
+                size="small"
+                data-testid="topbar-notifications-button"
+                aria-label="打开通知中心"
+                @click="openNotifications"
+              >
+                <template #icon><KbIcon name="iconoven:bell" :size="18" /></template>
+              </n-button>
+            </n-badge>
+          </template>
+          通知中心{{ notifications.unreadCount.value > 0 ? `（${notifications.unreadCount.value} 条未读）` : "" }}
         </n-tooltip>
 
         <n-tooltip v-if="inboxEnabled">

@@ -1,4 +1,5 @@
-import type { BoardColumn, CustomField, Item, ItemKind, Label, Priority } from "../api/types";
+import type { BoardColumn, CustomField, Item, ItemKind, Label, Priority, ProjectModule } from "../api/types";
+import { collectSubtreeIds } from "../utils/moduleTree";
 
 export type BoardGroupBy = "status" | "priority" | "sprint" | `field:${string}`;
 export type BoardSwimlaneBy = "none" | "priority" | "kind" | "label" | "release";
@@ -11,6 +12,7 @@ export interface BoardFilters {
   labelId: string | null;
   sprintId: string | null;
   releaseId: string | null;
+  moduleId?: string | null;
   overdueOnly: boolean;
 }
 
@@ -24,6 +26,7 @@ export interface BoardProjectionMeta {
   releases: NamedOption[];
   labels: Label[];
   selectFields: CustomField[];
+  modules?: readonly ProjectModule[];
   nowMs?: number;
 }
 
@@ -60,6 +63,7 @@ export function createDefaultBoardFilters(): BoardFilters {
     labelId: null,
     sprintId: null,
     releaseId: null,
+    moduleId: null,
     overdueOnly: false,
   };
 }
@@ -72,6 +76,7 @@ export function hasActiveBoardFilters(filters: BoardFilters): boolean {
       filters.labelId !== null ||
       filters.sprintId !== null ||
       filters.releaseId !== null ||
+      (filters.moduleId !== undefined && filters.moduleId !== null) ||
       filters.overdueOnly,
   );
 }
@@ -94,8 +99,15 @@ export function filterBoardItems(
   items: readonly Item[],
   filters: BoardFilters,
   nowMs = Date.now(),
+  modules?: readonly ProjectModule[],
 ): Item[] {
   const q = filters.q.trim().toLowerCase();
+  const allowedModuleIds =
+    filters.moduleId && filters.moduleId !== "__unassigned__"
+      ? modules && modules.length > 0
+        ? collectSubtreeIds(modules, filters.moduleId)
+        : new Set<string>([filters.moduleId])
+      : null;
   return items.filter((item) => {
     if (q) {
       const hitKey = item.key.toLowerCase().includes(q);
@@ -107,6 +119,11 @@ export function filterBoardItems(
     if (filters.priority !== null && item.priority !== filters.priority) return false;
     if (filters.sprintId !== null && item.sprintId !== filters.sprintId) return false;
     if (filters.releaseId !== null && item.releaseId !== filters.releaseId) return false;
+    if (filters.moduleId === "__unassigned__") {
+      if (item.moduleId) return false;
+    } else if (allowedModuleIds) {
+      if (!item.moduleId || !allowedModuleIds.has(item.moduleId)) return false;
+    }
     if (filters.labelId !== null && !(item.labels ?? []).some((l) => l.id === filters.labelId)) {
       return false;
     }
@@ -143,7 +160,7 @@ export function buildProjectedColumns(
 ): BoardColumn[] {
   const nowMs = meta.nowMs ?? Date.now();
   const filteredByStatus = statusColumns.map((col) => {
-    const items = sortBoardItems(filterBoardItems(col.items, filters, nowMs), sortBy);
+    const items = sortBoardItems(filterBoardItems(col.items, filters, nowMs, meta.modules), sortBy);
     return { ...col, items, count: items.length };
   });
 
@@ -156,6 +173,7 @@ export function buildProjectedColumns(
       statusColumns.flatMap((col) => col.items),
       filters,
       nowMs,
+      meta.modules,
     ),
     sortBy,
   );

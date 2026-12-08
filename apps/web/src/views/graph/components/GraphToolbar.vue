@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { GraphNode, GraphProjectSummary } from "../../../api/types";
+import type { GraphProjectSummary } from "../../../api/types";
 import KbIcon from "../../../components/KbIcon.vue";
-import type { GraphColorBy, GraphLayoutMode } from "../graphEngine";
+import { renderOptionWithTooltip } from "../../../utils/selectHelpers";
+import type { GraphColorBy, GraphLayoutMode, SearchableGraphNode } from "../graphEngine";
 
 const props = defineProps<{
   scopeMode: "workspace" | "project";
   selectedProjectId: string | null;
   projects: readonly GraphProjectSummary[];
-  visibleNodes: readonly GraphNode[];
+  searchableNodes: readonly SearchableGraphNode[];
   colorBy: GraphColorBy;
   layoutMode: GraphLayoutMode;
   viewMode: "3d" | "2d" | "table";
@@ -41,18 +42,25 @@ const projectOptions = computed(() =>
   })),
 );
 
+const selectedProjectLabel = computed(
+  () => projectOptions.value.find((opt) => opt.value === props.selectedProjectId)?.label ?? "",
+);
+
 const searchOptions = computed(() =>
-  props.visibleNodes.map((node) => ({
+  props.searchableNodes.map(({ node, collapsed }) => ({
     label:
       node.nodeType === "project"
         ? `[项目] ${node.name}`
-        : `[${node.key}] ${node.title}`,
+        : node.nodeType === "doc"
+          ? `[文档] ${node.title}${collapsed ? "（已收起）" : ""}`
+          : `[${node.key}] ${node.title}${collapsed ? "（已收起）" : ""}`,
     value: node.id,
   })),
 );
 
 const colorOptions: Array<{ label: string; value: GraphColorBy }> = [
   { label: "按项目着色", value: "project" },
+  { label: "按模块着色", value: "module" },
   { label: "按状态着色", value: "status" },
   { label: "按优先级着色", value: "priority" },
   { label: "按类型着色", value: "kind" },
@@ -98,10 +106,13 @@ function handleSearchSelect(value: string | null): void {
         v-if="scopeMode === 'project'"
         :value="selectedProjectId"
         :options="projectOptions"
+        :consistent-menu-width="false"
+        :render-option="renderOptionWithTooltip"
+        :title="selectedProjectLabel"
         placeholder="选择项目"
         size="small"
         filterable
-        style="width: 156px"
+        style="width: 196px"
         data-testid="graph-project-select"
         @update:value="(val: string | null) => emit('update:selectedProjectId', val)"
       />
@@ -109,11 +120,13 @@ function handleSearchSelect(value: string | null): void {
       <n-select
         :value="null"
         :options="searchOptions"
+        :consistent-menu-width="false"
+        :render-option="renderOptionWithTooltip"
         placeholder="搜索节点"
         size="small"
         filterable
         clearable
-        style="width: 134px"
+        style="width: 208px"
         data-testid="graph-search-select"
         @update:value="handleSearchSelect"
       />
@@ -134,8 +147,10 @@ function handleSearchSelect(value: string | null): void {
         v-if="viewMode !== 'table'"
         :value="colorBy"
         :options="colorOptions"
+        :consistent-menu-width="false"
         size="small"
         style="width: 108px"
+        data-testid="graph-color-by-select"
         @update:value="(val: GraphColorBy) => emit('update:colorBy', val)"
       />
 
@@ -143,6 +158,7 @@ function handleSearchSelect(value: string | null): void {
         v-if="viewMode !== 'table'"
         :value="layoutMode"
         :options="layoutOptions"
+        :consistent-menu-width="false"
         size="small"
         style="width: 110px"
         @update:value="(val: GraphLayoutMode) => emit('update:layoutMode', val)"

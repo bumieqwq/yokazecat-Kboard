@@ -23,6 +23,9 @@ const REGISTRY_MIGRATION_V2 = fileURLToPath(
 const REGISTRY_MIGRATION_V3 = fileURLToPath(
   new URL("../repos/migrations/003_registry.sql", import.meta.url),
 );
+const REGISTRY_MIGRATION_V4 = fileURLToPath(
+  new URL("../repos/migrations/004_registry.sql", import.meta.url),
+);
 
 let cachedRegistryMigrations: Array<{ version: number; sql: string }> | null = null;
 
@@ -32,6 +35,7 @@ function registryMigrations(): Array<{ version: number; sql: string }> {
       { version: 1, sql: readFileSync(REGISTRY_MIGRATION, "utf8") },
       { version: 2, sql: readFileSync(REGISTRY_MIGRATION_V2, "utf8") },
       { version: 3, sql: readFileSync(REGISTRY_MIGRATION_V3, "utf8") },
+      { version: 4, sql: readFileSync(REGISTRY_MIGRATION_V4, "utf8") },
     ];
   }
   return cachedRegistryMigrations;

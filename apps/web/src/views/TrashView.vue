@@ -181,7 +181,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
+  <n-layout-content class="kb-page-fluid">
     <n-space vertical :size="16">
       <n-page-header title="回收站" :subtitle="`${items.length} 个已归档条目 · 可还原回原状态或彻底清理`">
         <template #extra>
@@ -244,7 +244,7 @@ onMounted(() => {
         v-else-if="!error"
         description="回收站为空，归档后的条目会暂存在这里"
         action-label="返回看板"
-        @action="router.push(`/projects/${pid}/board`)"
+        @action="router.push(`/projects/${pid}/roadmaps`)"
       />
     </n-space>
   </n-layout-content>

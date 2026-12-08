@@ -80,9 +80,28 @@ const options = computed<DropdownOption[]>(() => {
         key: "copy-key",
         icon: renderIcon("iconoven:copy"),
       },
-      { label: "前往项目看板", key: "open-board", icon: renderIcon("iconoven:kanban-board") },
+      { label: "前往项目路线图", key: "open-board", icon: renderIcon("iconoven:roadmap") },
     );
     return items;
+  }
+
+  if (target.nodeType === "doc") {
+    return [
+      { label: "打开项目文档", key: "open-board", icon: renderIcon("iconoven:file") },
+      { label: "高亮关联工作项", key: "highlight", icon: renderIcon("iconoven:link") },
+      {
+        label: props.isolated ? "退出子图隔离" : "仅看上下游子图",
+        key: "toggle-isolate",
+        icon: renderIcon("iconoven:constellation"),
+      },
+      { label: "聚焦镜头", key: "focus", icon: renderIcon("iconoven:focus") },
+      { type: "divider", key: "div-doc" },
+      {
+        label: props.pinned ? "解除坐标固定" : "固定节点坐标",
+        key: "toggle-pin",
+        icon: renderIcon("iconoven:sliders"),
+      },
+    ];
   }
 
   return [
@@ -106,7 +125,7 @@ const options = computed<DropdownOption[]>(() => {
       key: "copy-key",
       icon: renderIcon("iconoven:copy"),
     },
-    { label: "在看板中定位打开", key: "open-board", icon: renderIcon("iconoven:kanban-board") },
+    { label: "在列表中定位打开", key: "open-board", icon: renderIcon("iconoven:list") },
   ];
 });
 

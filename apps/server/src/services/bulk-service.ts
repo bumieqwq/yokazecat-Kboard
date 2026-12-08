@@ -38,6 +38,7 @@ export class BulkService {
           statusId: current.statusId,
           sprintId: current.sprintId,
           releaseId: current.releaseId,
+          moduleId: current.moduleId,
           archived: false,
         };
         let patch: Record<string, unknown> = {};
@@ -78,6 +79,11 @@ export class BulkService {
           if (releaseId !== null && (typeof releaseId !== "string" || !releaseId.trim())) throw invalid();
           patch = { releaseId };
           after = { releaseId };
+        } else if (input.action === "set_module") {
+          const moduleId = input.payload.moduleId;
+          if (moduleId !== null && (typeof moduleId !== "string" || !moduleId.trim())) throw invalid();
+          patch = { moduleId };
+          after = { moduleId };
         } else if (input.action === "archive") {
           after = { archived: true };
         } else {

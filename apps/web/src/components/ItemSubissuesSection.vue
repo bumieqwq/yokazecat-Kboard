@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { useMessage } from "naive-ui";
 import { kbApi } from "../api";
 import type { ItemSummary, SubtaskProgress } from "../api/types";
+import { renderOptionWithTooltip } from "../utils/selectHelpers";
 
 const props = defineProps<{
   projectId: string;
@@ -123,6 +124,8 @@ async function detachChild(childKey: string): Promise<void> {
         </n-button>
         <n-select
           style="flex: 1; min-width: 0"
+          :consistent-menu-width="false"
+          :render-option="renderOptionWithTooltip"
           size="small"
           filterable
           clearable
@@ -196,6 +199,8 @@ async function detachChild(childKey: string): Promise<void> {
       <div v-if="attachOptions.length" class="inline-add" style="margin-top: 2px">
         <n-select
           v-model:value="attachKey"
+          :consistent-menu-width="false"
+          :render-option="renderOptionWithTooltip"
           size="small"
           filterable
           clearable

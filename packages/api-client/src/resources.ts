@@ -7,6 +7,7 @@ import type {
   BoardColumnDto,
   BulkPreviewResponseDto,
   BurndownResponseDto,
+  CalendarResponseDto,
   ChecklistEntryDto,
   CommentDto,
   CommitDto,
@@ -14,6 +15,8 @@ import type {
   CustomFieldType,
   DashboardTodayDto,
   DistributionRowDto,
+  DocAttachmentDto,
+  DocCategory,
   CreateItemRelationInput,
   CreateWorkspaceLinkInput,
   ExportFormat,
@@ -32,19 +35,34 @@ import type {
   ItemReferencesDto,
   ItemTemplateDto,
   LabelDto,
+  McpAuditResponseDto,
   McpTokenEntryDto,
   McpTokenScope,
   MilestoneDto,
   ModuleManifestDto,
+  NotificationCategory,
+  NotificationDto,
+  NotificationScanResultDto,
+  NotificationsResponseDto,
   Priority,
   ProjectDeleteInput,
   ProjectDeleteResultDto,
+  ProjectDocDetailDto,
+  ProjectDocsResponseDto,
   ProjectDto,
+  ProjectModuleDto,
+  ProjectModulesResponseDto,
   RecurringFrequency,
   RecurringRuleDto,
   ReleaseChangelogGroupsDto,
   ReleaseDto,
   RestorePreviewDto,
+  RoadmapAutoRule,
+  RoadmapConfig,
+  RoadmapDetailDto,
+  RoadmapDto,
+  RoadmapListResponseDto,
+  RoadmapType,
   SavedViewDto,
   SavedViewQueryDto,
   SlaReportDto,
@@ -60,6 +78,8 @@ import type {
   WorkspaceBackupSummaryDto,
   WorkspaceLinkDto,
   WorkspaceRestorePreviewDto,
+  WorkspaceRoadmapResponseDto,
+  WorkspaceSearchResponseDto,
   WsTicketDto,
 } from "@kboard/shared";
 import type { HttpTransport } from "./http.js";
@@ -87,6 +107,71 @@ export function createResources(transport: HttpTransport) {
   return {
     modules: {
       list: () => transport.get<{ modules: ModuleManifestDto[] }>("/api/v1/modules"),
+    },
+
+    search: {
+      workspace: (
+        query: {
+          q?: string;
+          projectId?: string;
+          kind?: ItemKind;
+          statusId?: string;
+          priority?: Priority;
+          includeArchived?: boolean;
+          limit?: number;
+        } = {},
+      ) =>
+        transport.get<WorkspaceSearchResponseDto>(`/api/v1/search${buildQuery(query)}`),
+    },
+
+    notifications: {
+      list: (
+        query: {
+          unreadOnly?: boolean;
+          category?: NotificationCategory;
+          projectId?: string;
+          limit?: number;
+        } = {},
+      ) =>
+        transport.get<NotificationsResponseDto>(`/api/v1/notifications${buildQuery(query)}`),
+      scan: () => transport.post<NotificationScanResultDto>("/api/v1/notifications/scan", {}),
+      markRead: (id: string) =>
+        transport.post<{ notification: NotificationDto }>(
+          `/api/v1/notifications/${enc(id)}/read`,
+          {},
+        ),
+      markAllRead: (filter: { category?: NotificationCategory; projectId?: string } = {}) =>
+        transport.post<{ updated: number }>("/api/v1/notifications/read-all", filter),
+      clearRead: () =>
+        transport.post<{ deleted: number }>("/api/v1/notifications/clear-read", {}),
+      delete: (id: string) => transport.delete<void>(`/api/v1/notifications/${enc(id)}`),
+    },
+
+    projectModules: {
+      list: (projectId: string) =>
+        transport.get<ProjectModulesResponseDto>(`${projectBase(projectId)}/modules`),
+      create: (
+        projectId: string,
+        input: { name: string; parentId?: string | null; description?: string },
+      ) =>
+        transport.post<{ module: ProjectModuleDto }>(`${projectBase(projectId)}/modules`, input),
+      patch: (
+        projectId: string,
+        moduleId: string,
+        input: {
+          name?: string;
+          parentId?: string | null;
+          description?: string;
+          beforeId?: string;
+          afterId?: string;
+        },
+      ) =>
+        transport.patch<{ module: ProjectModuleDto }>(
+          `${projectBase(projectId)}/modules/${enc(moduleId)}`,
+          input,
+        ),
+      delete: (projectId: string, moduleId: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/modules/${enc(moduleId)}`),
     },
 
     projects: {
@@ -167,9 +252,13 @@ export function createResources(transport: HttpTransport) {
           priority?: Priority;
           statusId?: string;
           body?: string;
+          startDate?: string | null;
+          dueDate?: string | null;
           severity?: 1 | 2 | 3 | 4;
           sprintId?: string | null;
           releaseId?: string | null;
+          moduleId?: string | null;
+          estimatePts?: number | null;
           parentKey?: string | null;
         },
       ) => transport.post<{ item: ItemDto }>(`${projectBase(projectId)}/items`, input),
@@ -466,6 +555,78 @@ export function createResources(transport: HttpTransport) {
         ),
     },
 
+    docs: {
+      list: (
+        projectId: string,
+        query: {
+          q?: string;
+          category?: DocCategory;
+          moduleId?: string;
+          pinned?: boolean;
+          includeArchived?: boolean;
+          limit?: number;
+        } = {},
+      ) =>
+        transport.get<ProjectDocsResponseDto>(
+          `${projectBase(projectId)}/docs${buildQuery(query)}`,
+        ),
+      get: (projectId: string, docId: string) =>
+        transport.get<{ doc: ProjectDocDetailDto }>(
+          `${projectBase(projectId)}/docs/${enc(docId)}`,
+        ),
+      create: (
+        projectId: string,
+        input: {
+          title: string;
+          category?: DocCategory;
+          moduleId?: string | null;
+          body?: string;
+          pinned?: boolean;
+        },
+      ) =>
+        transport.post<{ doc: ProjectDocDetailDto }>(
+          `${projectBase(projectId)}/docs`,
+          input,
+        ),
+      patch: (
+        projectId: string,
+        docId: string,
+        input: {
+          version: number;
+          title?: string;
+          category?: DocCategory;
+          moduleId?: string | null;
+          body?: string;
+          pinned?: boolean;
+        },
+      ) =>
+        transport.patch<{ doc: ProjectDocDetailDto }>(
+          `${projectBase(projectId)}/docs/${enc(docId)}`,
+          input,
+        ),
+      archive: (projectId: string, docId: string) =>
+        transport.post<{ doc: ProjectDocDetailDto }>(
+          `${projectBase(projectId)}/docs/${enc(docId)}/archive`,
+          {},
+        ),
+      restore: (projectId: string, docId: string) =>
+        transport.post<{ doc: ProjectDocDetailDto }>(
+          `${projectBase(projectId)}/docs/${enc(docId)}/restore`,
+          {},
+        ),
+      delete: (projectId: string, docId: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/docs/${enc(docId)}`),
+      uploadAttachment: (projectId: string, docId: string, form: FormData) =>
+        transport.upload<{ attachment: DocAttachmentDto }>(
+          `${projectBase(projectId)}/docs/${enc(docId)}/attachments`,
+          form,
+        ),
+      attachmentContentUrl: (projectId: string, attachmentId: string) =>
+        transport.resolveUrl(
+          `${projectBase(projectId)}/docs/attachments/${enc(attachmentId)}/content`,
+        ),
+    },
+
     templates: {
       list: (projectId: string) =>
         transport.get<{ templates: ItemTemplateDto[] }>(`${projectBase(projectId)}/templates`),
@@ -584,6 +745,17 @@ export function createResources(transport: HttpTransport) {
           `/api/v1/mcp/changes/${enc(changeId)}/rollback`,
           { projectId },
         ),
+      listAudit: (
+        query: {
+          tokenId?: string;
+          tool?: string;
+          status?: "all" | "ok" | "error";
+          projectId?: string;
+          q?: string;
+          limit?: number;
+          offset?: number;
+        } = {},
+      ) => transport.get<McpAuditResponseDto>(`/api/v1/mcp/audit${buildQuery(query)}`),
     },
 
     realtime: {
@@ -705,6 +877,135 @@ export function createResources(transport: HttpTransport) {
         transport.post<{ link: WorkspaceLinkDto }>("/api/v1/graph/links", input),
       removeLink: (linkId: string) =>
         transport.delete<void>(`/api/v1/graph/links/${enc(linkId)}`),
+    },
+
+    calendar: {
+      workspace: (query: {
+        from: string;
+        to: string;
+        projectId?: string;
+        kind?: ItemKind;
+        priority?: Priority;
+        includeDone?: boolean;
+      }) =>
+        transport.get<CalendarResponseDto>(
+          `/api/v1/calendar${buildQuery({
+            from: query.from,
+            to: query.to,
+            projectId: query.projectId,
+            kind: query.kind,
+            priority: query.priority,
+            includeDone: query.includeDone === undefined ? undefined : String(query.includeDone),
+          })}`,
+        ),
+      project: (
+        projectId: string,
+        query: {
+          from: string;
+          to: string;
+          kind?: ItemKind;
+          priority?: Priority;
+          includeDone?: boolean;
+        },
+      ) =>
+        transport.get<CalendarResponseDto>(
+          `${projectBase(projectId)}/calendar${buildQuery({
+            from: query.from,
+            to: query.to,
+            kind: query.kind,
+            priority: query.priority,
+            includeDone: query.includeDone === undefined ? undefined : String(query.includeDone),
+          })}`,
+        ),
+    },
+
+    roadmaps: {
+      list: (
+        projectId: string,
+        query: {
+          q?: string;
+          type?: RoadmapType;
+          category?: string;
+          includeArchived?: boolean;
+        } = {},
+      ) =>
+        transport.get<RoadmapListResponseDto>(
+          `${projectBase(projectId)}/roadmaps${buildQuery({
+            q: query.q,
+            type: query.type,
+            category: query.category,
+            includeArchived: query.includeArchived ? "true" : undefined,
+          })}`,
+        ),
+      get: (projectId: string, roadmapId: string) =>
+        transport.get<RoadmapDetailDto>(
+          `${projectBase(projectId)}/roadmaps/${enc(roadmapId)}`,
+        ),
+      create: (
+        projectId: string,
+        input: {
+          name: string;
+          type: RoadmapType;
+          category?: string;
+          description?: string;
+          config?: RoadmapConfig;
+          autoRule?: RoadmapAutoRule | null;
+        },
+      ) =>
+        transport.post<{ roadmap: RoadmapDto }>(
+          `${projectBase(projectId)}/roadmaps`,
+          input,
+        ),
+      patch: (
+        projectId: string,
+        roadmapId: string,
+        input: {
+          name?: string;
+          type?: RoadmapType;
+          category?: string;
+          description?: string;
+          config?: RoadmapConfig;
+          autoRule?: RoadmapAutoRule | null;
+          rank?: number;
+        },
+      ) =>
+        transport.patch<{ roadmap: RoadmapDto }>(
+          `${projectBase(projectId)}/roadmaps/${enc(roadmapId)}`,
+          input,
+        ),
+      delete: (projectId: string, roadmapId: string) =>
+        transport.delete<void>(`${projectBase(projectId)}/roadmaps/${enc(roadmapId)}`),
+      addItems: (projectId: string, roadmapId: string, keys: string[]) =>
+        transport.post<{ added: number; skipped: number }>(
+          `${projectBase(projectId)}/roadmaps/${enc(roadmapId)}/items`,
+          { keys },
+        ),
+      removeItem: (projectId: string, roadmapId: string, key: string) =>
+        transport.delete<void>(
+          `${projectBase(projectId)}/roadmaps/${enc(roadmapId)}/items/${enc(key)}`,
+        ),
+      workspace: (
+        query: {
+          projectIds?: string[];
+          priority?: Priority;
+          kind?: ItemKind;
+          statusCategory?: StatusCategory;
+          q?: string;
+          onlyScheduled?: boolean;
+          includeDone?: boolean;
+        } = {},
+      ) =>
+        transport.get<WorkspaceRoadmapResponseDto>(
+          `/api/v1/roadmaps/workspace${buildQuery({
+            projectIds: query.projectIds?.length ? query.projectIds.join(",") : undefined,
+            priority: query.priority,
+            kind: query.kind,
+            statusCategory: query.statusCategory,
+            q: query.q,
+            onlyScheduled: query.onlyScheduled ? "true" : undefined,
+            includeDone: query.includeDone === undefined ? undefined : String(query.includeDone),
+          })}`,
+        ),
     },
   };
 }

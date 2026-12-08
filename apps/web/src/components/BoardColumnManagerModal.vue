@@ -175,6 +175,7 @@ async function createColumn(): Promise<void> {
             />
             <n-select
               v-model:value="editCategory"
+              :consistent-menu-width="false"
               size="small"
               :options="categoryOptions"
               style="width: 112px"
@@ -232,6 +233,7 @@ async function createColumn(): Promise<void> {
           />
           <n-select
             v-model:value="newCategory"
+            :consistent-menu-width="false"
             size="small"
             :options="categoryOptions"
             style="width: 112px"

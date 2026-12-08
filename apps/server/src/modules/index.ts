@@ -20,6 +20,10 @@ import { trashModule } from "./trash/index.js";
 import { dashboardModule } from "./dashboard/index.js";
 import { graphModule } from "./graph/index.js";
 import { recurringModule } from "./recurring/index.js";
+import { docsModule } from "./docs/index.js";
+import { notificationsModule } from "./notifications/index.js";
+import { calendarModule } from "./calendar/index.js";
+import { roadmapsModule } from "./roadmaps/index.js";
 import { exportModule } from "./export/index.js";
 import { githubSyncModule } from "./github-sync/index.js";
 import { gitModule } from "./git/index.js";
@@ -52,6 +56,10 @@ export const BUILTIN_SERVER_MODULES: readonly ServerModule[] = [
   dashboardModule,
   graphModule,
   recurringModule,
+  docsModule,
+  notificationsModule,
+  calendarModule,
+  roadmapsModule,
   exportModule,
   githubSyncModule,
   gitModule,

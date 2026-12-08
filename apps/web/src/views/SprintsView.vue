@@ -133,11 +133,18 @@ const burndownTableColumns = computed<DataTableColumns<Day>>(() => [
   },
 ]);
 
+let hasAutoExpanded = false;
+
 async function load(): Promise<void> {
   listLoading.value = true;
   listError.value = "";
   try {
     sprints.value = (await kbApi.sprints.list(pid.value)).sprints;
+    if (!hasAutoExpanded && !selected.value && sprints.value.length > 0) {
+      hasAutoExpanded = true;
+      const target = sprints.value.find((s) => s.status === "active") ?? sprints.value[0];
+      if (target) void expand(target.id);
+    }
   } catch (e) {
     listError.value = e instanceof Error ? e.message : "读取迭代失败";
   } finally {
@@ -267,7 +274,7 @@ useRealtime(pid.value, load);
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
+  <n-layout-content class="kb-page-fluid">
     <n-space vertical :size="16">
       <n-page-header title="迭代" subtitle="项目规划 · 管理迭代周期、目标与交付进度">
         <template #extra>

@@ -5,6 +5,7 @@ import { useRouter } from "vue-router";
 import { kbApi } from "../api";
 import type { DashboardItem, DashboardToday, Project } from "../api/types";
 import EmptyState from "../components/EmptyState.vue";
+import { renderOptionWithTooltip } from "../utils/selectHelpers";
 
 const router = useRouter();
 const message = useMessage();
@@ -22,6 +23,10 @@ const priorityType = (p: number): "error" | "warning" | "info" | "default" =>
 
 const projectOptions = computed(() =>
   projects.value.map((p) => ({ label: p.name, value: p.id })),
+);
+
+const selectedProjectLabel = computed(
+  () => projectOptions.value.find((opt) => opt.value === selectedProjectId.value)?.label ?? "",
 );
 
 const totalFocused = computed(() => {
@@ -100,7 +105,7 @@ async function load(refresh = false): Promise<void> {
 }
 
 function openItem(item: DashboardItem): void {
-  void router.push({ path: `/projects/${item.projectId}/board`, query: { item: item.key } });
+  void router.push({ path: `/projects/${item.projectId}/list`, query: { item: item.key } });
 }
 
 function statusOptionsFor(projectId: string): Array<{ label: string; value: string }> {
@@ -128,17 +133,20 @@ onMounted(() => {
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
+  <n-layout-content class="kb-page-fluid">
     <n-space vertical :size="16">
       <n-page-header title="今日聚焦" :subtitle="data ? `${data.date} · 聚合 ${data.summary.activeProjects} 个活跃项目` : '跨项目今日待办与高优聚焦工作台'">
         <template #extra>
           <n-flex align="center" :size="10" wrap>
             <n-select
               v-model:value="selectedProjectId"
+              :consistent-menu-width="false"
+              :render-option="renderOptionWithTooltip"
+              :title="selectedProjectLabel"
               size="small"
               clearable
               placeholder="全部活跃项目"
-              style="width: 180px"
+              style="width: 208px"
               data-testid="dashboard-project-filter"
               :options="projectOptions"
               @update:value="load(true)"
@@ -222,7 +230,11 @@ onMounted(() => {
         />
 
         <n-grid v-else cols="1 l:2" responsive="screen" :x-gap="16" :y-gap="16">
-          <n-grid-item v-for="section in sections" :key="section.id">
+          <n-grid-item
+            v-for="(section, idx) in sections"
+            :key="section.id"
+            :span="idx === sections.length - 1 && sections.length % 2 === 1 ? '1 l:2' : 1"
+          >
             <n-card size="small" :data-testid="`dashboard-section-${section.id}`" style="height: 100%">
               <template #header>
                 <n-flex align="center" :size="8">

@@ -218,7 +218,7 @@ onMounted(() => { void load(); });
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
+  <n-layout-content class="kb-page-fluid">
     <n-space vertical :size="16">
       <n-page-header title="全量备份与保险库" subtitle="工作区维护 · 一键打包全部项目、附件与全局关系数据">
         <template #extra>

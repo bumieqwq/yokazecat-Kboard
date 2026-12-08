@@ -22,6 +22,8 @@ interface NodeTableRow {
   label: string;
   nodeType: string;
   projectName: string;
+  moduleName: string;
+  scheduleText: string;
   statusText: string;
   archived: boolean;
   blocked: boolean;
@@ -45,35 +47,60 @@ const nodeById = computed(() => new Map(props.nodes.map((node) => [node.id, node
 
 function formatNodeLabel(node: GraphNode | null, fallback: string): string {
   if (!node) return fallback;
-  return node.nodeType === "project" ? `${node.name}（${node.keyPrefix}）` : `${node.key} · ${node.title}`;
+  if (node.nodeType === "project") return `${node.name}（${node.keyPrefix}）`;
+  if (node.nodeType === "doc") return `[文档] ${node.title}`;
+  return `${node.key} · ${node.title}`;
 }
 
 const rows = computed<NodeTableRow[]>(() =>
-  props.nodes.map((node) =>
-    node.nodeType === "project"
-      ? {
-          id: node.id,
-          label: `${node.name}（${node.keyPrefix}）`,
-          nodeType: "项目",
-          projectName: node.name,
-          statusText: node.archived ? "已归档" : "活跃",
-          archived: node.archived,
-          blocked: false,
-          degree: props.degreeById.get(node.id) ?? 0,
-          raw: node,
-        }
-      : {
-          id: node.id,
-          label: `${node.key} · ${node.title}`,
-          nodeType: `条目 (${node.kind})`,
-          projectName: node.projectName,
-          statusText: node.archived ? `${node.statusName} · 已归档` : node.statusName,
-          archived: node.archived,
-          blocked: props.blockedNodeIds.has(node.id),
-          degree: props.degreeById.get(node.id) ?? 0,
-          raw: node,
-        },
-  ),
+  props.nodes.map((node) => {
+    if (node.nodeType === "project") {
+      return {
+        id: node.id,
+        label: `${node.name}（${node.keyPrefix}）`,
+        nodeType: "项目",
+        projectName: node.name,
+        moduleName: "—",
+        scheduleText: "—",
+        statusText: node.archived ? "已归档" : "活跃",
+        archived: node.archived,
+        blocked: false,
+        degree: props.degreeById.get(node.id) ?? 0,
+        raw: node,
+      };
+    }
+    if (node.nodeType === "doc") {
+      return {
+        id: node.id,
+        label: `[${node.category.toUpperCase()}] ${node.title}`,
+        nodeType: "项目文档",
+        projectName: node.projectName,
+        moduleName: node.moduleName ?? "未归类",
+        scheduleText: "—",
+        statusText: node.archived ? "已归档" : node.pinned ? "置顶" : "正常",
+        archived: node.archived,
+        blocked: false,
+        degree: props.degreeById.get(node.id) ?? 0,
+        raw: node,
+      };
+    }
+    return {
+      id: node.id,
+      label: `${node.key} · ${node.title}`,
+      nodeType: `条目 (${node.kind})`,
+      projectName: node.projectName,
+      moduleName: node.moduleName ?? "未归类",
+      scheduleText:
+        node.startDate || node.dueDate
+          ? `${node.startDate ?? "—"} → ${node.dueDate ?? "—"}`
+          : "未排期",
+      statusText: node.archived ? `${node.statusName} · 已归档` : node.statusName,
+      archived: node.archived,
+      blocked: props.blockedNodeIds.has(node.id),
+      degree: props.degreeById.get(node.id) ?? 0,
+      raw: node,
+    };
+  }),
 );
 
 const edgeRows = computed<EdgeTableRow[]>(() =>
@@ -123,8 +150,10 @@ const nodeColumns: DataTableColumns<NodeTableRow> = [
     width: 120,
     render: (row) => h(NTag, { size: "small", bordered: false }, { default: () => row.nodeType }),
   },
-  { title: "所属项目", key: "projectName", width: 150, ellipsis: { tooltip: true } },
-  { title: "状态", key: "statusText", width: 140 },
+  { title: "所属项目", key: "projectName", width: 140, ellipsis: { tooltip: true } },
+  { title: "所属模块", key: "moduleName", width: 120, ellipsis: { tooltip: true } },
+  { title: "起止排期", key: "scheduleText", width: 168 },
+  { title: "状态", key: "statusText", width: 120 },
   { title: "关联边数", key: "degree", width: 96 },
 ];
 

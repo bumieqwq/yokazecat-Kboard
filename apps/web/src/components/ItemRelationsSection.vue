@@ -4,6 +4,7 @@ import { useMessage } from "naive-ui";
 import { kbApi } from "../api";
 import type { ExplicitItemRelationKind, ExplicitRelation, Project } from "../api/types";
 import KbIcon from "./KbIcon.vue";
+import { renderOptionWithTooltip } from "../utils/selectHelpers";
 
 type RelationFormKind = "blocks" | "blocked_by" | "relates_to" | "duplicates";
 
@@ -305,6 +306,7 @@ watch(targetProjectId, (pid) => {
         <n-flex :size="6" :wrap="false">
           <n-select
             v-model:value="formKind"
+            :consistent-menu-width="false"
             size="small"
             style="width: 118px; flex: 0 0 auto"
             :options="kindOptions"
@@ -313,6 +315,8 @@ watch(targetProjectId, (pid) => {
           <n-select
             v-if="projectOptions.length > 1"
             v-model:value="targetProjectId"
+            :consistent-menu-width="false"
+            :render-option="renderOptionWithTooltip"
             size="small"
             filterable
             style="flex: 1; min-width: 0"
@@ -324,6 +328,8 @@ watch(targetProjectId, (pid) => {
         <div class="inline-add" style="margin-top: 0">
           <n-select
             v-model:value="targetKey"
+            :consistent-menu-width="false"
+            :render-option="renderOptionWithTooltip"
             size="small"
             filterable
             clearable

@@ -10,6 +10,7 @@ export const dashboardModule: ServerModule = {
   version: APP_VERSION,
   category: "feature",
   dependsOn: ["core.projects", "core.items"],
+  mcpTools: ["kb_dashboard"],
   register(ctx) {
     const service = new DashboardService(
       ctx.kernel.registryRepo,

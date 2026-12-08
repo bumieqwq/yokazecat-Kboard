@@ -1,4 +1,5 @@
 import type {
+  GraphDocNodeDto,
   GraphEdgeDto,
   GraphItemNodeDto,
   GraphNodeDto,
@@ -13,6 +14,7 @@ import type { RegistryRepo } from "../repos/registry-repo.js";
 import type { ProjectStore } from "../repos/project-store.js";
 import type {
   GraphRepo,
+  GraphRepoDocRow,
   GraphRepoExplicitRelationRow,
   GraphRepoItemRow,
 } from "../repos/graph-repo.js";
@@ -31,6 +33,7 @@ interface CollectedProjectData {
   state: "active" | "archived";
   archived: boolean;
   gitRepoPath: string | null;
+  docs: GraphRepoDocRow[];
   items: GraphRepoItemRow[];
   references: Array<{ sourceKey: string; targetKey: string; archived: boolean }>;
   explicitRelations: GraphRepoExplicitRelationRow[];
@@ -54,6 +57,10 @@ export function projectNodeId(projectId: string): string {
 
 export function itemNodeId(projectId: string, key: string): string {
   return `item:${projectId}:${key}`;
+}
+
+export function docNodeId(projectId: string, docId: string): string {
+  return `doc:${projectId}:${docId}`;
 }
 
 /** 跨项目星图聚合服务：扇出项目库、构建节点/边集合、支持归档过滤与 5 秒短期缓存。 */
@@ -132,6 +139,9 @@ export class GraphService {
           sprints: snapshot.sprints,
           releases: snapshot.releases,
           labels: snapshot.labels,
+          modules: snapshot.modules,
+          roadmaps: snapshot.roadmaps,
+          docCount: snapshot.docs.filter((d) => !d.archived).length,
         };
 
         collected.push({
@@ -142,6 +152,7 @@ export class GraphService {
           state: projectArchived ? "archived" : "active",
           archived: projectArchived,
           gitRepoPath: opened.manifest.git.enabled ? normalizePath(opened.manifest.git.repoPath) : null,
+          docs: snapshot.docs,
           items: snapshot.items,
           references: snapshot.references,
           explicitRelations: snapshot.explicitRelations,
@@ -220,8 +231,13 @@ export class GraphService {
           priority: item.priority,
           sprintId: item.sprintId,
           releaseId: item.releaseId,
+          moduleId: item.moduleId,
+          moduleName: item.moduleName,
+          roadmapIds: item.roadmapIds,
+          linkedDocCount: item.linkedDocCount,
           labelIds: item.labelIds,
           parentKey: item.parentKey,
+          startDate: item.startDate,
           dueDate: item.dueDate,
           archived,
           updatedAt: item.updatedAt,
@@ -435,8 +451,55 @@ export class GraphService {
       }
     }
 
+    const allDocNodes: GraphDocNodeDto[] = [];
+    for (const project of collected) {
+      const pNodeId = projectNodeId(project.id);
+      const keySet = includedKeysByProject.get(project.id) ?? new Set<string>();
+      for (const doc of project.docs) {
+        const dNodeId = docNodeId(project.id, doc.id);
+        const archived = project.archived || doc.archived;
+        allDocNodes.push({
+          id: dNodeId,
+          nodeType: "doc",
+          projectId: project.id,
+          projectName: project.name,
+          projectColor: project.color,
+          docId: doc.id,
+          title: doc.title,
+          category: doc.category,
+          moduleId: doc.moduleId,
+          moduleName: doc.moduleName,
+          pinned: doc.pinned,
+          linkedItemCount: doc.linkedItemKeys.length,
+          archived,
+          updatedAt: doc.updatedAt,
+        });
+        addEdge({
+          id: `belongs:${dNodeId}`,
+          source: pNodeId,
+          target: dNodeId,
+          kind: "belongs_to",
+          projectId: project.id,
+          archived,
+          label: "项目文档",
+        });
+        for (const key of doc.linkedItemKeys) {
+          if (!keySet.has(key)) continue;
+          addEdge({
+            id: `doclink:${dNodeId}->${key}`,
+            source: dNodeId,
+            target: itemNodeId(project.id, key),
+            kind: "doc_link",
+            projectId: project.id,
+            archived,
+            label: "文档关联",
+          });
+        }
+      }
+    }
+
     const totalArchivedItems = collected.reduce((sum, p) => sum + p.archivedItemCount, 0);
-    const nodes: GraphNodeDto[] = [...projectNodes, ...allItemNodes];
+    const nodes: GraphNodeDto[] = [...projectNodes, ...allItemNodes, ...allDocNodes];
     const result: GraphResponseDto = {
       scope: projectIdFilter ? "project" : "workspace",
       projects: collected.map((p) => p.summary),
@@ -445,6 +508,7 @@ export class GraphService {
       stats: {
         projectCount: projectNodes.length,
         itemCount: allItemNodes.length,
+        docCount: allDocNodes.length,
         edgeCount: edges.length,
         archivedProjectCount,
         archivedItemCount: totalArchivedItems,
@@ -455,6 +519,191 @@ export class GraphService {
 
     this.cache.set(cacheKey, { at: nowMs, data: result });
     return result;
+  }
+
+  public getAuthorizedGraph(
+    query: GraphQuery,
+    allowedProjectIds: readonly string[] | "*",
+  ): GraphResponseDto {
+    const raw = this.getGraph(query);
+    if (allowedProjectIds === "*") return raw;
+    const allowed = new Set(allowedProjectIds);
+    const projects = raw.projects.filter((project) => allowed.has(project.id));
+    const nodes = raw.nodes.filter((node) => allowed.has(node.projectId));
+    const nodeIds = new Set(nodes.map((node) => node.id));
+    const edges = raw.edges.filter((edge) => nodeIds.has(edge.source) && nodeIds.has(edge.target));
+    const itemCount = nodes.filter((node) => node.nodeType === "item").length;
+    const projectCount = nodes.filter((node) => node.nodeType === "project").length;
+    return {
+      ...raw,
+      projects,
+      nodes,
+      edges,
+      stats: {
+        ...raw.stats,
+        projectCount,
+        itemCount,
+        edgeCount: edges.length,
+      },
+      warnings: raw.warnings.filter((warning) => allowed.has(warning.projectId)),
+    };
+  }
+
+  public analyzeBlockers(options: {
+    projectId?: string | undefined;
+    key?: string | undefined;
+    includeArchived?: boolean | undefined;
+    allowedProjectIds?: readonly string[] | "*" | undefined;
+  }): {
+    target: GraphNodeDto | null;
+    isBlocked: boolean;
+    upstreamBlockers: Array<{ depth: number; activeBlocker: boolean; edgeKind: string; node: GraphNodeDto }>;
+    downstreamImpacted: Array<{ depth: number; edgeKind: string; node: GraphNodeDto }>;
+    blockedNodes: Array<{ node: GraphNodeDto; blockers: GraphNodeDto[] }>;
+  } {
+    const graph = this.getAuthorizedGraph(
+      {
+        includeArchived: options.includeArchived ? "1" : "0",
+      },
+      options.allowedProjectIds ?? "*",
+    );
+
+    const nodeById = new Map<string, GraphNodeDto>(graph.nodes.map((node) => [node.id, node]));
+    const blockingEdges = graph.edges.filter(
+      (edge) => !edge.archived && (edge.kind === "blocks" || edge.kind === "project_depends"),
+    );
+
+    // 统一方向语义：
+    // - blocks: source 阻塞 target（source 是上游阻塞源，target 是被阻塞下游）
+    // - project_depends: source 依赖 target（target 是上游前置依赖，source 是下游依赖方）
+    const upstreamMap = new Map<string, Array<{ from: string; kind: string }>>();
+    const downstreamMap = new Map<string, Array<{ to: string; kind: string }>>();
+    const pushAdj = (
+      map: Map<string, Array<{ from: string; kind: string }>>,
+      key: string,
+      entry: { from: string; kind: string },
+    ) => {
+      const list = map.get(key);
+      if (list) list.push(entry);
+      else map.set(key, [entry]);
+    };
+    const pushDown = (
+      map: Map<string, Array<{ to: string; kind: string }>>,
+      key: string,
+      entry: { to: string; kind: string },
+    ) => {
+      const list = map.get(key);
+      if (list) list.push(entry);
+      else map.set(key, [entry]);
+    };
+
+    for (const edge of blockingEdges) {
+      const upstreamId = edge.kind === "project_depends" ? edge.target : edge.source;
+      const downstreamId = edge.kind === "project_depends" ? edge.source : edge.target;
+      pushAdj(upstreamMap, downstreamId, { from: upstreamId, kind: edge.kind });
+      pushDown(downstreamMap, upstreamId, { to: downstreamId, kind: edge.kind });
+    }
+
+    const isNodeUnfinished = (node: GraphNodeDto): boolean => {
+      if (node.archived) return false;
+      if (node.nodeType === "project") return node.openCount > 0;
+      if (node.nodeType === "doc") return false;
+      return node.statusCategory !== "completed" && node.statusCategory !== "canceled";
+    };
+
+    if (options.projectId && options.key) {
+      const targetId = itemNodeId(options.projectId, options.key);
+      const target = nodeById.get(targetId) ?? null;
+      if (!target) {
+        return {
+          target: null,
+          isBlocked: false,
+          upstreamBlockers: [],
+          downstreamImpacted: [],
+          blockedNodes: [],
+        };
+      }
+
+      const upstreamBlockers: Array<{
+        depth: number;
+        activeBlocker: boolean;
+        edgeKind: string;
+        node: GraphNodeDto;
+      }> = [];
+      const visitedUp = new Set<string>([targetId]);
+      const queueUp: Array<{ id: string; depth: number }> = [{ id: targetId, depth: 0 }];
+      while (queueUp.length > 0) {
+        const current = queueUp.shift()!;
+        for (const edge of upstreamMap.get(current.id) ?? []) {
+          if (visitedUp.has(edge.from)) continue;
+          visitedUp.add(edge.from);
+          const node = nodeById.get(edge.from);
+          if (!node) continue;
+          upstreamBlockers.push({
+            depth: current.depth + 1,
+            activeBlocker: isNodeUnfinished(node),
+            edgeKind: edge.kind,
+            node,
+          });
+          queueUp.push({ id: edge.from, depth: current.depth + 1 });
+        }
+      }
+
+      const downstreamImpacted: Array<{ depth: number; edgeKind: string; node: GraphNodeDto }> = [];
+      const visitedDown = new Set<string>([targetId]);
+      const queueDown: Array<{ id: string; depth: number }> = [{ id: targetId, depth: 0 }];
+      while (queueDown.length > 0) {
+        const current = queueDown.shift()!;
+        for (const edge of downstreamMap.get(current.id) ?? []) {
+          if (visitedDown.has(edge.to)) continue;
+          visitedDown.add(edge.to);
+          const node = nodeById.get(edge.to);
+          if (!node) continue;
+          downstreamImpacted.push({
+            depth: current.depth + 1,
+            edgeKind: edge.kind,
+            node,
+          });
+          queueDown.push({ id: edge.to, depth: current.depth + 1 });
+        }
+      }
+
+      const directActiveBlockers = (upstreamMap.get(targetId) ?? [])
+        .map((e) => nodeById.get(e.from))
+        .filter((n): n is GraphNodeDto => Boolean(n && isNodeUnfinished(n)));
+
+      return {
+        target,
+        isBlocked: !target.archived && directActiveBlockers.length > 0,
+        upstreamBlockers,
+        downstreamImpacted,
+        blockedNodes:
+          directActiveBlockers.length > 0
+            ? [{ node: target, blockers: directActiveBlockers }]
+            : [],
+      };
+    }
+
+    const blockedNodes: Array<{ node: GraphNodeDto; blockers: GraphNodeDto[] }> = [];
+    for (const node of graph.nodes) {
+      if (node.archived) continue;
+      if (options.projectId && node.projectId !== options.projectId) continue;
+      const blockers = (upstreamMap.get(node.id) ?? [])
+        .map((edge) => nodeById.get(edge.from))
+        .filter((candidate): candidate is GraphNodeDto => Boolean(candidate && isNodeUnfinished(candidate)));
+      if (blockers.length > 0) {
+        blockedNodes.push({ node, blockers });
+      }
+    }
+
+    const projectTarget = options.projectId ? (nodeById.get(projectNodeId(options.projectId)) ?? null) : null;
+    return {
+      target: projectTarget,
+      isBlocked: blockedNodes.length > 0,
+      upstreamBlockers: [],
+      downstreamImpacted: [],
+      blockedNodes,
+    };
   }
 }
 

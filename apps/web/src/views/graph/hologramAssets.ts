@@ -14,6 +14,8 @@ export class HologramAssetPool {
   public readonly projectGimbalGeo: THREE.BufferGeometry;
   public readonly projectPinGeo: THREE.BufferGeometry;
   public readonly reticleRingGeo: THREE.BufferGeometry;
+  public readonly hoverRingGeo: THREE.BufferGeometry;
+  public readonly hitSphereGeo: THREE.BufferGeometry;
   public readonly particlePulseGeo: THREE.BufferGeometry;
   public readonly itemShapes: Readonly<Record<ItemKind, ItemShapePair>>;
   public readonly astrolabeDialTexture: THREE.CanvasTexture;
@@ -31,6 +33,8 @@ export class HologramAssetPool {
     this.projectGimbalGeo = this.trackGeo(new THREE.RingGeometry(1.16, 1.21, 64));
     this.projectPinGeo = this.trackGeo(new THREE.ConeGeometry(0.14, 0.46, 4));
     this.reticleRingGeo = this.trackGeo(new THREE.RingGeometry(1.38, 1.5, 36));
+    this.hoverRingGeo = this.trackGeo(new THREE.RingGeometry(1.28, 1.4, 48));
+    this.hitSphereGeo = this.trackGeo(new THREE.SphereGeometry(1, 12, 10));
     // 与 1px 细线几乎等粗的极细锥形电波信号脉冲（前端 0.055 → 尾端 0.025，沿曲线切线滑行）
     this.particlePulseGeo = this.trackGeo(
       new THREE.CylinderGeometry(0.055, 0.025, 3.2, 5).rotateX(Math.PI / 2),

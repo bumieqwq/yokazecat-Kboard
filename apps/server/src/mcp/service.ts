@@ -1,22 +1,42 @@
 import {
   CreateItemRelationSchema,
   CreateWorkspaceLinkSchema,
+  DocCreateSchema,
+  DocListQuerySchema,
+  DocPatchSchema,
   DomainError,
   ITEM_KINDS,
+  ModuleCreateSchema,
+  ModulePatchSchema,
   PRIORITY_VALUES,
+  RecurringRuleCreateSchema,
+  RecurringRulePatchSchema,
+  RoadmapCreateSchema,
+  RoadmapItemsBatchSchema,
+  RoadmapListQuerySchema,
+  RoadmapPatchSchema,
   SearchQuerySchema,
   ViewQuerySchema,
+  WorkspaceRoadmapQuerySchema,
   type Priority,
 } from "@kboard/shared";
 import type { McpAuditRepo } from "../repos/mcp-audit-repo.js";
 import type { McpTokenService, VerifiedMcpToken } from "../services/mcp-token-service.js";
+import type { AgentChangeService } from "../services/agent-change-service.js";
+import type { DashboardService } from "../services/dashboard-service.js";
+import type { DocService } from "../services/doc-service.js";
+import type { RoadmapService } from "../services/roadmap-service.js";
+import type { GraphService } from "../services/graph-service.js";
 import type { ItemService } from "../services/item-service.js";
+import type { ModuleService } from "../services/module-service.js";
 import type { ProjectService } from "../services/project-service.js";
 import type { CollaborationService } from "../services/collaboration-service.js";
+import type { RecurringService } from "../services/recurring-service.js";
 import type { SearchService } from "../services/search-service.js";
 import type { SprintService } from "../services/sprint-service.js";
 import type { ReleaseService } from "../services/release-service.js";
 import type { M5Service } from "../services/m5-service.js";
+import type { TrashService } from "../services/trash-service.js";
 import type { ViewService } from "../services/view-service.js";
 import type { ReportService } from "../services/report-service.js";
 import type { Actor } from "../types/actor.js";
@@ -25,10 +45,17 @@ import type { RelationService } from "../services/relation-service.js";
 import { MCP_AVAILABLE_ACTIONS, MCP_TOOLS, type McpToolName } from "./tools.js";
 
 export interface McpServices {
-  projects: ProjectService; items: ItemService; collaboration: CollaborationService; search: SearchService;
+  projects: ProjectService; items: ItemService; modules?: ModuleService | undefined; collaboration: CollaborationService; search: SearchService;
   sprints?: SprintService | undefined; releases?: ReleaseService | undefined; m5?: M5Service | undefined; views: ViewService;
   fields?: FieldService | undefined;
   relations?: RelationService | undefined;
+  graph?: GraphService | undefined;
+  dashboard?: DashboardService | undefined;
+  recurring?: RecurringService | undefined;
+  docs?: DocService | undefined;
+  roadmaps?: RoadmapService | undefined;
+  trash?: TrashService | undefined;
+  agentChanges?: AgentChangeService | undefined;
   backups?: {
     list(projectId: string): Promise<unknown>;
     export(projectId: string): Promise<unknown>;
@@ -76,7 +103,7 @@ export class McpToolService {
           : this.services.projects.list().filter((project) => token?.projects === "*" || !token || token.projects.includes(project.id));
         ok = true; return { projects: projects.map((project) => ({ project, statuses: ["backlog", "unstarted", "started", "completed", "canceled"], currentIteration: this.services.sprints?.list(project.id).find((sprint) => sprint.status === "active") ?? null })) };
       }
-      if (tool === "kb_schema") { ok = true; return { fields: ["title", "body", "kind", "statusId", "priority", "severity", "sprintId", "releaseId"], enums: { kind: ITEM_KINDS, priority: PRIORITY_VALUES, severity: [1, 2, 3, 4] } }; }
+      if (tool === "kb_schema") { ok = true; return { fields: ["title", "body", "kind", "statusId", "priority", "severity", "startDate", "dueDate", "sprintId", "releaseId", "moduleId"], enums: { kind: ITEM_KINDS, priority: PRIORITY_VALUES, severity: [1, 2, 3, 4] } }; }
       if (tool === "kb_project") {
         if (action === "list") { ok = true; return this.services.projects.list().filter((project) => token?.projects === "*" || !token || token.projects.includes(project.id)); }
         if (action === "get") { const result = await this.services.projects.get(required(input.projectId, "projectId")); ok = true; return result; }
@@ -111,6 +138,14 @@ export class McpToolService {
                 : "task";
           const priority = optionalPriority(input.priority);
           const severity = optionalSeverity(input.severity);
+          const rawStartDate =
+            input.startDate !== undefined
+              ? input.startDate
+              : (input.start_date as string | null | undefined);
+          const rawDueDate =
+            input.dueDate !== undefined
+              ? input.dueDate
+              : (input.due_date as string | null | undefined);
           const result = this.services.items.create(
             pid,
             {
@@ -118,10 +153,13 @@ export class McpToolService {
               kind: itemKind,
               statusId: input.statusId,
               ...(input.body !== undefined ? { body: input.body } : {}),
+              ...(rawStartDate !== undefined ? { startDate: rawStartDate } : {}),
+              ...(rawDueDate !== undefined ? { dueDate: rawDueDate } : {}),
               ...(priority !== undefined ? { priority } : {}),
               ...(severity !== undefined && severity !== null ? { severity } : {}),
               ...(input.sprintId !== undefined ? { sprintId: input.sprintId } : {}),
               ...(input.releaseId !== undefined ? { releaseId: input.releaseId } : {}),
+              ...(input.moduleId !== undefined ? { moduleId: input.moduleId as string | null } : {}),
               ...(input.estimatePts !== undefined ? { estimatePts: input.estimatePts } : {}),
               ...(input.parentKey !== undefined ? { parentKey: input.parentKey } : {}),
             },
@@ -132,6 +170,14 @@ export class McpToolService {
         if (action === "update") {
           const priority = optionalPriority(input.priority);
           const severity = optionalSeverity(input.severity);
+          const rawStartDate =
+            input.startDate !== undefined
+              ? input.startDate
+              : (input.start_date as string | null | undefined);
+          const rawDueDate =
+            input.dueDate !== undefined
+              ? input.dueDate
+              : (input.due_date as string | null | undefined);
           const result = this.services.items.patch(
             pid,
             required(input.key, "key"),
@@ -141,10 +187,12 @@ export class McpToolService {
               ...(input.body !== undefined ? { body: input.body } : {}),
               ...(priority !== undefined ? { priority } : {}),
               ...(severity !== undefined ? { severity } : {}),
-              ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}),
+              ...(rawStartDate !== undefined ? { startDate: rawStartDate } : {}),
+              ...(rawDueDate !== undefined ? { dueDate: rawDueDate } : {}),
               ...(input.estimatePts !== undefined ? { estimatePts: input.estimatePts } : {}),
               ...(input.sprintId !== undefined ? { sprintId: input.sprintId } : {}),
               ...(input.releaseId !== undefined ? { releaseId: input.releaseId } : {}),
+              ...(input.moduleId !== undefined ? { moduleId: input.moduleId as string | null } : {}),
             },
             actor,
           );
@@ -154,9 +202,15 @@ export class McpToolService {
         if (action === "move") { const result = this.services.items.move(pid, required(input.key, "key"), { statusId: required(input.statusId, "statusId") }, actor); ok = true; return result; }
         if (action === "archive") { this.services.items.archive(pid, required(input.key, "key"), actor); ok = true; return { archived: true }; }
         if (action === "list") { ok = true; return this.services.items.list(pid); }
-        if (action === "set_sprint" || action === "set_release") {
+        if (action === "set_sprint" || action === "set_release" || action === "set_module") {
           const key = required(input.key, "key"); const current = this.services.items.get(pid, key);
-          const result = this.services.items.patch(pid, key, { version: current.version, ...(action === "set_sprint" ? { sprintId: input.sprintId ?? null } : { releaseId: input.releaseId ?? null }) }, actor);
+          const patchField =
+            action === "set_sprint"
+              ? { sprintId: input.sprintId ?? null }
+              : action === "set_release"
+                ? { releaseId: input.releaseId ?? null }
+                : { moduleId: (input.moduleId as string | null | undefined) ?? null };
+          const result = this.services.items.patch(pid, key, { version: current.version, ...patchField }, actor);
           ok = true; return result;
         }
         if (action === "set_parent") {
@@ -179,10 +233,10 @@ export class McpToolService {
         }
       }
       if (tool === "kb_search" && action === "search") {
-        const pid = required(projectId, "projectId");
         const rawQuery: Record<string, unknown> = {
           ...(input.filters ?? {}),
           ...(input.query !== undefined ? { q: input.query } : {}),
+          ...(typeof input.limit === "number" ? { limit: input.limit } : {}),
         };
         if (rawQuery.includeArchived === true) rawQuery.includeArchived = "true";
         if (rawQuery.includeArchived === false) rawQuery.includeArchived = "false";
@@ -192,8 +246,16 @@ export class McpToolService {
             field: parsed.error.issues[0]?.path.join(".") || "filters",
           });
         }
+        if (input.scope === "workspace" || !projectId) {
+          const allowedProjects = this.services.projects
+            .list()
+            .filter((project) => project.state === "active" && (!token || token.projects === "*" || token.projects.includes(project.id)))
+            .map((project) => ({ id: project.id, name: project.name }));
+          ok = true;
+          return this.services.search.searchWorkspace(allowedProjects, parsed.data);
+        }
         ok = true;
-        return this.services.search.search(pid, parsed.data);
+        return this.services.search.search(projectId, parsed.data);
       }
       if (tool === "kb_comment") {
         const pid = required(projectId, "projectId"); const key = required(input.key, "key"); const actor = token ? { type: "agent" as const, id: token.name, tokenId: token.tokenId } : { type: "user" as const };
@@ -232,9 +294,41 @@ export class McpToolService {
         if (action === "changelog") { ok = true; return this.services.releases.changelog(pid, required(input.id, "id")); }
       }
       if (tool === "kb_planning") {
-        if (!this.services.m5) throw new DomainError("MODULE_DISABLED", "里程碑模块未启用", { field: "tool" });
         const pid = required(projectId, "projectId");
         const actor: Actor = token ? { type: "agent", id: token.name, tokenId: token.tokenId } : { type: "user" };
+        if (action?.startsWith("module.")) {
+          if (!this.services.modules) throw new DomainError("MODULE_DISABLED", "功能模块服务不可用", { field: "tool" });
+          if (action === "module.list") { ok = true; return this.services.modules.list(pid); }
+          if (action === "module.create") {
+            const parsed = ModuleCreateSchema.safeParse({
+              name: input.name,
+              ...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
+              ...(typeof input.description === "string" ? { description: input.description } : {}),
+            });
+            if (!parsed.success) throw new DomainError("VALIDATION_FAILED", "模块参数无效", { field: parsed.error.issues[0]?.path.join(".") || "name" });
+            const created = this.services.modules.create(pid, parsed.data);
+            target = created.id; ok = true; return { module: created };
+          }
+          if (action === "module.update") {
+            const id = required(input.id, "id");
+            const parsed = ModulePatchSchema.safeParse({
+              ...(input.name !== undefined ? { name: input.name } : {}),
+              ...(input.parentId !== undefined ? { parentId: input.parentId } : {}),
+              ...(typeof input.description === "string" ? { description: input.description } : {}),
+              ...(typeof input.beforeId === "string" ? { beforeId: input.beforeId } : {}),
+              ...(typeof input.afterId === "string" ? { afterId: input.afterId } : {}),
+            });
+            if (!parsed.success) throw new DomainError("VALIDATION_FAILED", "模块更新参数无效", { field: parsed.error.issues[0]?.path.join(".") || "id" });
+            const updated = this.services.modules.patch(pid, id, parsed.data);
+            target = id; ok = true; return { module: updated };
+          }
+          if (action === "module.delete") {
+            const id = required(input.id, "id");
+            this.services.modules.delete(pid, id);
+            target = id; ok = true; return { deleted: true, id };
+          }
+        }
+        if (!this.services.m5) throw new DomainError("MODULE_DISABLED", "里程碑模块未启用", { field: "tool" });
         if (action === "milestone.list") { ok = true; return this.services.m5.milestones(pid); }
         if (action === "milestone.create") { ok = true; return this.services.m5.createMilestone(pid, { name: required(input.name, "name"), ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}), ...(input.releaseId !== undefined ? { releaseId: input.releaseId } : {}) }, actor); }
         if (action === "milestone.update") { ok = true; return this.services.m5.patchMilestone(pid, required(input.id, "id"), { ...(input.name !== undefined ? { name: input.name } : {}), ...(input.dueDate !== undefined ? { dueDate: input.dueDate } : {}), ...(input.releaseId !== undefined ? { releaseId: input.releaseId } : {}), ...(input.status !== undefined ? { status: input.status as "planned" | "reached" } : {}) }, actor); }
@@ -258,7 +352,259 @@ export class McpToolService {
         if (action === "update") { ok = true; return this.services.views.patch(pid, required(input.id, "id"), { ...(input.name ? { name: input.name } : {}), ...(input.filters ? { query: ViewQuerySchema.parse(input.filters) } : {}) }); }
         if (action === "delete") { this.services.views.delete(pid, required(input.id, "id")); ok = true; return { deleted: true }; }
       }
-      if (tool === "kb_activity" && action === "list") { ok = true; return this.services.collaboration.projectActivity(required(projectId, "projectId"), 100); }
+      if (tool === "kb_activity") {
+        if (action === "list") {
+          ok = true;
+          return this.services.collaboration.projectActivity(required(projectId, "projectId"), typeof input.limit === "number" ? Math.max(1, Math.min(200, input.limit)) : 100);
+        }
+        if (action === "changes" && this.services.agentChanges) {
+          const limit = typeof input.limit === "number" ? Math.max(1, Math.min(200, input.limit)) : 50;
+          const rows = this.services.agentChanges.list({
+            ...(projectId ? { projectId } : {}),
+            limit,
+          });
+          const filtered = rows.filter((entry) => !token || token.projects === "*" || token.projects.includes(entry.projectId));
+          ok = true;
+          return { changes: filtered };
+        }
+        if (action === "undo" && this.services.agentChanges) {
+          const pid = required(projectId, "projectId");
+          const candidates = this.services.agentChanges.list({ projectId: pid, limit: 200 });
+          const chosen = input.id
+            ? candidates.find((entry) => entry.id === input.id)
+            : input.key
+              ? candidates.find((entry) => entry.itemKey === input.key && entry.rolledBackAt === null)
+              : undefined;
+          if (!chosen) {
+            throw new DomainError("AGENT_CHANGE_NOT_FOUND", "未找到可回滚的 Agent 变更快照", {
+              field: input.id ? "id" : "key",
+              suggestion: "可先调用 kb_activity changes 查询可回滚的变更 ID",
+            });
+          }
+          target = chosen.id;
+          if (input.dry_run === true) {
+            ok = true;
+            return {
+              dry_run: true,
+              change: chosen,
+              willRollbackTo: chosen.before,
+            };
+          }
+          const result = this.services.agentChanges.rollback(pid, chosen.id);
+          ok = true;
+          return { dry_run: false, ...result };
+        }
+      }
+      if (tool === "kb_graph" && this.services.graph) {
+        const allowedProjects = !token || token.projects === "*" ? ("*" as const) : token.projects;
+        if (action === "get") {
+          const result = this.services.graph.getAuthorizedGraph(
+            {
+              ...(projectId ? { projectId } : {}),
+              includeArchived: input.includeArchived === true ? "1" : "0",
+            },
+            allowedProjects,
+          );
+          ok = true;
+          return result;
+        }
+        if (action === "blockers") {
+          const result = this.services.graph.analyzeBlockers({
+            ...(projectId ? { projectId } : {}),
+            ...(typeof input.key === "string" ? { key: input.key } : {}),
+            includeArchived: input.includeArchived === true,
+            allowedProjectIds: allowedProjects,
+          });
+          ok = true;
+          return result;
+        }
+      }
+      if (tool === "kb_dashboard" && this.services.dashboard) {
+        if (action === "today") {
+          const allowedProjects = !token || token.projects === "*" ? ("*" as const) : token.projects;
+          const limit = typeof input.limit === "number" ? Math.max(1, Math.min(200, input.limit)) : 50;
+          const result = this.services.dashboard.today(
+            {
+              ...(projectId ? { projectId } : {}),
+              limit,
+              refresh: "1",
+            },
+            allowedProjects,
+          );
+          ok = true;
+          return result;
+        }
+      }
+      if (tool === "kb_recurring" && this.services.recurring) {
+        const pid = required(projectId, "projectId");
+        if (action === "list") {
+          ok = true;
+          return { rules: this.services.recurring.list(pid) };
+        }
+        if (action === "get") {
+          const id = required(input.id, "id");
+          target = id;
+          ok = true;
+          return { rule: this.services.recurring.get(pid, id) };
+        }
+        if (action === "create") {
+          const rawCreate: Record<string, unknown> = {
+            name: input.name,
+            frequency: input.frequency,
+            titleTemplate: input.titleTemplate ?? input.title,
+            ...(typeof input.enabled === "boolean" ? { enabled: input.enabled } : {}),
+            ...(typeof input.intervalValue === "number"
+              ? { intervalValue: input.intervalValue }
+              : typeof input.interval === "number"
+                ? { intervalValue: input.interval }
+                : {}),
+            ...(input.dayOfWeek !== undefined ? { dayOfWeek: input.dayOfWeek } : {}),
+            ...(input.dayOfMonth !== undefined ? { dayOfMonth: input.dayOfMonth } : {}),
+            ...(input.nextRunAt !== undefined ? { nextRunAt: input.nextRunAt } : {}),
+            ...(input.sourceItemKey !== undefined ? { sourceItemKey: input.sourceItemKey } : {}),
+            ...(input.defaultKind !== undefined
+              ? { kind: input.defaultKind }
+              : input.kind !== undefined
+                ? { kind: input.kind }
+                : {}),
+            ...(input.defaultStatusId !== undefined
+              ? { statusId: input.defaultStatusId }
+              : input.statusId !== undefined
+                ? { statusId: input.statusId }
+                : {}),
+            ...(input.defaultPriority !== undefined
+              ? { priority: input.defaultPriority }
+              : input.priority !== undefined
+                ? { priority: input.priority }
+                : {}),
+            ...(input.defaultBody !== undefined
+              ? { body: input.defaultBody }
+              : input.body !== undefined
+                ? { body: input.body }
+                : {}),
+            ...(Array.isArray(input.checklist) ? { checklist: input.checklist } : {}),
+          };
+          const parsed = RecurringRuleCreateSchema.safeParse(rawCreate);
+          if (!parsed.success) {
+            throw new DomainError("VALIDATION_FAILED", "周期任务规则参数无效", {
+              field: parsed.error.issues[0]?.path.join(".") || "name",
+            });
+          }
+          const rule = this.services.recurring.create(pid, parsed.data);
+          target = rule.id;
+          ok = true;
+          return { rule };
+        }
+        if (action === "update") {
+          const id = required(input.id, "id");
+          const rawPatch: Record<string, unknown> = {
+            ...(input.name !== undefined ? { name: input.name } : {}),
+            ...(typeof input.enabled === "boolean" ? { enabled: input.enabled } : {}),
+            ...(input.frequency !== undefined ? { frequency: input.frequency } : {}),
+            ...(typeof input.intervalValue === "number"
+              ? { intervalValue: input.intervalValue }
+              : typeof input.interval === "number"
+                ? { intervalValue: input.interval }
+                : {}),
+            ...(input.dayOfWeek !== undefined ? { dayOfWeek: input.dayOfWeek } : {}),
+            ...(input.dayOfMonth !== undefined ? { dayOfMonth: input.dayOfMonth } : {}),
+            ...(input.nextRunAt !== undefined ? { nextRunAt: input.nextRunAt } : {}),
+            ...(input.sourceItemKey !== undefined ? { sourceItemKey: input.sourceItemKey } : {}),
+            ...(input.titleTemplate !== undefined ? { titleTemplate: input.titleTemplate } : {}),
+            ...(input.defaultKind !== undefined
+              ? { kind: input.defaultKind }
+              : input.kind !== undefined
+                ? { kind: input.kind }
+                : {}),
+            ...(input.defaultStatusId !== undefined
+              ? { statusId: input.defaultStatusId }
+              : input.statusId !== undefined
+                ? { statusId: input.statusId }
+                : {}),
+            ...(input.defaultPriority !== undefined
+              ? { priority: input.defaultPriority }
+              : input.priority !== undefined
+                ? { priority: input.priority }
+                : {}),
+            ...(input.defaultBody !== undefined
+              ? { body: input.defaultBody }
+              : input.body !== undefined
+                ? { body: input.body }
+                : {}),
+            ...(Array.isArray(input.checklist) ? { checklist: input.checklist } : {}),
+          };
+          const parsed = RecurringRulePatchSchema.safeParse(rawPatch);
+          if (!parsed.success) {
+            throw new DomainError("VALIDATION_FAILED", "周期任务更新参数无效", {
+              field: parsed.error.issues[0]?.path.join(".") || "id",
+            });
+          }
+          const rule = this.services.recurring.patch(pid, id, parsed.data);
+          target = id;
+          ok = true;
+          return { rule };
+        }
+        if (action === "delete") {
+          const id = required(input.id, "id");
+          this.services.recurring.delete(pid, id);
+          target = id;
+          ok = true;
+          return { deleted: true, id };
+        }
+        if (action === "run_now") {
+          const id = required(input.id, "id");
+          const result = this.services.recurring.runNow(pid, id);
+          target = result.item.key;
+          ok = true;
+          return result;
+        }
+      }
+      if (tool === "kb_trash" && this.services.trash) {
+        const pid = required(projectId, "projectId");
+        const actor: Actor = token ? { type: "agent", id: token.name, tokenId: token.tokenId } : { type: "user" };
+        if (action === "list") {
+          ok = true;
+          return { items: this.services.trash.list(pid) };
+        }
+        if (action === "restore") {
+          const key = required(input.key, "key");
+          const restored = this.services.trash.restore(pid, key, actor);
+          target = restored.key;
+          ok = true;
+          return { restored };
+        }
+        if (action === "purge") {
+          if (token?.scope !== "admin") {
+            throw new DomainError("FORBIDDEN_SCOPE", "彻底删除回收站条目要求 admin 令牌", { field: "scope" });
+          }
+          const key = required(input.key, "key");
+          const existing = this.services.trash.list(pid).find((item) => item.key === key);
+          if (!existing) {
+            throw new DomainError("ITEM_NOT_FOUND", "回收站中未找到该条目", { field: "key" });
+          }
+          target = key;
+          if (input.dry_run !== false) {
+            ok = true;
+            return { dry_run: true, key, title: existing.title };
+          }
+          await this.services.trash.purge(pid, key);
+          ok = true;
+          return { dry_run: false, purged: true, key };
+        }
+        if (action === "empty") {
+          if (token?.scope !== "admin") {
+            throw new DomainError("FORBIDDEN_SCOPE", "清空回收站要求 admin 令牌", { field: "scope" });
+          }
+          const list = this.services.trash.list(pid);
+          if (input.dry_run !== false) {
+            ok = true;
+            return { dry_run: true, count: list.length, keys: list.map((item) => item.key) };
+          }
+          const result = await this.services.trash.empty(pid);
+          ok = true;
+          return { dry_run: false, ...result };
+        }
+      }
       if (tool === "kb_link" && this.services.relations) {
         const actor = token ? { type: "agent" as const, id: token.name, tokenId: token.tokenId } : { type: "user" as const };
         if (action === "list") {
@@ -432,6 +778,220 @@ export class McpToolService {
         if (action === "commits") { ok = true; return this.services.git.commits(pid, required(input.key, "key")); }
         if (action === "status") { const result = await this.services.git.status(pid); ok = true; return result; }
       }
+      if (tool === "kb_doc") {
+        if (!this.services.docs) {
+          throw new DomainError("MODULE_DISABLED", "项目文档模块未启用", { field: "tool" });
+        }
+        const pid = required(projectId, "projectId");
+        if (action === "list" || action === "search") {
+          const rawQuery: Record<string, unknown> = {
+            ...(action === "search" ? { q: required(input.query ?? (typeof input.q === "string" ? input.q : undefined), "query") } : {}),
+            ...(action === "list" && typeof input.query === "string" && input.query.trim() ? { q: input.query.trim() } : {}),
+            ...(typeof input.category === "string" ? { category: input.category } : {}),
+            ...(typeof input.moduleId === "string" ? { moduleId: input.moduleId } : {}),
+            ...(typeof input.pinned === "boolean" ? { pinned: input.pinned ? "true" : "false" } : {}),
+            ...(typeof input.includeArchived === "boolean" ? { includeArchived: input.includeArchived ? "true" : "false" } : {}),
+            ...(typeof input.limit === "number" ? { limit: input.limit } : {}),
+          };
+          const parsed = DocListQuerySchema.safeParse(rawQuery);
+          if (!parsed.success) {
+            throw new DomainError("VALIDATION_FAILED", "文档查询参数无效", {
+              field: parsed.error.issues[0]?.path.join(".") || "query",
+            });
+          }
+          ok = true;
+          return this.services.docs.list(pid, parsed.data);
+        }
+        if (action === "get") {
+          const id = required(input.id, "id");
+          target = id;
+          ok = true;
+          return { doc: this.services.docs.get(pid, id) };
+        }
+        if (action === "create") {
+          const parsed = DocCreateSchema.safeParse({
+            title: input.title,
+            ...(input.category !== undefined ? { category: input.category } : {}),
+            ...(input.moduleId !== undefined ? { moduleId: input.moduleId } : {}),
+            ...(input.body !== undefined ? { body: input.body } : {}),
+            ...(input.pinned !== undefined ? { pinned: input.pinned } : {}),
+          });
+          if (!parsed.success) {
+            throw new DomainError("VALIDATION_FAILED", "文档创建参数无效", {
+              field: parsed.error.issues[0]?.path.join(".") || "title",
+            });
+          }
+          const created = this.services.docs.create(pid, parsed.data);
+          target = created.id;
+          ok = true;
+          return { doc: created };
+        }
+        if (action === "update") {
+          const id = required(input.id, "id");
+          const currentVersion =
+            typeof input.version === "number"
+              ? input.version
+              : this.services.docs.get(pid, id).version;
+          const parsed = DocPatchSchema.safeParse({
+            version: currentVersion,
+            ...(input.title !== undefined ? { title: input.title } : {}),
+            ...(input.category !== undefined ? { category: input.category } : {}),
+            ...(input.moduleId !== undefined ? { moduleId: input.moduleId } : {}),
+            ...(input.body !== undefined ? { body: input.body } : {}),
+            ...(input.pinned !== undefined ? { pinned: input.pinned } : {}),
+          });
+          if (!parsed.success) {
+            throw new DomainError("VALIDATION_FAILED", "文档更新参数无效", {
+              field: parsed.error.issues[0]?.path.join(".") || "id",
+            });
+          }
+          const updated = this.services.docs.patch(pid, id, parsed.data);
+          target = id;
+          ok = true;
+          return { doc: updated };
+        }
+        if (action === "archive") {
+          const id = required(input.id, "id");
+          target = id;
+          ok = true;
+          return { doc: this.services.docs.archive(pid, id) };
+        }
+        if (action === "restore") {
+          const id = required(input.id, "id");
+          target = id;
+          ok = true;
+          return { doc: this.services.docs.restore(pid, id) };
+        }
+      }
+      if (tool === "kb_roadmap") {
+        if (!this.services.roadmaps) {
+          throw new DomainError("MODULE_DISABLED", "多路线图模块未启用", { field: "tool" });
+        }
+        if (action === "workspace") {
+          const allowedProjects =
+            token && token.projects !== "*"
+              ? token.projects
+              : Array.isArray(input.projectIds)
+                ? (input.projectIds as string[])
+                : typeof input.projectIds === "string"
+                  ? input.projectIds.split(",").map((entry) => entry.trim()).filter(Boolean)
+                  : undefined;
+          const rawWsQuery: Record<string, unknown> = {
+            ...(allowedProjects && allowedProjects.length > 0 ? { projectIds: allowedProjects.join(",") } : {}),
+            ...(typeof input.priority === "number" ? { priority: input.priority } : {}),
+            ...(typeof input.kind === "string" ? { kind: input.kind } : {}),
+            ...(typeof input.statusCategory === "string" ? { statusCategory: input.statusCategory } : {}),
+            ...(typeof input.query === "string" && input.query.trim() ? { q: input.query.trim() } : {}),
+            ...(typeof input.onlyScheduled === "boolean" ? { onlyScheduled: input.onlyScheduled ? "true" : "false" } : {}),
+            ...(typeof input.includeDone === "boolean" ? { includeDone: input.includeDone ? "true" : "false" } : {}),
+          };
+          const parsed = WorkspaceRoadmapQuerySchema.safeParse(rawWsQuery);
+          if (!parsed.success) {
+            throw new DomainError("VALIDATION_FAILED", "跨项目路线图查询参数无效", {
+              field: parsed.error.issues[0]?.path.join(".") || "query",
+            });
+          }
+          ok = true;
+          return this.services.roadmaps.getWorkspaceRoadmap(parsed.data);
+        }
+        const pid = required(projectId, "projectId");
+        if (action === "list") {
+          const parsed = RoadmapListQuerySchema.safeParse({
+            ...(typeof input.query === "string" && input.query.trim() ? { q: input.query.trim() } : {}),
+            ...(typeof input.type === "string" ? { type: input.type } : {}),
+            ...(typeof input.category === "string" ? { category: input.category } : {}),
+            ...(typeof input.includeArchived === "boolean" ? { includeArchived: input.includeArchived ? "true" : "false" } : {}),
+          });
+          if (!parsed.success) {
+            throw new DomainError("VALIDATION_FAILED", "路线图列表查询参数无效", {
+              field: parsed.error.issues[0]?.path.join(".") || "query",
+            });
+          }
+          ok = true;
+          return this.services.roadmaps.list(pid, parsed.data);
+        }
+        if (action === "get") {
+          const id = required(input.id, "id");
+          target = id;
+          ok = true;
+          return this.services.roadmaps.get(pid, id);
+        }
+        if (action === "create") {
+          const parsed = RoadmapCreateSchema.safeParse({
+            name: input.name,
+            type: input.type ?? "board",
+            ...(input.category !== undefined ? { category: input.category } : {}),
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            ...(input.config !== undefined ? { config: input.config } : {}),
+            ...(input.autoRule !== undefined ? { autoRule: input.autoRule } : {}),
+          });
+          if (!parsed.success) {
+            throw new DomainError("VALIDATION_FAILED", "路线图创建参数无效", {
+              field: parsed.error.issues[0]?.path.join(".") || "name",
+            });
+          }
+          const created = this.services.roadmaps.create(pid, parsed.data);
+          target = created.id;
+          ok = true;
+          return { roadmap: created };
+        }
+        if (action === "update") {
+          const id = required(input.id, "id");
+          const parsed = RoadmapPatchSchema.safeParse({
+            ...(input.name !== undefined ? { name: input.name } : {}),
+            ...(input.type !== undefined ? { type: input.type } : {}),
+            ...(input.category !== undefined ? { category: input.category } : {}),
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            ...(input.config !== undefined ? { config: input.config } : {}),
+            ...(input.autoRule !== undefined ? { autoRule: input.autoRule } : {}),
+            ...(input.rank !== undefined ? { rank: input.rank } : {}),
+          });
+          if (!parsed.success) {
+            throw new DomainError("VALIDATION_FAILED", "路线图更新参数无效", {
+              field: parsed.error.issues[0]?.path.join(".") || "id",
+            });
+          }
+          const updated = this.services.roadmaps.patch(pid, id, parsed.data);
+          target = id;
+          ok = true;
+          return { roadmap: updated };
+        }
+        if (action === "delete") {
+          const id = required(input.id, "id");
+          this.services.roadmaps.delete(pid, id);
+          target = id;
+          ok = true;
+          return { deleted: true, id };
+        }
+        if (action === "add_items") {
+          const id = required(input.id, "id");
+          const parsed = RoadmapItemsBatchSchema.safeParse({ keys: input.keys });
+          if (!parsed.success) {
+            throw new DomainError("VALIDATION_FAILED", "工作项 keys 列表无效", { field: "keys" });
+          }
+          target = id;
+          ok = true;
+          return this.services.roadmaps.addItems(pid, id, parsed.data.keys);
+        }
+        if (action === "remove_items") {
+          const id = required(input.id, "id");
+          const keys =
+            Array.isArray(input.keys) && input.keys.length > 0
+              ? input.keys
+              : input.key
+                ? [input.key]
+                : [];
+          if (keys.length === 0) {
+            throw new DomainError("VALIDATION_FAILED", "请提供 key 或 keys", { field: "keys" });
+          }
+          for (const itemKey of keys) {
+            this.services.roadmaps.removeItem(pid, id, itemKey);
+          }
+          target = id;
+          ok = true;
+          return { removed: keys.length, keys };
+        }
+      }
       if (tool === "kb_metrics") {
         const pid = required(projectId, "projectId");
         if (action === "velocity" && this.services.m5) { ok = true; return this.services.m5.velocity(pid); }
@@ -482,4 +1042,4 @@ function redactAuditValue(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !/body|token|path|secret|authorization|changes|filters|data/i.test(key)).map(([key, nested]) => [key, redactAuditValue(nested)]));
 }
 function redactAuditString(value: string | null): string | null { return value?.replace(/kb_[a-f0-9]{12}_[a-f0-9]{32}/gi, "[redacted]") ?? null; }
-function isWrite(tool: McpToolName, action: string | null): boolean { return ["create", "update", "move", "archive", "delete", "upload", "export", "restore", "sync", "start", "complete", "release", "add", "toggle", "remove", "rescan", "set_labels", "set_sprint", "set_release", "set_parent", "bulk_update", "milestone.create", "milestone.update", "milestone.delete", "label.create", "label.update", "label.delete", "field.create", "field.update", "field.delete", "workspace.export", "workspace.delete"].includes(action ?? "") || tool === "kb_bulk"; }
+function isWrite(tool: McpToolName, action: string | null): boolean { return ["create", "update", "move", "archive", "delete", "upload", "export", "restore", "purge", "empty", "run_now", "undo", "sync", "start", "complete", "release", "add", "toggle", "remove", "add_items", "remove_items", "rescan", "set_labels", "set_sprint", "set_release", "set_module", "set_parent", "bulk_update", "milestone.create", "milestone.update", "milestone.delete", "module.create", "module.update", "module.delete", "label.create", "label.update", "label.delete", "field.create", "field.update", "field.delete", "workspace.export", "workspace.delete"].includes(action ?? "") || tool === "kb_bulk"; }

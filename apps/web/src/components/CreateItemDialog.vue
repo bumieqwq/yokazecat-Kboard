@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { kbApi } from "../api";
-import type { CustomField, ItemKind, ItemTemplate, Priority } from "../api/types";
+import type { CustomField, ItemKind, ItemTemplate, Priority, ProjectModule } from "../api/types";
+import { buildModuleTreeOptions } from "../utils/moduleTree";
 
 const props = defineProps<{
   show: boolean;
@@ -9,18 +10,22 @@ const props = defineProps<{
   statusId: string;
   statusName: string;
   projectId: string;
+  defaultModuleId?: string | null;
   error?: string;
 }>();
 
 const emit = defineEmits<{
   (event: "update:show", value: boolean): void;
-  (event: "submit", value: { title: string; kind: ItemKind; priority: Priority; statusId: string; body: string; fields: Record<string, unknown> }): void;
+  (event: "submit", value: { title: string; kind: ItemKind; priority: Priority; statusId: string; body: string; moduleId?: string | null; fields: Record<string, unknown> }): void;
 }>();
 
 const title = ref("");
 const kind = ref<ItemKind>("task");
 const priority = ref<Priority>(3);
 const body = ref("");
+const moduleId = ref<string | null>(null);
+const modules = ref<ProjectModule[]>([]);
+const moduleTreeOptions = computed(() => buildModuleTreeOptions(modules.value));
 const templates = ref<ItemTemplate[]>([]);
 const fields = ref<CustomField[]>([]);
 const templateId = ref<string | null>(null);
@@ -45,20 +50,24 @@ watch(
     kind.value = "task";
     priority.value = 3;
     body.value = "";
+    moduleId.value = props.defaultModuleId && props.defaultModuleId !== "__unassigned__" ? props.defaultModuleId : null;
     templateId.value = null;
     fieldValues.value = {};
     validationMessage.value = "";
     metaLoading.value = true;
     try {
-      const [templateResult, fieldResult] = await Promise.all([
+      const [templateResult, fieldResult, moduleResult] = await Promise.all([
         kbApi.templates.list(props.projectId).catch(() => ({ templates: [] as ItemTemplate[] })),
         kbApi.fields.list(props.projectId).catch(() => ({ fields: [] as CustomField[] })),
+        kbApi.projectModules.list(props.projectId).catch(() => ({ modules: [] as ProjectModule[], totalCount: 0, unassignedCount: 0 })),
       ]);
       templates.value = templateResult.templates;
       fields.value = fieldResult.fields;
+      modules.value = moduleResult.modules;
     } catch {
       templates.value = [];
       fields.value = [];
+      modules.value = [];
     } finally {
       metaLoading.value = false;
     }
@@ -101,6 +110,7 @@ function submit(): void {
     priority: priority.value,
     statusId: props.statusId,
     body: body.value,
+    moduleId: moduleId.value,
     fields: { ...fieldValues.value },
   });
 }
@@ -154,6 +164,16 @@ defineExpose({ title, valid, submit });
             </n-form-item>
           </n-grid-item>
         </n-grid>
+        <n-form-item v-if="modules.length > 0" label="所属模块">
+          <n-tree-select
+            v-model:value="moduleId"
+            :options="moduleTreeOptions"
+            clearable
+            default-expand-all
+            placeholder="未归类"
+            data-testid="item-create-module-select"
+          />
+        </n-form-item>
         <n-form-item label="条目模板">
           <n-select
             data-testid="template-select"

@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { kbApi } from "../api";
-import type { Item } from "../api/types";
+import type { WorkspaceSearchItem } from "../api/types";
 import { webModules } from "../modules";
 import KbIcon from "./KbIcon.vue";
 import EmptyState from "./EmptyState.vue";
@@ -13,7 +13,8 @@ const props = withDefaults(defineProps<{ projectId: string; inProjectRoute?: boo
 const router = useRouter();
 const show = ref(false);
 const query = ref("");
-const results = ref<Item[]>([]);
+const searchScope = ref<"workspace" | "project">("workspace");
+const results = ref<WorkspaceSearchItem[]>([]);
 const searching = ref(false);
 const searchError = ref("");
 const active = ref(0);
@@ -26,7 +27,14 @@ interface QuickAction {
   run: () => void;
 }
 
+const canFilterCurrentProject = computed(() => Boolean(props.projectId));
+
 const quickActions = computed<QuickAction[]>(() => {
+  const captureAction: QuickAction = {
+    label: "全局快速捕获任务（Alt+N）",
+    icon: "iconoven:plus",
+    run: () => window.dispatchEvent(new CustomEvent("kb:shortcut:quick-capture")),
+  };
   const projectNavActions: QuickAction[] = props.projectId
     ? webModules.projectCommands.value
         .filter((cmd) => Boolean(cmd.suffix))
@@ -39,6 +47,7 @@ const quickActions = computed<QuickAction[]>(() => {
 
   if (props.projectId && props.inProjectRoute) {
     return [
+      captureAction,
       { label: "新建条目", icon: "iconoven:plus", run: () => window.dispatchEvent(new CustomEvent("kb:shortcut:create")) },
       { label: "刷新当前视图", icon: "iconoven:refresh", run: () => window.dispatchEvent(new CustomEvent("kb:shortcut:refresh")) },
       ...projectNavActions,
@@ -53,31 +62,36 @@ const quickActions = computed<QuickAction[]>(() => {
       run: () => void router.push(cmd.path!),
     }));
 
-  return [...projectNavActions, ...workspaceActions];
+  return [captureAction, ...workspaceActions, ...projectNavActions];
 });
 
 const trimmedQuery = computed(() => query.value.trim());
-const inSearchMode = computed(() => Boolean(props.projectId) && trimmedQuery.value.length >= 2);
+const inSearchMode = computed(() => trimmedQuery.value.length >= 2);
 const maxIndex = computed(() => {
   if (inSearchMode.value) return Math.max(0, results.value.length - 1);
   return Math.max(0, quickActions.value.length - 1);
 });
 
-watch(query, (value) => {
+function triggerSearch(): void {
   if (timer) clearTimeout(timer);
   active.value = 0;
   searchError.value = "";
-  const q = value.trim();
-  if (!props.projectId || q.length < 2) {
+  const q = query.value.trim();
+  if (q.length < 2) {
     results.value = [];
     searching.value = false;
     return;
   }
   searching.value = true;
   const currentSeq = ++seq;
+  const scopedPid = searchScope.value === "project" && props.projectId ? props.projectId : undefined;
   timer = setTimeout(async () => {
     try {
-      const response = await kbApi.items.search(props.projectId, { q, limit: 20 });
+      const response = await kbApi.search.workspace({
+        q,
+        ...(scopedPid ? { projectId: scopedPid } : {}),
+        limit: 25,
+      });
       if (currentSeq !== seq) return;
       results.value = response.items;
     } catch (cause: unknown) {
@@ -87,7 +101,11 @@ watch(query, (value) => {
     } finally {
       if (currentSeq === seq) searching.value = false;
     }
-  }, 240);
+  }, 220);
+}
+
+watch([query, searchScope], () => {
+  triggerSearch();
 });
 
 function close(): void {
@@ -101,14 +119,17 @@ function close(): void {
   active.value = 0;
 }
 
-function open(item: Item): void {
-  const targetProjectId = props.projectId;
-  const inProject = props.inProjectRoute && router.currentRoute.value.path.startsWith("/projects/");
+function open(item: WorkspaceSearchItem): void {
+  const targetProjectId = item.projectId;
+  const sameProjectRoute =
+    props.inProjectRoute &&
+    props.projectId === targetProjectId &&
+    router.currentRoute.value.name === "list";
   close();
-  if (inProject) {
+  if (sameProjectRoute) {
     void router.push({ query: { ...router.currentRoute.value.query, item: item.key } });
-  } else if (targetProjectId) {
-    void router.push({ path: `/projects/${targetProjectId}/board`, query: { item: item.key } });
+  } else {
+    void router.push({ path: `/projects/${targetProjectId}/list`, query: { item: item.key } });
   }
 }
 
@@ -120,7 +141,10 @@ function runAction(index: number): void {
 
 function onCommand(): void {
   if (show.value) close();
-  else show.value = true;
+  else {
+    searchScope.value = "workspace";
+    show.value = true;
+  }
 }
 
 function onShortcutEscape(): void {
@@ -166,20 +190,46 @@ onBeforeUnmount(() => {
   <n-modal
     :show="show"
     preset="card"
-    title="命令面板"
+    title="全局搜索与命令面板"
     class="command-dialog"
     :mask-closable="true"
     @update:show="$event ? (show = true) : close()"
   >
-    <n-input
-      data-testid="command-input"
-      v-model:value="query"
-      autofocus
-      clearable
-      :placeholder="projectId ? '输入至少 2 个字符搜索项目条目，或选择下方快捷命令' : '选择下方工作区快捷跳转'"
-    >
-      <template #prefix><KbIcon name="iconoven:search" :size="16" /></template>
-    </n-input>
+    <n-space vertical :size="8">
+      <n-flex v-if="canFilterCurrentProject" align="center" justify="space-between" class="kb-command-scope">
+        <n-flex :size="6" align="center">
+          <n-button
+            size="tiny"
+            :type="searchScope === 'workspace' ? 'primary' : 'default'"
+            :secondary="searchScope !== 'workspace'"
+            data-testid="command-scope-workspace"
+            @click="searchScope = 'workspace'"
+          >
+            全部项目
+          </n-button>
+          <n-button
+            size="tiny"
+            :type="searchScope === 'project' ? 'primary' : 'default'"
+            :secondary="searchScope !== 'project'"
+            data-testid="command-scope-project"
+            @click="searchScope = 'project'"
+          >
+            仅当前项目
+          </n-button>
+        </n-flex>
+        <n-text depth="3" style="font-size: 11px">输入 2 个字符起跨项目实时检索</n-text>
+      </n-flex>
+
+      <n-input
+        data-testid="command-input"
+        v-model:value="query"
+        autofocus
+        clearable
+        placeholder="搜索全部项目条目编号或标题，或选择下方快捷命令"
+      >
+        <template #prefix><KbIcon name="iconoven:search" :size="16" /></template>
+      </n-input>
+    </n-space>
 
     <div data-testid="command-palette" class="command-results">
       <template v-if="inSearchMode">
@@ -188,23 +238,29 @@ onBeforeUnmount(() => {
         <n-list v-else-if="results.length" hoverable clickable>
           <n-list-item
             v-for="(item, index) in results"
-            :key="item.key"
+            :key="`${item.projectId}-${item.key}`"
             :data-testid="`command-item-${item.key}`"
             :class="{ active: active === index }"
             @mouseenter="active = index"
             @click="open(item)"
           >
-            <n-flex align="center" :size="10" :wrap="false" style="width: 100%; min-width: 0">
+            <n-flex align="center" :size="8" :wrap="false" style="width: 100%; min-width: 0">
+              <n-tag size="tiny" :bordered="false" style="flex-shrink: 0">
+                <n-flex align="center" :size="5" :wrap="false">
+                  <span class="kb-project-dot" :style="{ backgroundColor: item.projectColor }" />
+                  <span>{{ item.projectName }}</span>
+                </n-flex>
+              </n-tag>
               <span class="command-key">{{ item.key }}</span>
               <n-ellipsis :line-clamp="1" style="flex: 1; min-width: 0">{{ item.title }}</n-ellipsis>
             </n-flex>
           </n-list-item>
         </n-list>
-        <EmptyState v-else description="没有匹配的条目" size="small" />
+        <EmptyState v-else description="没有匹配的跨项目条目" size="small" />
       </template>
 
-      <n-text v-else-if="projectId && trimmedQuery.length === 1" depth="3" style="display: block; padding: 16px 8px">
-        请至少输入 2 个字符开始搜索项目条目
+      <n-text v-else-if="trimmedQuery.length === 1" depth="3" style="display: block; padding: 16px 8px">
+        请至少输入 2 个字符开始跨项目搜索条目
       </n-text>
 
       <n-list v-else hoverable clickable>

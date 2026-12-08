@@ -1,35 +1,56 @@
-import { onBeforeUnmount, ref } from "vue";
+import { onBeforeUnmount, ref, toValue, watch, type MaybeRefOrGetter } from "vue";
 import { createRealtimeConnection, resolveWebSocketUrl } from "@kboard/api-client";
 import { kbApi } from "../api";
 
-export function useRealtime(projectId: string, refresh: () => Promise<void>) {
+export function useRealtime(projectId: MaybeRefOrGetter<string>, refresh: () => Promise<void>) {
   const connected = ref(false);
   const lastSeq = ref(0);
+  let activeConnection: ReturnType<typeof createRealtimeConnection> | null = null;
 
-  const wsUrl = resolveWebSocketUrl(kbApi.transport, projectId, {
-    protocol: window.location.protocol,
-    host: window.location.host,
-  });
+  function stopActive(): void {
+    if (activeConnection) {
+      activeConnection.stop();
+      activeConnection = null;
+    }
+    connected.value = false;
+  }
 
-  const connection = createRealtimeConnection({
-    projectId,
-    wsUrl,
-    createSocket: (url) => new WebSocket(url),
-    requestTicket: () => kbApi.realtime.createTicket(projectId),
-    onConnectedChange: (value) => {
-      connected.value = value;
-    },
-    onSeq: (seq) => {
-      lastSeq.value = seq;
-    },
-    onItemEvent: () => {
-      void refresh();
-    },
-  });
+  function startFor(pid: string): void {
+    stopActive();
+    if (!pid || pid === "*") return;
+    const wsUrl = resolveWebSocketUrl(kbApi.transport, pid, {
+      protocol: window.location.protocol,
+      host: window.location.host,
+    });
+    const connection = createRealtimeConnection({
+      projectId: pid,
+      wsUrl,
+      createSocket: (url) => new WebSocket(url),
+      requestTicket: () => kbApi.realtime.createTicket(pid),
+      onConnectedChange: (value) => {
+        connected.value = value;
+      },
+      onSeq: (seq) => {
+        lastSeq.value = seq;
+      },
+      onItemEvent: () => {
+        void refresh();
+      },
+    });
+    activeConnection = connection;
+    connection.start();
+  }
 
-  connection.start();
+  watch(
+    () => toValue(projectId),
+    (pid) => {
+      startFor(pid);
+    },
+    { immediate: true },
+  );
+
   onBeforeUnmount(() => {
-    connection.stop();
+    stopActive();
   });
 
   return { connected, lastSeq };

@@ -417,7 +417,7 @@ async function handleProjectDeleted(): Promise<void> {
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
+  <n-layout-content class="kb-page-fluid">
     <n-space vertical :size="16">
       <n-page-header title="项目设置" subtitle="项目配置 · 管理自定义字段、自动化、周期任务、GitHub 同步和条目模板">
         <template #extra>

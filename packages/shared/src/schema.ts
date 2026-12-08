@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** 应用版本，供健康检查等入口统一引用，避免多处硬编码。 */
-export const APP_VERSION = "2.8.0";
+export const APP_VERSION = "3.0.0";
 
 /**
  * 条目类型。与数据模型 `items.kind` 的取值保持一致。
@@ -61,6 +61,7 @@ export const SearchQuerySchema = z.object({
   labelId: z.string().min(1).optional(),
   sprintId: z.string().min(1).optional(),
   releaseId: z.string().min(1).optional(),
+  moduleId: z.string().min(1).optional(),
   includeArchived: z.enum(["true", "false"]).optional(),
   limit: z.coerce.number().int().min(1).default(50),
   field: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/).optional(),
@@ -77,6 +78,7 @@ export const ViewQuerySchema = z.object({
   labelId: z.string().min(1).optional(),
   sprintId: z.string().min(1).optional(),
   releaseId: z.string().min(1).optional(),
+  moduleId: z.string().min(1).optional(),
   includeArchived: z.boolean().optional(),
   limit: z.number().int().min(1).max(200).optional(),
   sortBy: z.enum(ITEM_SORT_FIELDS).optional(),
@@ -194,6 +196,13 @@ export const DOMAIN_ERROR_CODES = {
   RELATION_CYCLE: "RELATION_CYCLE",
   RELATION_EXISTS: "RELATION_EXISTS",
   RELATION_NOT_FOUND: "RELATION_NOT_FOUND",
+  MODULE_NOT_FOUND: "MODULE_NOT_FOUND",
+  MODULE_CYCLE_DETECTED: "MODULE_CYCLE_DETECTED",
+  DOC_NOT_FOUND: "DOC_NOT_FOUND",
+  DOC_VERSION_CONFLICT: "DOC_VERSION_CONFLICT",
+  NOTIFICATION_NOT_FOUND: "NOTIFICATION_NOT_FOUND",
+  ROADMAP_NOT_FOUND: "ROADMAP_NOT_FOUND",
+  ROADMAP_NAME_TAKEN: "ROADMAP_NAME_TAKEN",
 } as const;
 
 export type DomainErrorCode =
@@ -236,13 +245,20 @@ export const ItemCreateSchema = z
       ])
       .optional(),
     body: z.string().max(100000).optional(),
+    startDate: z.string().date().nullable().optional(),
+    dueDate: z.string().date().nullable().optional(),
     severity: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
     estimatePts: z.number().min(0).max(1000).nullable().optional(),
     sprintId: z.string().min(1).nullable().optional(),
     releaseId: z.string().min(1).nullable().optional(),
+    moduleId: z.string().min(1).nullable().optional(),
     parentKey: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/).nullable().optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) => !(value.startDate && value.dueDate && value.startDate > value.dueDate),
+    { message: "开始日期不能晚于截止日期", path: ["startDate"] },
+  );
 
 export const ItemPatchSchema = z
   .object({
@@ -258,15 +274,21 @@ export const ItemPatchSchema = z
         z.literal(4),
       ])
       .optional(),
+    startDate: z.string().date().nullable().optional(),
     dueDate: z.string().date().nullable().optional(),
     severity: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).nullable().optional(),
     estimatePts: z.number().min(0).max(1000).nullable().optional(),
     sprintId: z.string().min(1).nullable().optional(),
     releaseId: z.string().min(1).nullable().optional(),
+    moduleId: z.string().min(1).nullable().optional(),
     parentKey: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/).nullable().optional(),
     fields: z.record(z.string(), z.unknown()).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    (value) => !(value.startDate && value.dueDate && value.startDate > value.dueDate),
+    { message: "开始日期不能晚于截止日期", path: ["startDate"] },
+  );
 
 export const ItemSetParentSchema = z
   .object({
@@ -294,6 +316,7 @@ export const ItemListQuerySchema = z
     labelId: z.string().min(1).optional(),
     sprintId: z.string().min(1).optional(),
     releaseId: z.string().min(1).optional(),
+    moduleId: z.string().min(1).optional(),
   })
   .strict();
 
@@ -544,6 +567,7 @@ export const BULK_ACTIONS = [
   "move_status",
   "set_sprint",
   "set_release",
+  "set_module",
   "archive",
 ] as const;
 
@@ -677,8 +701,11 @@ export const GithubSyncRequestSchema = z
   })
   .strict();
 
-export const GRAPH_NODE_TYPES = ["project", "item"] as const;
+export const GRAPH_NODE_TYPES = ["project", "item", "doc"] as const;
 export type GraphNodeType = (typeof GRAPH_NODE_TYPES)[number];
+
+export const WORKSPACE_LINK_NODE_TYPES = ["project", "item"] as const;
+export type WorkspaceLinkNodeType = (typeof WORKSPACE_LINK_NODE_TYPES)[number];
 
 export const EXPLICIT_ITEM_RELATION_KINDS = [
   "blocks",
@@ -704,6 +731,7 @@ export const GRAPH_EDGE_KINDS = [
   "relates_to",
   "duplicates",
   "project_depends",
+  "doc_link",
 ] as const;
 export type GraphEdgeKind = (typeof GRAPH_EDGE_KINDS)[number];
 
@@ -721,10 +749,10 @@ export type CreateItemRelationInput = z.infer<typeof CreateItemRelationSchema>;
 
 export const CreateWorkspaceLinkSchema = z
   .object({
-    sourceType: z.enum(GRAPH_NODE_TYPES),
+    sourceType: z.enum(WORKSPACE_LINK_NODE_TYPES),
     sourceProjectId: z.string().min(1),
     sourceItemKey: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/).optional(),
-    targetType: z.enum(GRAPH_NODE_TYPES),
+    targetType: z.enum(WORKSPACE_LINK_NODE_TYPES),
     targetProjectId: z.string().min(1),
     targetItemKey: z.string().regex(/^[A-Z][A-Z0-9]*-\d+$/).optional(),
     kind: z.enum(WORKSPACE_LINK_KINDS),
@@ -743,5 +771,252 @@ export const GraphQuerySchema = z
   .strict();
 
 export type GraphQuery = z.infer<typeof GraphQuerySchema>;
+
+export const McpAuditQuerySchema = z
+  .object({
+    tokenId: z.string().min(1).optional(),
+    tool: z.string().min(1).optional(),
+    status: z.enum(["all", "ok", "error"]).default("all"),
+    projectId: z.string().min(1).optional(),
+    q: z.string().trim().max(200).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+    offset: z.coerce.number().int().min(0).default(0),
+  })
+  .strict();
+
+export type McpAuditQuery = z.infer<typeof McpAuditQuerySchema>;
+
+export const ModuleCreateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    parentId: z.string().min(1).nullable().optional(),
+    description: z.string().max(1000).optional(),
+  })
+  .strict();
+
+export type ModuleCreateInput = z.infer<typeof ModuleCreateSchema>;
+
+export const ModulePatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    parentId: z.string().min(1).nullable().optional(),
+    description: z.string().max(1000).optional(),
+    beforeId: z.string().min(1).optional(),
+    afterId: z.string().min(1).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, { message: "至少提供一个要更新的字段" })
+  .refine((value) => !(value.beforeId && value.afterId), {
+    message: "beforeId 与 afterId 不能同时提供",
+  });
+
+export type ModulePatchInput = z.infer<typeof ModulePatchSchema>;
+
+export const DOC_CATEGORIES = ["spec", "adr", "note", "retro"] as const;
+export type DocCategory = (typeof DOC_CATEGORIES)[number];
+
+export const DocCreateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(200),
+    category: z.enum(DOC_CATEGORIES).default("note"),
+    moduleId: z.string().min(1).nullable().optional(),
+    body: z.string().max(200000).default(""),
+    pinned: z.boolean().default(false),
+  })
+  .strict();
+
+export type DocCreateInput = z.infer<typeof DocCreateSchema>;
+
+export const DocPatchSchema = z
+  .object({
+    version: z.number().int().min(1),
+    title: z.string().trim().min(1).max(200).optional(),
+    category: z.enum(DOC_CATEGORIES).optional(),
+    moduleId: z.string().min(1).nullable().optional(),
+    body: z.string().max(200000).optional(),
+    pinned: z.boolean().optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).some((key) => key !== "version"), {
+    message: "至少提供一个要更新的字段",
+  });
+
+export type DocPatchInput = z.infer<typeof DocPatchSchema>;
+
+export const DocListQuerySchema = z
+  .object({
+    q: z.string().trim().max(200).optional(),
+    category: z.enum(DOC_CATEGORIES).optional(),
+    moduleId: z.string().min(1).optional(),
+    pinned: z.enum(["true", "false"]).optional(),
+    includeArchived: z.enum(["true", "false"]).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(100),
+  })
+  .strict();
+
+export type DocListQuery = z.infer<typeof DocListQuerySchema>;
+
+export const WorkspaceSearchQuerySchema = SearchQuerySchema.extend({
+  projectId: z.string().min(1).optional(),
+}).strict();
+
+export type WorkspaceSearchQuery = z.infer<typeof WorkspaceSearchQuerySchema>;
+
+export const NOTIFICATION_CATEGORIES = [
+  "due_soon",
+  "overdue",
+  "sla",
+  "blocker",
+  "agent",
+  "automation",
+] as const;
+export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
+
+export const NOTIFICATION_SEVERITIES = ["info", "warning", "error", "success"] as const;
+export type NotificationSeverity = (typeof NOTIFICATION_SEVERITIES)[number];
+
+export const NotificationListQuerySchema = z
+  .object({
+    unreadOnly: z.enum(["true", "false"]).optional(),
+    category: z.enum(NOTIFICATION_CATEGORIES).optional(),
+    projectId: z.string().min(1).optional(),
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+  })
+  .strict();
+
+export type NotificationListQuery = z.infer<typeof NotificationListQuerySchema>;
+
+export const NotificationReadAllSchema = z
+  .object({
+    category: z.enum(NOTIFICATION_CATEGORIES).optional(),
+    projectId: z.string().min(1).optional(),
+  })
+  .strict();
+
+export type NotificationReadAllInput = z.infer<typeof NotificationReadAllSchema>;
+
+export const CalendarQuerySchema = z
+  .object({
+    from: z.string().date(),
+    to: z.string().date(),
+    projectId: z.string().min(1).optional(),
+    kind: z.enum(ITEM_KINDS).optional(),
+    priority: z.coerce.number().int().min(0).max(4).optional(),
+    includeDone: z.enum(["true", "false"]).optional(),
+  })
+  .strict()
+  .refine((value) => value.from <= value.to, {
+    message: "起始日期不能晚于结束日期",
+    path: ["from"],
+  });
+
+export type CalendarQuery = z.infer<typeof CalendarQuerySchema>;
+
+export const ROADMAP_TYPES = ["board", "timeline"] as const;
+export type RoadmapType = (typeof ROADMAP_TYPES)[number];
+
+export const ROADMAP_BOARD_GROUP_BYS = [
+  "status",
+  "priority",
+  "sprint",
+  "release",
+] as const;
+export type RoadmapBoardGroupBy = (typeof ROADMAP_BOARD_GROUP_BYS)[number];
+
+export const ROADMAP_TIMELINE_ZOOMS = ["week", "month", "quarter"] as const;
+export type RoadmapTimelineZoom = (typeof ROADMAP_TIMELINE_ZOOMS)[number];
+
+export const RoadmapConfigSchema = z
+  .object({
+    groupBy: z.enum(ROADMAP_BOARD_GROUP_BYS).optional(),
+    defaultView: z.enum(["board", "list"]).optional(),
+    zoom: z.enum(ROADMAP_TIMELINE_ZOOMS).optional(),
+    showMilestones: z.boolean().optional(),
+    showBlockers: z.boolean().optional(),
+  })
+  .strict();
+
+export type RoadmapConfig = z.infer<typeof RoadmapConfigSchema>;
+
+export const RoadmapAutoRuleSchema = z
+  .object({
+    enabled: z.boolean().default(true),
+    moduleId: z.string().min(1).nullable().optional(),
+    includeChildModules: z.boolean().default(true),
+    releaseId: z.string().min(1).nullable().optional(),
+    sprintId: z.string().min(1).nullable().optional(),
+    priorities: z
+      .array(z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]))
+      .max(5)
+      .optional(),
+    kinds: z.array(z.enum(ITEM_KINDS)).max(ITEM_KINDS.length).optional(),
+    excludeDone: z.boolean().optional(),
+  })
+  .strict();
+
+export type RoadmapAutoRule = z.infer<typeof RoadmapAutoRuleSchema>;
+
+export const RoadmapCreateSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    type: z.enum(ROADMAP_TYPES),
+    category: z.string().trim().min(1).max(40).default("默认"),
+    description: z.string().max(2000).default(""),
+    config: RoadmapConfigSchema.optional(),
+    autoRule: RoadmapAutoRuleSchema.nullable().optional(),
+  })
+  .strict();
+
+export type RoadmapCreateInput = z.infer<typeof RoadmapCreateSchema>;
+
+export const RoadmapPatchSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80).optional(),
+    type: z.enum(ROADMAP_TYPES).optional(),
+    category: z.string().trim().min(1).max(40).optional(),
+    description: z.string().max(2000).optional(),
+    config: RoadmapConfigSchema.optional(),
+    autoRule: RoadmapAutoRuleSchema.nullable().optional(),
+    rank: z.number().int().min(0).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: "至少提供一个要更新的字段",
+  });
+
+export type RoadmapPatchInput = z.infer<typeof RoadmapPatchSchema>;
+
+export const RoadmapListQuerySchema = z
+  .object({
+    q: z.string().trim().max(200).optional(),
+    type: z.enum(ROADMAP_TYPES).optional(),
+    category: z.string().trim().max(40).optional(),
+    includeArchived: z.enum(["true", "false"]).optional(),
+  })
+  .strict();
+
+export type RoadmapListQuery = z.infer<typeof RoadmapListQuerySchema>;
+
+export const RoadmapItemsBatchSchema = z
+  .object({
+    keys: z.array(z.string().regex(ITEM_KEY_PATTERN)).min(1).max(200),
+  })
+  .strict();
+
+export type RoadmapItemsBatchInput = z.infer<typeof RoadmapItemsBatchSchema>;
+
+export const WorkspaceRoadmapQuerySchema = z
+  .object({
+    projectIds: z.string().trim().max(2000).optional(),
+    priority: z.coerce.number().int().min(0).max(4).optional(),
+    kind: z.enum(ITEM_KINDS).optional(),
+    statusCategory: z.enum(STATUS_CATEGORIES).optional(),
+    q: z.string().trim().max(200).optional(),
+    onlyScheduled: z.enum(["true", "false"]).optional(),
+    includeDone: z.enum(["true", "false"]).optional(),
+  })
+  .strict();
+
+export type WorkspaceRoadmapQuery = z.infer<typeof WorkspaceRoadmapQuerySchema>;
 
 export type Item = z.infer<typeof ItemSchema>;

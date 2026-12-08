@@ -6,6 +6,9 @@ export const EVENT_KINDS = [
   "item.restored",
   "item.purged",
   "board.updated",
+  "module.updated",
+  "doc.updated",
+  "roadmap.updated",
   "comment.created",
   "comment.updated",
   "comment.deleted",
@@ -18,6 +21,8 @@ export const EVENT_KINDS = [
   "attachment.deleted",
   "project.deleted",
   "workspace.restored",
+  "notification.created",
+  "notification.updated",
 ] as const;
 
 export type DomainEventKind = (typeof EVENT_KINDS)[number];

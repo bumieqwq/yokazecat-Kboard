@@ -90,7 +90,7 @@ describe("runMigrations", () => {
     database.close();
   });
 
-  it("旧项目库从 10 迁移到 15 并创建附件、父子引用、周期任务、Agent 快照、GitHub 同步与显式关系表", async () => {
+  it("旧项目库从 10 迁移到 18 并创建附件、父子引用、周期任务、Agent 快照、GitHub 同步、显式关系、功能模块、项目文档、路线图与起止时间字段", async () => {
     const database = await createDatabase();
     const migrations = MIGRATIONS.map((entry) => ({
       version: entry.version,
@@ -101,8 +101,11 @@ describe("runMigrations", () => {
     expect(runMigrations(database, migrations.slice(0, 12))).toBe(12);
     expect(runMigrations(database, migrations.slice(0, 13))).toBe(13);
     expect(runMigrations(database, migrations.slice(0, 14))).toBe(14);
-    expect(runMigrations(database, migrations)).toBe(15);
-    expect(CURRENT_SCHEMA_VERSION).toBe(15);
+    expect(runMigrations(database, migrations.slice(0, 15))).toBe(15);
+    expect(runMigrations(database, migrations.slice(0, 16))).toBe(16);
+    expect(runMigrations(database, migrations.slice(0, 17))).toBe(17);
+    expect(runMigrations(database, migrations)).toBe(18);
+    expect(CURRENT_SCHEMA_VERSION).toBe(18);
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='attachments'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='item_references'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='recurring_rules'").get()).toBeDefined();
@@ -111,6 +114,16 @@ describe("runMigrations", () => {
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='github_item_links'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='github_sync_logs'").get()).toBeDefined();
     expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='item_relations'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='modules'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='project_docs'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='project_docs_fts'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='doc_item_links'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='doc_attachments'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='roadmaps'").get()).toBeDefined();
+    expect(database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='roadmap_items'").get()).toBeDefined();
+    const itemCols = database.prepare("PRAGMA table_info(items)").all() as Array<{ name: string }>;
+    expect(itemCols.some((col) => col.name === "start_date")).toBe(true);
+    expect(itemCols.some((col) => col.name === "module_id")).toBe(true);
     database.close();
   });
 });

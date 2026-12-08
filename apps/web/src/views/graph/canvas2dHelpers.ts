@@ -1,5 +1,6 @@
 import type { GraphNode, ItemKind } from "../../api/types";
 import { resolveNodeColor, type GraphColorBy } from "./graphEngine";
+import type { PlacedLabel } from "./labelLayout";
 
 export interface DrawNode2DOptions {
   ctx: CanvasRenderingContext2D;
@@ -11,11 +12,10 @@ export interface DrawNode2DOptions {
   colorBy: GraphColorBy;
   isDark: boolean;
   isHighlighted: boolean;
+  isHovered: boolean;
   isDimmed: boolean;
-  isCollapsedProject: boolean;
   isBlocked: boolean;
   isPinned: boolean;
-  showItemLabels: boolean;
 }
 
 function drawRegularPolygon(
@@ -57,56 +57,27 @@ function shapeSpecForKind(kind: ItemKind): { sides: number; rotation: number } {
   }
 }
 
-function truncateText(text: string, maxLen: number): string {
-  return text.length > maxLen ? `${text.slice(0, maxLen)}...` : text;
-}
-
-function drawLabel2D(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  fontSize: number,
-  isDark: boolean,
-  isHighlighted: boolean,
-  isDimmed: boolean,
-): void {
-  ctx.save();
-  ctx.font = `${isHighlighted ? 600 : 500} ${fontSize}px system-ui, -apple-system, sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "bottom";
-  ctx.globalAlpha = isDimmed ? 0.18 : 0.94;
-
-  const metrics = ctx.measureText(text);
-  const padX = fontSize * 0.45;
-  const padY = fontSize * 0.22;
-  const boxW = metrics.width + padX * 2;
-  const boxH = fontSize + padY * 2;
-
-  ctx.fillStyle = isDark
-    ? isHighlighted
-      ? "rgba(6, 12, 26, 0.72)"
-      : "rgba(6, 12, 26, 0.45)"
-    : isHighlighted
-      ? "rgba(255, 255, 255, 0.88)"
-      : "rgba(248, 250, 252, 0.72)";
-  ctx.beginPath();
-  ctx.roundRect(x - boxW / 2, y - boxH, boxW, boxH, fontSize * 0.25);
-  ctx.fill();
-
-  ctx.fillStyle = isDark ? (isHighlighted ? "#ffffff" : "#e2e8f0") : isHighlighted ? "#020617" : "#1e293b";
-  ctx.fillText(text, x, y - padY);
-  ctx.restore();
-}
-
 export function nodeRadius2D(node: GraphNode, degree: number): number {
   if (node.nodeType === "project") {
     return 7.5 + Math.min(5, Math.log2(node.itemCount + 1) * 1.25);
   }
+  if (node.nodeType === "doc") {
+    return Math.min(4.8, 2.9 + Math.log2(degree + 1) * 0.55 + (node.pinned ? 0.4 : 0));
+  }
   return Math.min(5.2, 3.0 + Math.log2(degree + 1) * 0.65 + (node.priority === 1 ? 0.6 : 0));
 }
 
-/** 在 2D Canvas 上按全息星盘视觉绘制项目主星与 7 类嵌套全息晶体。 */
+/** 计算 2D 节点含外圈星盘或警示环的完整世界半径，供牵引线贴环定位。 */
+export function nodeOuterRadius2D(node: GraphNode, degree: number, isBlocked: boolean): number {
+  const base = nodeRadius2D(node, degree);
+  if (node.nodeType === "project") return base * 1.62;
+  if (node.nodeType === "doc") return base * 1.18;
+  if (isBlocked && !node.archived) return base * 1.74;
+  if (node.priority === 1 && !node.archived) return base * 1.48;
+  return base * 1.08;
+}
+
+/** 在 2D Canvas 上按全息星盘视觉绘制项目主星与 7 类嵌套全息晶体（标签已拆至顶层防堆叠绘制）。 */
 export function drawHologramNode2D(options: DrawNode2DOptions): void {
   const {
     ctx,
@@ -118,11 +89,10 @@ export function drawHologramNode2D(options: DrawNode2DOptions): void {
     colorBy,
     isDark,
     isHighlighted,
+    isHovered,
     isDimmed,
-    isCollapsedProject,
     isBlocked,
     isPinned,
-    showItemLabels,
   } = options;
 
   const color = resolveNodeColor(node, colorBy, isDark);
@@ -130,13 +100,12 @@ export function drawHologramNode2D(options: DrawNode2DOptions): void {
   const strokeWidth = Math.max(0.55, 1.05 / Math.sqrt(Math.max(0.5, globalScale)));
 
   ctx.save();
-  ctx.globalAlpha = isDimmed ? 0.16 : node.archived && !isHighlighted ? 0.48 : 0.96;
+  ctx.globalAlpha = isHovered || isHighlighted ? 0.98 : isDimmed ? 0.2 : node.archived ? 0.5 : 0.96;
 
   if (node.nodeType === "project") {
-    // 1. 精密刻度星盘外圈（12 刻度 + 3 段科技弧）
     const dialR = radius * 1.62;
     ctx.strokeStyle = color;
-    ctx.lineWidth = strokeWidth * 0.85;
+    ctx.lineWidth = strokeWidth * (isHovered ? 1.15 : 0.85);
     ctx.beginPath();
     ctx.arc(x, y, dialR, 0, Math.PI * 2);
     ctx.stroke();
@@ -150,8 +119,15 @@ export function drawHologramNode2D(options: DrawNode2DOptions): void {
       ctx.stroke();
     }
 
-    // 2. 外层六边形全息线框罩
-    if (isDark && isHighlighted) {
+    if (isHovered) {
+      ctx.strokeStyle = isDark ? "#67e8f9" : "#0d9488";
+      ctx.lineWidth = strokeWidth * 1.2;
+      ctx.beginPath();
+      ctx.arc(x, y, dialR * 1.14, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    if (isDark && (isHighlighted || isHovered)) {
       ctx.shadowColor = color;
       ctx.shadowBlur = 12;
     }
@@ -162,8 +138,7 @@ export function drawHologramNode2D(options: DrawNode2DOptions): void {
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // 3. 内层切面发光晶核
-    if (!node.archived || isHighlighted) {
+    if (!node.archived || isHighlighted || isHovered) {
       drawRegularPolygon(ctx, x, y, radius * 0.56, 6, 0);
       ctx.fillStyle = color;
       ctx.fill();
@@ -171,38 +146,27 @@ export function drawHologramNode2D(options: DrawNode2DOptions): void {
 
     ctx.shadowBlur = 0;
     if (isPinned) {
-      ctx.fillStyle = isDark ? "#f8fafc" : "#0f172a";
-      ctx.beginPath();
-      ctx.arc(x + dialR * 0.72, y - dialR * 0.72, 1.8, 0, Math.PI * 2);
-      ctx.fill();
+      drawPinnedDiamond2D(ctx, x + dialR * 0.72, y - dialR * 0.72, 2.5, isDark);
     }
 
-    const suffix = isCollapsedProject && node.itemCount > 0 ? ` (+${node.itemCount})` : "";
-    const archivedTag = node.archived ? " [归档]" : "";
-    const labelText = `${truncateText(node.name, 14)}${archivedTag}${suffix}`;
-    const fontSize = Math.max(3.6, Math.min(11, 11.5 / Math.pow(globalScale, 0.65)));
-    drawLabel2D(ctx, labelText, x, y - dialR - 2.2, fontSize, isDark, isHighlighted, isDimmed);
     ctx.restore();
     return;
   }
 
-  // 任务节点：按 ItemKind 绘双层嵌套多边形
-  const spec = shapeSpecForKind(node.kind);
-  if (isDark && isHighlighted) {
+  const spec = shapeSpecForKind(node.nodeType === "doc" ? "doc" : node.kind);
+  if (isDark && (isHighlighted || isHovered)) {
     ctx.shadowColor = color;
     ctx.shadowBlur = 10;
   }
 
-  // 外层棱线框
   drawRegularPolygon(ctx, x, y, radius, spec.sides, spec.rotation);
   ctx.strokeStyle = color;
-  ctx.lineWidth = strokeWidth;
+  ctx.lineWidth = strokeWidth * (isHovered ? 1.25 : 1);
   if (node.archived) ctx.setLineDash([2, 2]);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // 内层实心晶核（归档任务仅绘空壳线框）
-  if (!node.archived || isHighlighted) {
+  if (!node.archived || isHighlighted || isHovered) {
     drawRegularPolygon(ctx, x, y, radius * 0.55, spec.sides, spec.rotation);
     ctx.fillStyle = color;
     ctx.fill();
@@ -210,8 +174,7 @@ export function drawHologramNode2D(options: DrawNode2DOptions): void {
 
   ctx.shadowBlur = 0;
 
-  // P1 紧急任务红色定位圈
-  if (node.priority === 1 && !node.archived) {
+  if (node.nodeType === "item" && node.priority === 1 && !node.archived) {
     ctx.strokeStyle = isDark ? "#fb7185" : "#dc2626";
     ctx.lineWidth = strokeWidth * 0.9;
     ctx.beginPath();
@@ -219,7 +182,6 @@ export function drawHologramNode2D(options: DrawNode2DOptions): void {
     ctx.stroke();
   }
 
-  // 被未完成前置阻塞的任务叠加外层珊瑚红虚线警示圈
   if (isBlocked && !node.archived) {
     ctx.strokeStyle = isDark ? "#fb7185" : "#e11d48";
     ctx.lineWidth = strokeWidth * 1.05;
@@ -230,21 +192,179 @@ export function drawHologramNode2D(options: DrawNode2DOptions): void {
     ctx.setLineDash([]);
   }
 
-  if (isPinned) {
-    ctx.fillStyle = isDark ? "#f8fafc" : "#0f172a";
+  if (isHovered) {
+    ctx.strokeStyle = isDark ? "#67e8f9" : "#0d9488";
+    ctx.lineWidth = strokeWidth * 1.15;
     ctx.beginPath();
-    ctx.arc(x + radius * 0.95, y - radius * 0.95, 1.4, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(x, y, nodeOuterRadius2D(node, degree, isBlocked) + 1.8, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
-  if (isHighlighted || (showItemLabels && !isDimmed)) {
-    const label = isHighlighted ? `${node.key} ${truncateText(node.title, 14)}` : node.key;
-    const baseSize = isHighlighted ? 10 : 8.5;
-    const fontSize = Math.max(3.2, Math.min(10, baseSize / Math.pow(globalScale, 0.65)));
-    drawLabel2D(ctx, label, x, y - radius - 2.2, fontSize, isDark, isHighlighted, false);
+  if (isPinned) {
+    drawPinnedDiamond2D(ctx, x + radius * 0.96, y - radius * 0.96, 2.0, isDark);
   }
 
   ctx.restore();
+}
+
+function drawPinnedDiamond2D(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  isDark: boolean,
+): void {
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - size);
+  ctx.lineTo(cx + size, cy);
+  ctx.lineTo(cx, cy + size);
+  ctx.lineTo(cx - size, cy);
+  ctx.closePath();
+  ctx.fillStyle = isDark ? "#67e8f9" : "#0f766e";
+  ctx.fill();
+  ctx.strokeStyle = isDark ? "#060a14" : "#ffffff";
+  ctx.lineWidth = 0.7;
+  ctx.stroke();
+  ctx.restore();
+}
+
+const FONT_SANS = '500 11.5px "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif';
+const FONT_SANS_BOLD = '600 11.5px "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif';
+const FONT_MONO = '600 10.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+const FONT_SUFFIX = '500 10px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+
+/** 供 2D 独立标签层与 3D 导出 PNG 共用的屏幕像素级全息玻璃牵引卡片绘制器。 */
+export function drawResolvedLabelsCanvas(
+  ctx: CanvasRenderingContext2D,
+  labels: readonly PlacedLabel[],
+  isDark: boolean,
+): void {
+  if (labels.length === 0) return;
+
+  // 1. 先绘制所有科技牵引折线与节点环锚点，保证线位于所有卡片之下
+  for (const item of labels) {
+    const active = item.isHighlighted || item.isFocused || item.isHovered;
+    ctx.save();
+    ctx.globalAlpha = Math.min(0.95, item.opacity * (active ? 0.92 : 0.62));
+    ctx.strokeStyle = item.accentColor;
+    ctx.lineWidth = item.isHovered || item.isFocused ? 1.25 : 1;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(item.startX, item.startY);
+    ctx.lineTo(item.elbowX, item.elbowY);
+    ctx.lineTo(item.endX, item.endY);
+    ctx.stroke();
+
+    ctx.fillStyle = item.accentColor;
+    ctx.beginPath();
+    ctx.arc(item.startX, item.startY, item.isHovered || item.isFocused ? 2.5 : 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 2. 按逆序绘制卡片（低优先级先画，焦点/悬停在最顶层）
+  for (let i = labels.length - 1; i >= 0; i -= 1) {
+    const item = labels[i];
+    if (!item) continue;
+    const active = item.isHighlighted || item.isFocused || item.isHovered;
+    const radius = 5;
+
+    ctx.save();
+    ctx.globalAlpha = item.opacity;
+
+    // 轻薄全息玻璃底板
+    ctx.fillStyle = isDark
+      ? active
+        ? "rgba(8, 16, 34, 0.88)"
+        : "rgba(8, 15, 30, 0.74)"
+      : active
+        ? "rgba(255, 255, 255, 0.95)"
+        : "rgba(255, 255, 255, 0.88)";
+
+    ctx.beginPath();
+    ctx.roundRect(item.x, item.y, item.width, item.height, radius);
+    ctx.fill();
+
+    // 1px 全息细边框（激活或阻塞时强化主题色边线）
+    ctx.strokeStyle = item.isBlocked
+      ? isDark
+        ? "rgba(251, 113, 133, 0.78)"
+        : "rgba(225, 29, 72, 0.55)"
+      : active
+        ? item.accentColor
+        : isDark
+          ? "rgba(148, 163, 184, 0.34)"
+          : "rgba(15, 23, 42, 0.16)";
+    ctx.lineWidth = active ? 1.15 : 0.85;
+    ctx.stroke();
+
+    // 左侧 2.5px 状态/项目竖条
+    ctx.fillStyle = item.accentColor;
+    ctx.beginPath();
+    ctx.roundRect(item.x + 1, item.y + 3, 2.5, item.height - 6, 1.5);
+    ctx.fill();
+
+    const midY = item.y + item.height / 2 + 0.5;
+    let cursorX = item.x + 8;
+
+    // 等宽 KEY / 项目前缀微胶囊
+    ctx.font = FONT_MONO;
+    const badgeTextW = ctx.measureText(item.badgeText).width;
+    const badgePillW = badgeTextW + 8;
+    const badgePillH = item.height - 8;
+    const badgePillY = item.y + 4;
+
+    ctx.fillStyle = isDark ? "rgba(57, 197, 187, 0.16)" : "rgba(13, 148, 136, 0.12)";
+    ctx.beginPath();
+    ctx.roundRect(cursorX, badgePillY, badgePillW, badgePillH, 3);
+    ctx.fill();
+
+    ctx.fillStyle = item.isBlocked
+      ? isDark
+        ? "#fda4af"
+        : "#be123c"
+      : isDark
+        ? "#67e8f9"
+        : "#0f766e";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(item.badgeText, cursorX + 4, midY);
+    cursorX += badgePillW + 5;
+
+    // 主标题（仅 full 模式）
+    if (item.titleText) {
+      let suffixW = 0;
+      if (item.suffixText) {
+        ctx.font = FONT_SUFFIX;
+        suffixW = Math.ceil(ctx.measureText(item.suffixText).width) + 6;
+      }
+      ctx.font = active ? FONT_SANS_BOLD : FONT_SANS;
+      ctx.fillStyle = isDark ? (active ? "#f8fafc" : "#e2e8f0") : active ? "#020617" : "#1e293b";
+      const pinReserve = item.isPinned ? 13 : 0;
+      const suffixReserve = (suffixW > 0 ? suffixW : 0) + pinReserve + 7;
+      const maxTitleW = Math.max(16, item.x + item.width - cursorX - suffixReserve);
+      ctx.fillText(item.titleText, cursorX, midY, maxTitleW);
+      cursorX += Math.min(ctx.measureText(item.titleText).width, maxTitleW) + 5;
+    }
+
+    // 尾缀计数/归档微标
+    if (item.suffixText) {
+      ctx.font = FONT_SUFFIX;
+      ctx.fillStyle = isDark ? "#94a3b8" : "#64748b";
+      ctx.fillText(item.suffixText, cursorX, midY);
+    }
+
+    // 已固定菱形锚定微标
+    if (item.isPinned) {
+      const px = item.x + item.width - 8;
+      const py = item.y + item.height / 2;
+      drawPinnedDiamond2D(ctx, px, py, 3.2, isDark);
+    }
+
+    ctx.restore();
+  }
 }
 
 export interface LinkCurve2DGeometry {
@@ -324,7 +444,6 @@ export function drawRadioPulseParticle2D(
   ctx.translate(x, y);
   ctx.rotate(angle);
 
-  // 从淡出尾迹过渡到高光白亮前端的极细锥形电波光丝
   const grad = ctx.createLinearGradient(-length * 0.65, 0, length * 0.35, 0);
   grad.addColorStop(0, "rgba(255, 255, 255, 0)");
   grad.addColorStop(0.45, color);

@@ -247,7 +247,7 @@ onMounted(() => { void load(); });
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
+  <n-layout-content class="kb-page-fluid">
     <n-space vertical :size="16">
       <n-page-header title="备份与恢复" :subtitle="`项目维护 · ${project?.name ?? '项目'} 的备份记录和恢复工具`">
         <template #extra>

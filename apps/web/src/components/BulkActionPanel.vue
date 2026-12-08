@@ -11,6 +11,7 @@ const props = defineProps<{
   statuses: Array<{ label: string; value: string }>;
   sprints: Array<{ label: string; value: string }>;
   releases: Array<{ label: string; value: string }>;
+  modules?: Array<{ label: string; value: string }>;
   fields: CustomField[];
   floating?: boolean | undefined;
 }>();
@@ -28,6 +29,7 @@ const bulkTextValue = ref<string | null>("");
 const bulkStatusId = ref<string | null>(null);
 const bulkSprintId = ref<string | null>(null);
 const bulkReleaseId = ref<string | null>(null);
+const bulkModuleId = ref<string | null>(null);
 const bulkField = ref("");
 const bulkPreview = ref<{
   planned: Array<{ key: string; before: unknown; after: unknown }>;
@@ -46,6 +48,7 @@ const actionOptions: Array<{ label: string; value: BulkActionType }> = [
   { label: "改状态", value: "move_status" },
   { label: "移迭代", value: "set_sprint" },
   { label: "移版本", value: "set_release" },
+  { label: "改模块", value: "set_module" },
   { label: "改严重度", value: "set_severity" },
   { label: "改字段", value: "set_field" },
   { label: "加标签", value: "add_label" },
@@ -78,6 +81,7 @@ function bulkPayload(): Record<string, unknown> {
   if (bulkAction.value === "move_status") return { statusId: bulkStatusId.value };
   if (bulkAction.value === "set_sprint") return { sprintId: bulkSprintId.value ?? null };
   if (bulkAction.value === "set_release") return { releaseId: bulkReleaseId.value ?? null };
+  if (bulkAction.value === "set_module") return { moduleId: bulkModuleId.value ?? null };
   if (bulkAction.value === "archive") return {};
   if (bulkAction.value === "set_field") {
     return {
@@ -110,6 +114,9 @@ function previewValue(field: string, value: unknown, exists: boolean): string {
   if (field === "releaseId" && typeof value === "string") {
     return props.releases.find((r) => r.value === value)?.label ?? value;
   }
+  if (field === "moduleId" && typeof value === "string") {
+    return props.modules?.find((m) => m.value === value)?.label ?? value;
+  }
   if (field === "archived" && typeof value === "boolean") {
     return value ? "已归档（回收站）" : "未归档";
   }
@@ -124,6 +131,7 @@ const fieldNameMap: Record<string, string> = {
   statusId: "状态",
   sprintId: "迭代",
   releaseId: "版本",
+  moduleId: "模块",
   archived: "归档状态",
   label: "标签",
 };
@@ -263,6 +271,18 @@ defineExpose({ closePreview });
             style="width: 144px"
             data-testid="bulk-release-select"
             :options="releases"
+          />
+          <n-select
+            v-else-if="bulkAction === 'set_module'"
+            v-model:value="bulkModuleId"
+            v-model:show="bulkValueDropdownOpen"
+            :consistent-menu-width="false"
+            clearable
+            size="small"
+            placeholder="移至未归类"
+            style="width: 156px"
+            data-testid="bulk-module-select"
+            :options="modules ?? []"
           />
           <n-select
             v-else-if="bulkAction === 'set_severity'"

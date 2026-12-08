@@ -101,7 +101,7 @@ describe("MCP HTTP and token API", () => {
     const listed = await rpc(f, token, session, 2, "tools/list");
     expect(listed.statusCode).toBe(200);
     const tools = rpcBody(listed).result?.tools ?? [];
-    expect(tools).toHaveLength(20);
+    expect(tools).toHaveLength(26);
     const attachmentTool = tools.find((tool) => tool.name === "kb_attachment");
     expect(attachmentTool?.inputSchema?.properties).toMatchObject({ mime: expect.any(Object), data: expect.any(Object), attachmentId: expect.any(Object) });
     const context = await rpc(f, token, session, 3, "tools/call", { name: "kb_context", arguments: {} });
@@ -226,7 +226,7 @@ describe("MCP HTTP and token API", () => {
     try {
       await client.connect(transport);
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(20);
+      expect(tools).toHaveLength(26);
       const itemTool = tools.find((t) => t.name === "kb_item");
       expect(itemTool?.inputSchema?.properties).toMatchObject({
         parentKey: expect.any(Object),

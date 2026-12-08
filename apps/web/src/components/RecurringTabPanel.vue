@@ -345,6 +345,7 @@ function formatTime(iso: string | null): string {
               <n-select
                 data-testid="recurring-frequency-select"
                 v-model:value="formFrequency"
+                :consistent-menu-width="false"
                 :options="frequencyOptions"
               />
             </n-form-item>
@@ -359,7 +360,7 @@ function formatTime(iso: string | null): string {
           </n-grid-item>
           <n-grid-item v-if="formFrequency === 'weekly'">
             <n-form-item label="触发星期">
-              <n-select v-model:value="formDayOfWeek" :options="weekdayOptions" />
+              <n-select v-model:value="formDayOfWeek" :consistent-menu-width="false" :options="weekdayOptions" />
             </n-form-item>
           </n-grid-item>
           <n-grid-item v-else-if="formFrequency === 'monthly'">
@@ -380,17 +381,17 @@ function formatTime(iso: string | null): string {
         <n-grid cols="1 m:3" responsive="screen" :x-gap="12">
           <n-grid-item>
             <n-form-item label="条目类型">
-              <n-select v-model:value="formKind" :options="kindOptions" />
+              <n-select v-model:value="formKind" :consistent-menu-width="false" :options="kindOptions" />
             </n-form-item>
           </n-grid-item>
           <n-grid-item>
             <n-form-item label="初始状态列">
-              <n-select v-model:value="formStatusId" :options="statusSelectOptions" />
+              <n-select v-model:value="formStatusId" :consistent-menu-width="false" :options="statusSelectOptions" />
             </n-form-item>
           </n-grid-item>
           <n-grid-item>
             <n-form-item label="默认优先级">
-              <n-select v-model:value="formPriority" :options="priorityOptions" />
+              <n-select v-model:value="formPriority" :consistent-menu-width="false" :options="priorityOptions" />
             </n-form-item>
           </n-grid-item>
         </n-grid>

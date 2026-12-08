@@ -2,14 +2,24 @@ import { describe, expect, it } from "vitest";
 import { ITEM_KINDS } from "@kboard/shared";
 import type { GraphResponse } from "../../api/types";
 import {
+  buildModuleColorLegend,
   buildVisibleGraph,
+  collectSearchableNodes,
   computeDefaultExpandedProjects,
   computeHighlightState,
   createDefaultFilterState,
   isolateNodeSubgraph,
 } from "./graphEngine";
 import { ITEM_KIND_SHAPE_NAMES } from "./hologramNodes";
-import { createCentripetalForce, resolveEdgeCurvature } from "./sceneHelpers";
+import {
+  applyClusterFollowDelta,
+  captureTempChildAnchors,
+  computeAdaptiveLinkHoverPrecision,
+  createCentripetalForce,
+  releaseTempChildAnchors,
+  resolveEdgeCurvature,
+  type SimNodeLike,
+} from "./sceneHelpers";
 
 function makeFixture(): GraphResponse {
   return {
@@ -401,5 +411,220 @@ describe("graphEngine 纯 TS 星图筛选与链路高亮", () => {
     const prevVx = nodes[0]!.vx;
     force3d(1);
     expect(nodes[0]!.vx).toBe(prevVx);
+  });
+
+  it("分层星团引力：拖离原点后子任务向所属项目球收敛，不被拉向世界原点", () => {
+    const data = makeFixture();
+    const projData = data.nodes.find((n) => n.id === "project:p1")!;
+    const itemData = data.nodes.find((n) => n.id === "item:p1:CORE-1")!;
+
+    // 项目主星被拖至 (300, 0, 0)，子任务位于项目右侧偏移处 (240, 0, 0)（位于项目与原点之间）
+    const projSim: SimNodeLike = {
+      id: projData.id,
+      data: projData,
+      x: 300,
+      y: 0,
+      z: 0,
+      fx: 300,
+      fy: 0,
+      fz: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+    };
+    const itemSim: SimNodeLike = {
+      id: itemData.id,
+      data: itemData,
+      x: 240,
+      y: 0,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+    };
+
+    const force = createCentripetalForce(true, () => 0.04);
+    force.initialize([projSim, itemSim]);
+    force(1);
+
+    // 关键断言：item 在 x=240、项目在 x=300，若被原点(0)拉则会 vx < 0；分层引力应将其拉向项目(300)，故 vx > 0
+    expect(itemSim.vx).toBeGreaterThan(0);
+  });
+
+  it("整团跟随拖拽：默认同步平移未固定与已固定子任务（含 fx/fy/fz），且支持跳过已固定分支", () => {
+    const data = makeFixture();
+    const projData = data.nodes.find((n) => n.id === "project:p1")!;
+    const freeItem = data.nodes.find((n) => n.id === "item:p1:CORE-1")!;
+    const pinnedItem = data.nodes.find((n) => n.id === "item:p1:CORE-2")!;
+
+    const nodes: SimNodeLike[] = [
+      { id: projData.id, data: projData, x: 100, y: 50, z: 10 },
+      { id: freeItem.id, data: freeItem, x: 120, y: 70, z: 15 },
+      { id: pinnedItem.id, data: pinnedItem, x: 80, y: 40, z: 5, fx: 80, fy: 40, fz: 5 },
+    ];
+
+    // 默认 includePinned=true：已固定子分支也随项目大球同步平移并更新 fx/fy/fz
+    const movedAll = applyClusterFollowDelta(nodes, nodes[0]!, { dx: 30, dy: -20, dz: 10 }, true);
+    expect(movedAll).toBe(2);
+    expect(nodes[1]!.x).toBe(150);
+    expect(nodes[1]!.y).toBe(50);
+    expect(nodes[1]!.z).toBe(25);
+    expect(nodes[2]!.x).toBe(110);
+    expect(nodes[2]!.y).toBe(20);
+    expect(nodes[2]!.z).toBe(15);
+    expect(nodes[2]!.fx).toBe(110);
+    expect(nodes[2]!.fy).toBe(20);
+    expect(nodes[2]!.fz).toBe(15);
+
+    // 显式 includePinned=false：仅平移未固定子任务
+    const movedFreeOnly = applyClusterFollowDelta(
+      nodes,
+      nodes[0]!,
+      { dx: -10, dy: 5, dz: 0 },
+      true,
+      { includePinned: false },
+    );
+    expect(movedFreeOnly).toBe(1);
+    expect(nodes[1]!.x).toBe(140);
+    expect(nodes[2]!.fx).toBe(110);
+  });
+
+  it("Shift 单拖临时锚定：仅锚定原本未固定分支，释放后精准还原不破坏用户固定点", () => {
+    const data = makeFixture();
+    const projData = data.nodes.find((n) => n.id === "project:p1")!;
+    const freeItem = data.nodes.find((n) => n.id === "item:p1:CORE-1")!;
+    const pinnedItem = data.nodes.find((n) => n.id === "item:p1:CORE-2")!;
+
+    const nodes: SimNodeLike[] = [
+      { id: projData.id, data: projData, x: 100, y: 50, z: 10 },
+      { id: freeItem.id, data: freeItem, x: 120, y: 70, z: 15 },
+      { id: pinnedItem.id, data: pinnedItem, x: 80, y: 40, z: 5, fx: 80, fy: 40, fz: 5 },
+    ];
+
+    const tempMap = new Map<string, SimNodeLike>();
+    const anchored = captureTempChildAnchors(nodes, "p1", true, tempMap);
+    expect(anchored).toBe(1);
+    expect(tempMap.has(freeItem.id)).toBe(true);
+    expect(tempMap.has(pinnedItem.id)).toBe(false);
+    expect(nodes[1]!.fx).toBe(120);
+    expect(nodes[1]!.fy).toBe(70);
+    expect(nodes[1]!.fz).toBe(15);
+
+    const released = releaseTempChildAnchors(tempMap, true);
+    expect(released).toBe(1);
+    expect(tempMap.size).toBe(0);
+    expect(nodes[1]!.fx).toBeUndefined();
+    expect(nodes[1]!.fy).toBeUndefined();
+    expect(nodes[1]!.fz).toBeUndefined();
+    // 原已固定节点丝毫不受影响
+    expect(nodes[2]!.fx).toBe(80);
+    expect(nodes[2]!.fy).toBe(40);
+    expect(nodes[2]!.fz).toBe(5);
+  });
+
+  it("3D 细线视距自适应拾取精度在近/中/远景平滑夹紧于 [1.2, 7.5]", () => {
+    expect(computeAdaptiveLinkHoverPrecision(60)).toBe(1.2);
+    expect(computeAdaptiveLinkHoverPrecision(300)).toBeCloseTo(3.3, 2);
+    expect(computeAdaptiveLinkHoverPrecision(900)).toBe(7.5);
+    expect(computeAdaptiveLinkHoverPrecision(Number.NaN)).toBe(2.8);
+  });
+
+  it("collectSearchableNodes 可检索已收起项目中的活跃任务并标记 collapsed，同时遵守归档筛选", () => {
+    const data = makeFixture();
+    const list = collectSearchableNodes(data, createDefaultFilterState(), new Set());
+    const core2 = list.find((e) => e.node.id === "item:p1:CORE-2");
+    const archivedItem = list.find((e) => e.node.id === "item:p1:CORE-4");
+    const proj1 = list.find((e) => e.node.id === "project:p1");
+    expect(proj1?.collapsed).toBe(false);
+    expect(core2?.collapsed).toBe(true);
+    expect(archivedItem).toBeUndefined();
+  });
+
+  it("v3.1.0 支持模块子树筛选、路线图筛选、文档节点 showDocs 开关及模块配色图例", () => {
+    const data = makeFixture();
+    data.projects[0]!.modules = [
+      { id: "m-root", name: "引擎内核", parentId: null },
+      { id: "m-sub", name: "渲染管线", parentId: "m-root" },
+    ];
+    data.projects[0]!.roadmaps = [{ id: "rm-1", name: "Q1 发布路线图", type: "timeline" }];
+
+    const core1 = data.nodes.find((n) => n.id === "item:p1:CORE-1");
+    const core2 = data.nodes.find((n) => n.id === "item:p1:CORE-2");
+    if (core1 && core1.nodeType === "item") {
+      core1.moduleId = "m-root";
+      core1.moduleName = "引擎内核";
+      core1.roadmapIds = ["rm-1"];
+    }
+    if (core2 && core2.nodeType === "item") {
+      core2.moduleId = "m-sub";
+      core2.moduleName = "渲染管线";
+      core2.roadmapIds = [];
+    }
+    data.nodes.push({
+      id: "doc:p1:d1",
+      nodeType: "doc",
+      projectId: "p1",
+      projectName: "主项目",
+      projectColor: "#39C5BB",
+      docId: "d1",
+      title: "ADR-001 渲染架构决策",
+      category: "adr",
+      moduleId: "m-root",
+      moduleName: "引擎内核",
+      pinned: true,
+      linkedItemCount: 1,
+      archived: false,
+      updatedAt: "2026-12-07T00:00:00Z",
+    });
+    data.edges.push({
+      id: "doc:p1:d1:CORE-1",
+      source: "doc:p1:d1",
+      target: "item:p1:CORE-1",
+      kind: "doc_link",
+      projectId: "p1",
+      archived: false,
+      label: "文档引用",
+    });
+
+    // 1. 默认 showDocs=false：隐藏文档节点与 doc_link 边
+    const defaultVis = buildVisibleGraph(data, createDefaultFilterState(), new Set(["p1"]));
+    expect(defaultVis.nodes.some((n) => n.nodeType === "doc")).toBe(false);
+    expect(defaultVis.edges.some((e) => e.kind === "doc_link")).toBe(false);
+
+    // 2. 开启 showDocs=true：显示文档节点与 doc_link 边
+    const withDocs = buildVisibleGraph(
+      data,
+      { ...createDefaultFilterState(), showDocs: true },
+      new Set(["p1"]),
+    );
+    expect(withDocs.nodes.some((n) => n.id === "doc:p1:d1")).toBe(true);
+    expect(withDocs.edges.some((e) => e.kind === "doc_link")).toBe(true);
+
+    // 3. 模块子树筛选 m-root：应命中 m-root 与子模块 m-sub，排除无模块的 CORE-3
+    const byModule = buildVisibleGraph(
+      data,
+      { ...createDefaultFilterState(), moduleId: "m-root", showDocs: true },
+      new Set(["p1"]),
+    );
+    const modNodeIds = new Set(byModule.nodes.map((n) => n.id));
+    expect(modNodeIds.has("item:p1:CORE-1")).toBe(true);
+    expect(modNodeIds.has("item:p1:CORE-2")).toBe(true);
+    expect(modNodeIds.has("doc:p1:d1")).toBe(true);
+    expect(modNodeIds.has("item:p1:CORE-3")).toBe(false);
+
+    // 4. 路线图筛选 rm-1：仅命中属于该路线图的 CORE-1
+    const byRoadmap = buildVisibleGraph(
+      data,
+      { ...createDefaultFilterState(), roadmapId: "rm-1" },
+      new Set(["p1"]),
+    );
+    const rmNodeIds = new Set(byRoadmap.nodes.map((n) => n.id));
+    expect(rmNodeIds.has("item:p1:CORE-1")).toBe(true);
+    expect(rmNodeIds.has("item:p1:CORE-2")).toBe(false);
+
+    // 5. 模块配色图例聚合
+    const legend = buildModuleColorLegend(data.projects, withDocs.nodes, true);
+    expect(legend.map((l) => l.name)).toContain("引擎内核");
+    expect(legend.map((l) => l.name)).toContain("渲染管线");
   });
 });

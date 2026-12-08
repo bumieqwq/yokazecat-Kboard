@@ -8,12 +8,15 @@ import type {
   StatusCategory,
 } from "../../../api/types";
 import type { GraphFilterState, GraphHighlightMode } from "../graphEngine";
+import type { GraphItemLabelMode } from "../labelLayout";
+import { renderOptionWithTooltip } from "../../../utils/selectHelpers";
+import { buildModuleTreeOptions } from "../../../utils/moduleTree";
 
 const props = defineProps<{
   filters: GraphFilterState;
   highlightMode: GraphHighlightMode;
   bloomEnabled: boolean;
-  showItemLabels: boolean;
+  itemLabelMode: GraphItemLabelMode;
   animateMotion: boolean;
   isDark: boolean;
   scopeMode: "workspace" | "project";
@@ -24,7 +27,7 @@ const emit = defineEmits<{
   (event: "update:filters", value: GraphFilterState): void;
   (event: "update:highlightMode", value: GraphHighlightMode): void;
   (event: "update:bloomEnabled", value: boolean): void;
-  (event: "update:showItemLabels", value: boolean): void;
+  (event: "update:itemLabelMode", value: GraphItemLabelMode): void;
   (event: "update:animateMotion", value: boolean): void;
 }>();
 
@@ -62,6 +65,7 @@ const edgeKindOptions: Array<{ label: string; value: GraphEdgeKind }> = [
   { label: "项目隶属线", value: "belongs_to" },
   { label: "父子任务线", value: "parent_child" },
   { label: "#KEY 引用线", value: "reference" },
+  { label: "文档关联（doc_link）", value: "doc_link" },
   { label: "项目间联系线", value: "project_related" },
 ];
 
@@ -73,6 +77,25 @@ const releaseOptions = computed(() =>
 );
 const labelOptions = computed(() =>
   (props.activeProject?.labels ?? []).map((l) => ({ label: l.name, value: l.id })),
+);
+const moduleTreeOptions = computed(() =>
+  buildModuleTreeOptions(
+    (props.activeProject?.modules ?? []).map((m) => ({
+      ...m,
+      description: "",
+      rank: "",
+      directItemCount: 0,
+      totalItemCount: 0,
+      createdAt: "",
+      updatedAt: "",
+    })),
+  ),
+);
+const roadmapOptions = computed(() =>
+  (props.activeProject?.roadmaps ?? []).map((rm) => ({
+    label: `${rm.name}（${rm.type === "timeline" ? "时间线" : "看板"}）`,
+    value: rm.id,
+  })),
 );
 
 function patchFilter<K extends keyof GraphFilterState>(key: K, value: GraphFilterState[K]): void {
@@ -114,6 +137,15 @@ function patchFilter<K extends keyof GraphFilterState>(key: K, value: GraphFilte
           />
         </n-space>
         <n-space justify="space-between" align="center">
+          <n-text>显示项目文档节点（ADR/Spec）</n-text>
+          <n-switch
+            :value="filters.showDocs"
+            size="small"
+            data-testid="graph-show-docs-toggle"
+            @update:value="(v: boolean) => patchFilter('showDocs', v)"
+          />
+        </n-space>
+        <n-space justify="space-between" align="center">
           <n-text>仅看存在阻塞关系的链路</n-text>
           <n-switch
             :value="filters.onlyBlockedChain"
@@ -122,14 +154,18 @@ function patchFilter<K extends keyof GraphFilterState>(key: K, value: GraphFilte
             @update:value="(v: boolean) => patchFilter('onlyBlockedChain', v)"
           />
         </n-space>
-        <n-space justify="space-between" align="center">
-          <n-text>常驻显示任务标签（Key）</n-text>
-          <n-switch
-            :value="showItemLabels"
+        <n-space vertical :size="4">
+          <n-text>常驻任务标签（L / Shift+L）</n-text>
+          <n-radio-group
+            :value="itemLabelMode"
             size="small"
-            data-testid="graph-item-labels-toggle"
-            @update:value="(v: boolean) => emit('update:showItemLabels', v)"
-          />
+            data-testid="graph-item-labels-mode"
+            @update:value="(v: GraphItemLabelMode) => emit('update:itemLabelMode', v)"
+          >
+            <n-radio-button value="off" data-testid="graph-label-mode-off">关闭</n-radio-button>
+            <n-radio-button value="key" data-testid="graph-label-mode-key">仅 Key</n-radio-button>
+            <n-radio-button value="full" data-testid="graph-label-mode-full">Key+文字</n-radio-button>
+          </n-radio-group>
         </n-space>
         <n-space justify="space-between" align="center">
           <n-text>星盘与全息晶体自转</n-text>
@@ -168,6 +204,7 @@ function patchFilter<K extends keyof GraphFilterState>(key: K, value: GraphFilte
       <n-select
         :value="filters.kinds"
         :options="kindOptions"
+        :consistent-menu-width="false"
         multiple
         clearable
         size="small"
@@ -181,6 +218,7 @@ function patchFilter<K extends keyof GraphFilterState>(key: K, value: GraphFilte
       <n-select
         :value="filters.statusCategories"
         :options="statusOptions"
+        :consistent-menu-width="false"
         multiple
         clearable
         size="small"
@@ -194,6 +232,7 @@ function patchFilter<K extends keyof GraphFilterState>(key: K, value: GraphFilte
       <n-select
         :value="filters.priorities"
         :options="priorityOptions"
+        :consistent-menu-width="false"
         multiple
         clearable
         size="small"
@@ -205,10 +244,38 @@ function patchFilter<K extends keyof GraphFilterState>(key: K, value: GraphFilte
     <template v-if="scopeMode === 'project' && activeProject">
       <n-divider style="margin: 12px 0" />
       <div class="kb-graph-filter-section">
+        <span class="kb-graph-filter-label">单项目 · 功能模块（含子模块）</span>
+        <n-tree-select
+          :value="filters.moduleId"
+          :options="moduleTreeOptions"
+          clearable
+          size="small"
+          placeholder="全部模块"
+          data-testid="graph-filter-module"
+          @update:value="(v: string | null) => patchFilter('moduleId', v ?? null)"
+        />
+      </div>
+      <div class="kb-graph-filter-section">
+        <span class="kb-graph-filter-label">单项目 · 路线图</span>
+        <n-select
+          :value="filters.roadmapId"
+          :options="roadmapOptions"
+          :consistent-menu-width="false"
+          :render-option="renderOptionWithTooltip"
+          clearable
+          size="small"
+          placeholder="全部路线图"
+          data-testid="graph-filter-roadmap"
+          @update:value="(v: string | null) => patchFilter('roadmapId', v)"
+        />
+      </div>
+      <div class="kb-graph-filter-section">
         <span class="kb-graph-filter-label">单项目 · 迭代</span>
         <n-select
           :value="filters.sprintId"
           :options="sprintOptions"
+          :consistent-menu-width="false"
+          :render-option="renderOptionWithTooltip"
           clearable
           size="small"
           placeholder="全部迭代"
@@ -220,6 +287,8 @@ function patchFilter<K extends keyof GraphFilterState>(key: K, value: GraphFilte
         <n-select
           :value="filters.releaseId"
           :options="releaseOptions"
+          :consistent-menu-width="false"
+          :render-option="renderOptionWithTooltip"
           clearable
           size="small"
           placeholder="全部版本"
@@ -231,6 +300,8 @@ function patchFilter<K extends keyof GraphFilterState>(key: K, value: GraphFilte
         <n-select
           :value="filters.labelId"
           :options="labelOptions"
+          :consistent-menu-width="false"
+          :render-option="renderOptionWithTooltip"
           clearable
           size="small"
           placeholder="全部标签"

@@ -43,6 +43,8 @@
                 <RouterView :key="String(route.params.pid ?? route.path)" />
               </div>
               <CommandPalette :project-id="effectiveProjectId" :in-project-route="Boolean(routeProjectId)" />
+              <QuickCaptureModal :default-project-id="effectiveProjectId" />
+              <NotificationCenterDrawer />
             </n-layout>
           </n-layout>
         </n-dialog-provider>
@@ -61,6 +63,8 @@ import { useProjects } from "./composables/useProjects";
 import AppSidebar from "./components/AppSidebar.vue";
 import AppTopbar from "./components/AppTopbar.vue";
 import CommandPalette from "./components/CommandPalette.vue";
+import QuickCaptureModal from "./components/QuickCaptureModal.vue";
+import NotificationCenterDrawer from "./components/NotificationCenterDrawer.vue";
 import RouterLoadingBar from "./components/RouterLoadingBar.vue";
 
 const route = useRoute();
@@ -77,7 +81,7 @@ const effectiveProjectId = computed(() => {
     ? saved
     : "";
 });
-const isBoardRoute = computed(() => route.name === "board");
+const isBoardRoute = computed(() => false);
 const isGraphRoute = computed(() => route.name === "workspace-graph");
 
 watch(
@@ -170,7 +174,9 @@ const themeOverrides = computed<GlobalThemeOverrides>(() => {
       textColorHoverPrimary: dark ? "#0A1F1E" : "#0F2927",
       textColorPressedPrimary: dark ? "#0A1F1E" : "#0F2927",
       textColorFocusPrimary: dark ? "#0A1F1E" : "#0F2927",
-      textColorDisabledPrimary: dark ? "rgba(255, 255, 255, 0.55)" : "rgba(15, 41, 39, 0.55)",
+      textColorDisabledPrimary: dark ? "rgba(255, 255, 255, 0.78)" : "rgba(15, 41, 39, 0.68)",
+      colorDisabledPrimary: dark ? "rgba(57, 197, 187, 0.24)" : "rgba(57, 197, 187, 0.35)",
+      borderDisabledPrimary: dark ? "1px solid rgba(57, 197, 187, 0.35)" : "1px solid rgba(57, 197, 187, 0.45)",
       ...(dark
         ? {}
         : {
@@ -222,10 +228,11 @@ const themeOverrides = computed<GlobalThemeOverrides>(() => {
 
 useShortcuts({
   onCreate: () => window.dispatchEvent(new CustomEvent("kb:shortcut:create")),
+  onQuickCapture: () => window.dispatchEvent(new CustomEvent("kb:shortcut:quick-capture")),
   onCommand: () => window.dispatchEvent(new CustomEvent("kb:shortcut:command")),
   onSearch: () => window.dispatchEvent(new CustomEvent("kb:shortcut:search")),
   onEscape: () => window.dispatchEvent(new CustomEvent("kb:shortcut:escape")),
-  canCreate: computed(() => route.name === "board" || route.name === "list"),
+  canCreate: computed(() => route.name === "project-roadmap-detail" || route.name === "list"),
   canSearch: computed(() => route.name === "list"),
 });
 </script>

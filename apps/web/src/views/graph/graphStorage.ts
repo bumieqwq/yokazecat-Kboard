@@ -5,6 +5,7 @@ import {
   type GraphHighlightMode,
   type GraphLayoutMode,
 } from "./graphEngine";
+import type { GraphItemLabelMode } from "./labelLayout";
 
 export type GraphViewMode = "3d" | "2d" | "table";
 
@@ -14,19 +15,21 @@ export interface GraphStoredPrefs {
   layoutMode: GraphLayoutMode;
   highlightMode: GraphHighlightMode;
   bloomEnabled: boolean;
-  showItemLabels: boolean;
+  itemLabelMode: GraphItemLabelMode;
   animateMotion: boolean;
   includeArchived: boolean;
   hideIsolated: boolean;
+  showDocs: boolean;
   edgeKinds: GraphEdgeKind[];
 }
 
 export const GRAPH_PREFS_STORAGE_KEY = "kb.graph.prefs.v1";
 
 const VALID_VIEW_MODES = new Set<string>(["3d", "2d", "table"]);
-const VALID_COLOR_BY = new Set<string>(["project", "status", "priority", "kind"]);
+const VALID_COLOR_BY = new Set<string>(["project", "status", "priority", "kind", "module"]);
 const VALID_LAYOUT_MODES = new Set<string>(["force", "radialout", "td"]);
 const VALID_HIGHLIGHT_MODES = new Set<string>(["chain", "neighbors"]);
+const VALID_ITEM_LABEL_MODES = new Set<string>(["off", "key", "full"]);
 const VALID_EDGE_KINDS = new Set<string>(ALL_EDGE_KINDS);
 
 export function createDefaultGraphPrefs(): GraphStoredPrefs {
@@ -36,10 +39,11 @@ export function createDefaultGraphPrefs(): GraphStoredPrefs {
     layoutMode: "force",
     highlightMode: "chain",
     bloomEnabled: true,
-    showItemLabels: false,
+    itemLabelMode: "off",
     animateMotion: true,
     includeArchived: false,
     hideIsolated: false,
+    showDocs: false,
     edgeKinds: [...ALL_EDGE_KINDS],
   };
 }
@@ -53,11 +57,12 @@ function getStorage(): Storage | null {
   }
 }
 
-const NEW_V27_EDGE_KINDS: readonly GraphEdgeKind[] = [
+const NEW_V31_EDGE_KINDS: readonly GraphEdgeKind[] = [
   "blocks",
   "relates_to",
   "duplicates",
   "project_depends",
+  "doc_link",
 ];
 
 export function parseGraphPrefs(rawJson: string | null): GraphStoredPrefs {
@@ -74,9 +79,9 @@ export function parseGraphPrefs(rawJson: string | null): GraphStoredPrefs {
           (item): item is GraphEdgeKind => typeof item === "string" && VALID_EDGE_KINDS.has(item),
         )
       : null;
-    const isV27EdgeSchema = obj.edgeKindsVersion === 2;
+    const isV31EdgeSchema = obj.edgeKindsVersion === 3;
     const normalizedEdgeKinds = edgeKindsRaw
-      ? Array.from(new Set(isV27EdgeSchema ? edgeKindsRaw : [...edgeKindsRaw, ...NEW_V27_EDGE_KINDS]))
+      ? Array.from(new Set(isV31EdgeSchema ? edgeKindsRaw : [...edgeKindsRaw, ...NEW_V31_EDGE_KINDS]))
       : defaults.edgeKinds;
 
     return {
@@ -97,14 +102,21 @@ export function parseGraphPrefs(rawJson: string | null): GraphStoredPrefs {
           ? (obj.highlightMode as GraphHighlightMode)
           : defaults.highlightMode,
       bloomEnabled: typeof obj.bloomEnabled === "boolean" ? obj.bloomEnabled : defaults.bloomEnabled,
-      showItemLabels:
-        typeof obj.showItemLabels === "boolean" ? obj.showItemLabels : defaults.showItemLabels,
+      itemLabelMode:
+        typeof obj.itemLabelMode === "string" && VALID_ITEM_LABEL_MODES.has(obj.itemLabelMode)
+          ? (obj.itemLabelMode as GraphItemLabelMode)
+          : typeof obj.showItemLabels === "boolean"
+            ? obj.showItemLabels
+              ? "key"
+              : "off"
+            : defaults.itemLabelMode,
       animateMotion:
         typeof obj.animateMotion === "boolean" ? obj.animateMotion : defaults.animateMotion,
       includeArchived:
         typeof obj.includeArchived === "boolean" ? obj.includeArchived : defaults.includeArchived,
       hideIsolated:
         typeof obj.hideIsolated === "boolean" ? obj.hideIsolated : defaults.hideIsolated,
+      showDocs: typeof obj.showDocs === "boolean" ? obj.showDocs : defaults.showDocs,
       edgeKinds: normalizedEdgeKinds,
     };
   } catch {
@@ -126,7 +138,7 @@ export function saveGraphPrefs(prefs: GraphStoredPrefs): void {
   const storage = getStorage();
   if (!storage) return;
   try {
-    storage.setItem(GRAPH_PREFS_STORAGE_KEY, JSON.stringify({ ...prefs, edgeKindsVersion: 2 }));
+    storage.setItem(GRAPH_PREFS_STORAGE_KEY, JSON.stringify({ ...prefs, edgeKindsVersion: 3 }));
   } catch {
     // 无痕模式或配额已满时静默忽略
   }

@@ -68,21 +68,51 @@
   background: #060a14;
 }
 
+.kb-graph-canvas-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
 .kb-graph-canvas-host {
   width: 100%;
   height: 100%;
+}
+
+/* 彻底关闭第三方 float-tooltip 双层黑框，改由受控全息玻璃卡片接管 */
+.kb-graph-stage .float-tooltip-kap {
+  display: none !important;
+}
+
+/* 画布光标语义：空白区可拖拽抓手，仅命中节点/连线时为手型点击 */
+.kb-graph-stage canvas {
+  cursor: grab;
+}
+
+.kb-graph-stage canvas:active {
+  cursor: grabbing;
+}
+
+.kb-graph-stage canvas.clickable {
+  cursor: pointer;
+}
+
+.kb-graph-stage canvas.grabbable {
+  cursor: grabbing;
 }
 
 .kb-graph-overlay-stats {
   position: absolute;
   top: 12px;
   left: 12px;
+  right: calc(12px + var(--kb-graph-panel-offset, 0px));
   z-index: 4;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   pointer-events: none;
+  transition: right 0.22s ease;
 }
 
 .kb-graph-overlay-stats > * {
@@ -138,6 +168,51 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+.kb-graph-legend-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 5px;
+  margin: -2px -3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: opacity 0.16s ease, background-color 0.16s ease;
+}
+
+.kb-graph-legend-btn:hover {
+  background: rgba(148, 163, 184, 0.16);
+}
+
+.kb-graph-legend-btn:focus-visible {
+  outline: 2px solid var(--kb-primary, #39c5bb);
+  outline-offset: 2px;
+}
+
+.kb-graph-legend-btn-off {
+  opacity: 0.36;
+  text-decoration: line-through;
+}
+
+.kb-graph-shortcuts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.kb-graph-shortcuts-list code {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(148, 163, 184, 0.22);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
 }
 
 .kb-graph-legend-line {
@@ -208,6 +283,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .kb-graph-side-panel,
+  .kb-graph-overlay-stats,
   .kb-graph-legend,
   .kb-graph-table-wrap {
     transition: none;
@@ -251,13 +327,368 @@
   gap: 2px;
 }
 
-.kb-graph-tooltip {
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 12px;
-  line-height: 1.45;
-  background: rgba(15, 23, 42, 0.9);
+/* 3D 屏幕空间全息牵引线与玻璃标签叠加层（免疫 Bloom 糊字、不劫持射线） */
+.kb-graph-label-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+}
+
+.kb-graph-leader-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.kb-holo-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 7px 0 8px;
+  border-radius: 5px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  white-space: nowrap;
+  overflow: hidden;
+  will-change: transform;
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+}
+
+.kb-holo-label-compact {
+  padding: 0 6px 0 7px;
+  gap: 4px;
+}
+
+.kb-graph-label-overlay-dark .kb-holo-label {
+  background: rgba(8, 15, 30, 0.76);
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  color: #e2e8f0;
+  box-shadow: 0 2px 10px rgba(2, 6, 23, 0.42);
+}
+
+.kb-graph-label-overlay-dark .kb-holo-label-active {
+  background: rgba(8, 16, 34, 0.9);
+  border-color: var(--kb-holo-accent, #39c5bb);
   color: #f8fafc;
-  max-width: 260px;
+  box-shadow: 0 0 12px rgba(57, 197, 187, 0.22), 0 3px 12px rgba(2, 6, 23, 0.56);
+}
+
+.kb-graph-label-overlay-light .kb-holo-label {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  color: #1e293b;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+.kb-graph-label-overlay-light .kb-holo-label-active {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: var(--kb-holo-accent, #0d9488);
+  color: #020617;
+  box-shadow: 0 3px 12px rgba(13, 148, 136, 0.16);
+}
+
+.kb-holo-label-blocked {
+  border-color: rgba(251, 113, 133, 0.78) !important;
+}
+
+.kb-holo-label-bar {
+  position: absolute;
+  left: 1px;
+  top: 3px;
+  bottom: 3px;
+  width: 2.5px;
+  border-radius: 1.5px;
+  background: var(--kb-holo-accent, #39c5bb);
+}
+
+.kb-holo-label-badge {
+  flex: 0 0 auto;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.kb-graph-label-overlay-dark .kb-holo-label-badge {
+  background: rgba(57, 197, 187, 0.16);
+  color: #67e8f9;
+}
+
+.kb-graph-label-overlay-light .kb-holo-label-badge {
+  background: rgba(13, 148, 136, 0.12);
+  color: #0f766e;
+}
+
+.kb-holo-label-blocked .kb-holo-label-badge {
+  background: rgba(251, 113, 133, 0.18);
+  color: #fda4af;
+}
+
+.kb-graph-label-overlay-light .kb-holo-label-blocked .kb-holo-label-badge {
+  background: rgba(225, 29, 72, 0.12);
+  color: #be123c;
+}
+
+.kb-holo-label-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.kb-holo-label-active .kb-holo-label-title {
+  font-weight: 600;
+}
+
+.kb-holo-label-suffix {
+  flex: 0 0 auto;
+  font-size: 10px;
+  opacity: 0.72;
+}
+
+.kb-holo-label-pin {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin-left: 2px;
+  transform: rotate(45deg);
+  border-radius: 1px;
+  background: var(--kb-holo-accent, #39c5bb);
+  box-shadow: 0 0 4px rgba(57, 197, 187, 0.55);
+}
+
+/* 双主题单层全息毛玻璃 Tooltip（高层级、自动避让侧栏、右键隐藏） */
+.kb-holo-tooltip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 16;
+  min-width: 256px;
+  width: max-content;
+  max-width: min(380px, calc(100% - 24px));
+  box-sizing: border-box;
+  padding: 10px 12px 10px 14px;
+  border-radius: 7px;
+  pointer-events: none;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  will-change: transform;
+}
+
+.kb-holo-tooltip-dark {
+  background: rgba(8, 15, 32, 0.9);
+  border: 1px solid rgba(57, 197, 187, 0.36);
+  color: #e2e8f0;
+  box-shadow: 0 8px 28px rgba(2, 6, 23, 0.62), 0 0 16px rgba(57, 197, 187, 0.12);
+}
+
+.kb-holo-tooltip-light {
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(13, 148, 136, 0.28);
+  color: #0f172a;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+.kb-holo-tooltip-bar {
+  position: absolute;
+  left: 2px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--kb-holo-accent, #39c5bb);
+}
+
+.kb-holo-tooltip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kb-holo-tooltip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--kb-holo-accent, #39c5bb);
+}
+
+.kb-holo-tooltip-key {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: 3px;
+  flex: 0 0 auto;
+}
+
+.kb-holo-tooltip-dark .kb-holo-tooltip-key {
+  background: rgba(57, 197, 187, 0.16);
+  color: #67e8f9;
+}
+
+.kb-holo-tooltip-light .kb-holo-tooltip-key {
+  background: rgba(13, 148, 136, 0.12);
+  color: #0f766e;
+}
+
+.kb-holo-tooltip-status {
+  margin-left: auto;
+  font-size: 11px;
+  opacity: 0.78;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kb-holo-tooltip-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+.kb-holo-tooltip-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 11.5px;
+  opacity: 0.8;
+}
+
+.kb-holo-tooltip-pinned {
+  color: var(--kb-holo-accent, #39c5bb);
+  font-weight: 600;
+}
+
+.kb-holo-tooltip-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kb-holo-tooltip-progress-track {
+  flex: 1 1 auto;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: rgba(148, 163, 184, 0.24);
+}
+
+.kb-holo-tooltip-progress-fill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--kb-holo-accent, #39c5bb);
+}
+
+.kb-holo-tooltip-progress-pct {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  opacity: 0.82;
+}
+
+.kb-holo-tooltip-alert {
+  padding: 4px 8px;
+  border-radius: 4px;
+  border-left: 2.5px solid #fb7185;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.kb-holo-tooltip-dark .kb-holo-tooltip-alert {
+  background: rgba(251, 113, 133, 0.14);
+  color: #fda4af;
+}
+
+.kb-holo-tooltip-light .kb-holo-tooltip-alert {
+  background: rgba(225, 29, 72, 0.08);
+  color: #be123c;
+  border-left-color: #e11d48;
+}
+
+.kb-holo-tooltip-edge-flow {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.kb-holo-tooltip-edge-node {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-weight: 500;
+}
+
+.kb-holo-tooltip-edge-arrow {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  padding-left: 4px;
+  color: var(--kb-holo-accent, #39c5bb);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.kb-holo-tooltip-note {
+  font-size: 11.5px;
+  opacity: 0.82;
+  word-break: break-word;
+}
+
+
+.kb-graph-module-legend {
+  position: absolute;
+  left: 16px;
+  bottom: 54px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: calc(100% - 32px - var(--kb-graph-panel-offset, 0px));
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--kb-border);
+  background: color-mix(in srgb, var(--kb-surface-code) 88%, transparent);
+  backdrop-filter: blur(8px);
+  font-size: 11px;
+}
+.kb-graph-module-legend-label {
+  color: var(--kb-text-muted);
+  font-weight: 600;
+}
+.kb-graph-module-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.kb-graph-module-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }

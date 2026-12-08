@@ -15,7 +15,9 @@ const emit = defineEmits<{
 
 function labelFor(node: GraphNode | null, fallback: string): string {
   if (!node) return fallback;
-  return node.nodeType === "project" ? `${node.name}（${node.keyPrefix}）` : `${node.key} · ${node.title}`;
+  if (node.nodeType === "project") return `${node.name}（${node.keyPrefix}）`;
+  if (node.nodeType === "doc") return `[文档] ${node.title}`;
+  return `${node.key} · ${node.title}`;
 }
 </script>
 

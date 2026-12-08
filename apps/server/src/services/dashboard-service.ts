@@ -34,9 +34,13 @@ export class DashboardService {
     });
   }
 
-  public today(query: DashboardTodayQuery): DashboardTodayDto {
+  public today(
+    query: DashboardTodayQuery,
+    allowedProjectIds: readonly string[] | "*" = "*",
+  ): DashboardTodayDto {
     const { refresh, ...filters } = query;
-    const cacheKey = JSON.stringify(filters);
+    const scopeKey = allowedProjectIds === "*" ? "*" : [...allowedProjectIds].sort().join(",");
+    const cacheKey = JSON.stringify({ ...filters, scopeKey });
     const nowDate = this.clock.now();
     const nowMs = nowDate.getTime();
     for (const [key, entry] of this.cache) {
@@ -59,9 +63,14 @@ export class DashboardService {
     const projectStatuses: DashboardTodayDto["projectStatuses"] = {};
     const warnings: DashboardTodayDto["warnings"] = [];
 
+    const allowedSet = allowedProjectIds === "*" ? null : new Set(allowedProjectIds);
     const activeProjects = this.registry
       .list("active")
-      .filter((project) => !filters.projectId || project.id === filters.projectId);
+      .filter(
+        (project) =>
+          (!filters.projectId || project.id === filters.projectId) &&
+          (!allowedSet || allowedSet.has(project.id)),
+      );
 
     for (const project of activeProjects) {
       try {

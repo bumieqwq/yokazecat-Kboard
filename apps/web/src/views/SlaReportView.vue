@@ -73,7 +73,7 @@ onMounted(() => { void load(); });
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
+  <n-layout-content class="kb-page-fluid">
     <n-space vertical :size="16">
       <n-page-header title="SLA 报表" subtitle="按时间范围查看缺陷响应与解决情况">
         <template #extra>

@@ -1,5 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { APP_VERSION, DomainError, ITEM_KINDS, WORKSPACE_LINK_KINDS, z } from "@kboard/shared";
+import { APP_VERSION, DOC_CATEGORIES, DomainError, ITEM_KINDS, WORKSPACE_LINK_KINDS, z } from "@kboard/shared";
 import type { VerifiedMcpToken } from "../services/mcp-token-service.js";
 import type { McpInput, McpToolService } from "./service.js";
 
@@ -54,6 +54,13 @@ export const MCP_INPUT_SCHEMA = z.object({
   labelIds: z.array(z.string()).optional(),
   sprintId: z.string().nullable().optional(),
   releaseId: z.string().nullable().optional(),
+  moduleId: z.string().nullable().optional(),
+  category: z.enum(DOC_CATEGORIES).optional(),
+  pinned: z.boolean().optional(),
+  parentId: z.string().nullable().optional(),
+  description: z.string().optional(),
+  beforeId: z.string().optional(),
+  afterId: z.string().optional(),
   dry_run: z.boolean().optional(),
   keys: z.array(z.string()).optional(),
   changes: z.record(z.string(), z.unknown()).optional(),
@@ -61,6 +68,18 @@ export const MCP_INPUT_SCHEMA = z.object({
   backupBeforeDelete: z.boolean().optional(),
   deleteVaultBackups: z.boolean().optional(),
   includeAttachments: z.boolean().optional(),
+  includeArchived: z.boolean().optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+  frequency: z.enum(["daily", "weekly", "monthly", "after_complete"]).optional(),
+  interval: z.number().int().min(1).max(365).optional(),
+  dayOfWeek: z.number().int().min(0).max(6).nullable().optional(),
+  dayOfMonth: z.number().int().min(1).max(31).nullable().optional(),
+  titleTemplate: z.string().optional(),
+  defaultKind: z.enum(ITEM_KINDS).optional(),
+  defaultStatusId: z.string().optional(),
+  defaultPriority: z.number().int().min(0).max(4).optional(),
+  defaultBody: z.string().optional(),
+  enabled: z.boolean().optional(),
 }).passthrough();
 
 export function createMcpServer(tools: McpToolService, token: VerifiedMcpToken | null): McpServer {
@@ -76,7 +95,8 @@ export function createMcpServer(tools: McpToolService, token: VerifiedMcpToken |
             name === "kb_bulk" ||
             name === "kb_item" ||
             name === "kb_backup" ||
-            name === "kb_project",
+            name === "kb_project" ||
+            name === "kb_trash",
         },
       },
       async (input) => {

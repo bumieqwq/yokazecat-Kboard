@@ -23,6 +23,7 @@ export interface ItemRecord {
   body: string;
   statusId: string;
   priority: Priority;
+  startDate: string | null;
   dueDate: string | null;
   rank: string;
   version: number;
@@ -37,6 +38,7 @@ export interface ItemRecord {
   firstResponseAt: string | null;
   sprintId: string | null;
   releaseId: string | null;
+  moduleId: string | null;
   parentId: string | null;
 }
 
@@ -48,6 +50,7 @@ export interface ItemFilters {
   labelId?: string | undefined;
   sprintId?: string | undefined;
   releaseId?: string | undefined;
+  moduleId?: string | undefined;
 }
 
 export interface CreateItemInput {
@@ -56,11 +59,14 @@ export interface CreateItemInput {
   kind: ItemKind;
   statusId: string;
   priority: Priority;
+  startDate?: string | null | undefined;
+  dueDate?: string | null | undefined;
   severity?: number | undefined;
   slaResponseDue?: string | null | undefined;
   slaResolveDue?: string | null | undefined;
   sprintId?: string | null | undefined;
   releaseId?: string | null | undefined;
+  moduleId?: string | null | undefined;
   estimatePts?: number | null | undefined;
   parentKey?: string | null | undefined;
 }
@@ -69,12 +75,14 @@ export interface PatchItemInput {
   title?: string | undefined;
   body?: string | undefined;
   priority?: Priority | undefined;
+  startDate?: string | null | undefined;
   dueDate?: string | null | undefined;
   severity?: number | null | undefined;
   slaResponseDue?: string | null | undefined;
   slaResolveDue?: string | null | undefined;
   sprintId?: string | null | undefined;
   releaseId?: string | null | undefined;
+  moduleId?: string | null | undefined;
   estimatePts?: number | null | undefined;
   parentKey?: string | null | undefined;
 }
@@ -121,7 +129,8 @@ export class ItemRepo {
         body: input.body,
         statusId: input.statusId,
         priority: input.priority,
-        dueDate: null,
+        startDate: input.startDate ?? null,
+        dueDate: input.dueDate ?? null,
         rank: rankBetween(last?.rank ?? null, null),
         version: 1,
         createdAt: now,
@@ -134,15 +143,22 @@ export class ItemRepo {
         firstResponseAt: status === "started" ? now : null,
         sprintId: input.sprintId ?? null,
         releaseId: input.releaseId ?? null,
+        moduleId: input.moduleId ?? null,
         estimatePts: input.estimatePts ?? null,
         parentId,
       };
+      if (record.startDate && record.dueDate && record.startDate > record.dueDate) {
+        throw new DomainError("VALIDATION_FAILED", "开始日期不能晚于截止日期", {
+          field: "startDate",
+        });
+      }
       this.requireAssociation(database, "sprints", input.sprintId);
       this.requireAssociation(database, "releases", input.releaseId);
+      this.requireAssociation(database, "modules", input.moduleId);
       database
         .prepare(
-          `INSERT INTO items(id,seq,key,kind,title,body,status_id,priority,rank,version,created_at,updated_at,closed_at,severity,sla_response_due,sla_resolve_due,first_response_at,sprint_id,release_id,estimate_pts,parent_id)
-           VALUES(@id,@seq,@key,@kind,@title,@body,@statusId,@priority,@rank,@version,@createdAt,@updatedAt,@closedAt,@severity,@slaResponseDue,@slaResolveDue,@firstResponseAt,@sprintId,@releaseId,@estimatePts,@parentId)`,
+          `INSERT INTO items(id,seq,key,kind,title,body,status_id,priority,start_date,due_date,rank,version,created_at,updated_at,closed_at,severity,sla_response_due,sla_resolve_due,first_response_at,sprint_id,release_id,module_id,estimate_pts,parent_id)
+           VALUES(@id,@seq,@key,@kind,@title,@body,@statusId,@priority,@startDate,@dueDate,@rank,@version,@createdAt,@updatedAt,@closedAt,@severity,@slaResponseDue,@slaResolveDue,@firstResponseAt,@sprintId,@releaseId,@moduleId,@estimatePts,@parentId)`,
         )
         .run(record);
       syncBodyReferences(database, record.id, record.body, now);
@@ -177,6 +193,14 @@ export class ItemRepo {
       if (filters.releaseId !== undefined) {
         clauses.push("release_id=?");
         values.push(filters.releaseId);
+      }
+      if (filters.moduleId === "__unassigned__") {
+        clauses.push("module_id IS NULL");
+      } else if (filters.moduleId !== undefined) {
+        clauses.push(
+          "module_id IN (WITH RECURSIVE sub(id) AS (SELECT ? UNION ALL SELECT m.id FROM modules m JOIN sub s ON m.parent_id=s.id WHERE m.archived_at IS NULL) SELECT id FROM sub)",
+        );
+        values.push(filters.moduleId);
       }
       values.push(filters.limit ?? 100);
       const rows = database
@@ -215,6 +239,7 @@ export class ItemRepo {
     commentCount: number;
     sprint: { id: string; name: string } | null;
     release: { id: string; name: string } | null;
+    module: { id: string; name: string } | null;
     parent: ItemSummaryDto | null;
     children: ItemSummaryDto[];
     subtaskProgress: SubtaskProgressDto;
@@ -250,6 +275,9 @@ export class ItemRepo {
       const release = row.release_id === null ? undefined : database
         .prepare("SELECT id,name FROM releases WHERE id=?")
         .get(row.release_id) as { id: string; name: string } | undefined;
+      const mod = row.module_id === null || row.module_id === undefined ? undefined : database
+        .prepare("SELECT id,name FROM modules WHERE id=? AND archived_at IS NULL")
+        .get(row.module_id) as { id: string; name: string } | undefined;
       const parentRow = row.parent_id === null ? undefined : (database
         .prepare(
           `SELECT i.id, i.key, i.title, i.kind, i.status_id AS statusId, s.name AS statusName, s.category AS statusCategory, i.priority
@@ -318,6 +346,7 @@ export class ItemRepo {
         commentCount: comments.count,
         sprint: sprint ?? null,
         release: release ?? null,
+        module: mod ?? null,
         parent: parentRow ?? null,
         children,
         subtaskProgress,
@@ -353,6 +382,7 @@ export class ItemRepo {
       const current = this.requireActiveItem(database, key);
       this.requireAssociation(database, "sprints", changes.sprintId);
       this.requireAssociation(database, "releases", changes.releaseId);
+      this.requireAssociation(database, "modules", changes.moduleId);
       if (current.version !== version) {
         throw versionConflict();
       }
@@ -360,18 +390,29 @@ export class ItemRepo {
         changes.parentKey !== undefined
           ? this.resolveParentId(database, current.id, changes.parentKey)
           : undefined;
+      const effectiveStartDate =
+        changes.startDate !== undefined ? changes.startDate : (current.start_date ?? null);
+      const effectiveDueDate =
+        changes.dueDate !== undefined ? changes.dueDate : current.due_date;
+      if (effectiveStartDate && effectiveDueDate && effectiveStartDate > effectiveDueDate) {
+        throw new DomainError("VALIDATION_FAILED", "开始日期不能晚于截止日期", {
+          field: "startDate",
+        });
+      }
       const result = database
         .prepare(
           `UPDATE items SET
              title=COALESCE(@title,title),
              body=COALESCE(@body,body),
              priority=COALESCE(@priority,priority),
+             start_date=CASE WHEN @hasStartDate=1 THEN @startDate ELSE start_date END,
              due_date=CASE WHEN @hasDueDate=1 THEN @dueDate ELSE due_date END,
              severity=CASE WHEN @hasSeverity=1 THEN @severity ELSE severity END,
              sla_response_due=CASE WHEN @hasSeverity=1 THEN @slaResponseDue ELSE sla_response_due END,
              sla_resolve_due=CASE WHEN @hasSeverity=1 THEN @slaResolveDue ELSE sla_resolve_due END,
              sprint_id=CASE WHEN @hasSprint=1 THEN @sprintId ELSE sprint_id END,
              release_id=CASE WHEN @hasRelease=1 THEN @releaseId ELSE release_id END,
+             module_id=CASE WHEN @hasModule=1 THEN @moduleId ELSE module_id END,
              estimate_pts=CASE WHEN @hasEstimate=1 THEN @estimatePts ELSE estimate_pts END,
              parent_id=CASE WHEN @hasParent=1 THEN @parentId ELSE parent_id END,
              version=version+1,
@@ -382,6 +423,8 @@ export class ItemRepo {
           title: changes.title ?? null,
           body: changes.body ?? null,
           priority: changes.priority ?? null,
+          hasStartDate: changes.startDate === undefined ? 0 : 1,
+          startDate: changes.startDate ?? null,
           hasDueDate: changes.dueDate === undefined ? 0 : 1,
           dueDate: changes.dueDate ?? null,
           hasSeverity: changes.severity === undefined ? 0 : 1,
@@ -392,6 +435,8 @@ export class ItemRepo {
           sprintId: changes.sprintId ?? null,
           hasRelease: changes.releaseId === undefined ? 0 : 1,
           releaseId: changes.releaseId ?? null,
+          hasModule: changes.moduleId === undefined ? 0 : 1,
+          moduleId: changes.moduleId ?? null,
           hasEstimate: changes.estimatePts === undefined ? 0 : 1,
           estimatePts: changes.estimatePts ?? null,
           hasParent: changes.parentKey === undefined ? 0 : 1,
@@ -578,10 +623,16 @@ export class ItemRepo {
 
   private requireAssociation(
     database: Database.Database,
-    table: "sprints" | "releases",
+    table: "sprints" | "releases" | "modules",
     id: string | null | undefined,
   ): void {
     if (id === undefined || id === null) return;
+    if (table === "modules") {
+      if (!database.prepare("SELECT id FROM modules WHERE id=? AND archived_at IS NULL").get(id)) {
+        throw new DomainError("MODULE_NOT_FOUND", "功能模块不属于此项目", { field: "moduleId" });
+      }
+      return;
+    }
     if (!database.prepare(`SELECT id FROM ${table} WHERE id=?`).get(id)) {
       throw new DomainError("VALIDATION_FAILED", "迭代或版本不属于此项目", {
         field: table === "sprints" ? "sprintId" : "releaseId",
@@ -650,6 +701,7 @@ export interface ItemRow {
   body: string;
   status_id: string;
   priority: Priority;
+  start_date?: string | null;
   due_date: string | null;
   rank: string;
   version: number;
@@ -663,6 +715,7 @@ export interface ItemRow {
   first_response_at: string | null;
   sprint_id: string | null;
   release_id: string | null;
+  module_id?: string | null;
   estimate_pts: number | null;
   parent_id: string | null;
 }
@@ -677,6 +730,7 @@ export function mapItem(row: ItemRow): ItemRecord {
     body: row.body,
     statusId: row.status_id,
     priority: row.priority,
+    startDate: row.start_date ?? null,
     dueDate: row.due_date,
     rank: row.rank,
     version: row.version,
@@ -690,6 +744,7 @@ export function mapItem(row: ItemRow): ItemRecord {
     firstResponseAt: row.first_response_at,
     sprintId: row.sprint_id,
     releaseId: row.release_id,
+    moduleId: row.module_id ?? null,
     estimatePts: row.estimate_pts,
     parentId: row.parent_id ?? null,
   };

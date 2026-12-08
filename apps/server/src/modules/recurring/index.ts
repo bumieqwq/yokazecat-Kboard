@@ -11,6 +11,7 @@ export const recurringModule: ServerModule = {
   version: APP_VERSION,
   category: "feature",
   dependsOn: ["core.projects", "core.items"],
+  mcpTools: ["kb_recurring"],
   register(ctx) {
     const repo = new RecurringRepo(ctx.kernel.projectDb, ctx.kernel.activityRepo);
     const service = new RecurringService(

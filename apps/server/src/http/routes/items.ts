@@ -35,6 +35,7 @@ export function registerItemRoutes(
           labelId: query.data.labelId,
           sprintId: query.data.sprintId,
           releaseId: query.data.releaseId,
+          moduleId: query.data.moduleId,
         }),
       };
     },

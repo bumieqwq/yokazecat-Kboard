@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { GraphEdge, GraphProjectNode, GraphProjectSummary } from "../../../api/types";
+import { renderOptionWithTooltip } from "../../../utils/selectHelpers";
 
 const props = defineProps<{
   project: GraphProjectNode;
@@ -15,7 +16,7 @@ const emit = defineEmits<{
   (event: "toggleExpand", projectId: string): void;
   (event: "toggleIsolate", nodeId: string): void;
   (event: "enterSingleProject", projectId: string): void;
-  (event: "openBoard", projectId: string): void;
+  (event: "openRoute", payload: { projectId: string; suffix: "roadmaps" | "list" | "docs" | "calendar" }): void;
   (
     event: "createProjectLink",
     payload: { targetProjectId: string; kind: "project_depends" | "relates_to" },
@@ -113,9 +114,41 @@ function handleAddLink(): void {
       >
         {{ isolated ? "退出子图隔离" : "仅看该项目上下游子图" }}
       </n-button>
-      <n-button block @click="emit('openBoard', project.projectId)">
-        前往项目看板
+      <n-button
+        block
+        secondary
+        type="primary"
+        data-testid="graph-project-open-roadmaps"
+        @click="emit('openRoute', { projectId: project.projectId, suffix: 'roadmaps' })"
+      >
+        前往项目路线图
       </n-button>
+      <n-flex :size="6">
+        <n-button
+          size="small"
+          secondary
+          style="flex: 1"
+          @click="emit('openRoute', { projectId: project.projectId, suffix: 'list' })"
+        >
+          列表
+        </n-button>
+        <n-button
+          size="small"
+          secondary
+          style="flex: 1"
+          @click="emit('openRoute', { projectId: project.projectId, suffix: 'docs' })"
+        >
+          文档
+        </n-button>
+        <n-button
+          size="small"
+          secondary
+          style="flex: 1"
+          @click="emit('openRoute', { projectId: project.projectId, suffix: 'calendar' })"
+        >
+          日历
+        </n-button>
+      </n-flex>
     </n-space>
 
     <n-divider v-if="scopeMode === 'workspace' && projectOptions.length > 0" style="margin: 4px 0" />
@@ -145,6 +178,7 @@ function handleAddLink(): void {
       <n-flex :size="6" :wrap="false">
         <n-select
           v-model:value="linkKind"
+          :consistent-menu-width="false"
           size="small"
           style="width: 102px; flex: 0 0 auto"
           :options="[
@@ -155,6 +189,8 @@ function handleAddLink(): void {
         />
         <n-select
           v-model:value="targetProjectId"
+          :consistent-menu-width="false"
+          :render-option="renderOptionWithTooltip"
           size="small"
           filterable
           clearable

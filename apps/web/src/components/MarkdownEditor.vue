@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useMessage, type DropdownOption } from "naive-ui";
 import { kbApi } from "../api";
 import { webModules } from "../modules";
@@ -9,7 +9,8 @@ import MarkdownPreview from "./MarkdownPreview.vue";
 const props = defineProps<{
   modelValue: string;
   projectId: string;
-  itemKey: string;
+  itemKey?: string | undefined;
+  uploadImage?: ((file: File) => Promise<{ name: string; url: string }>) | undefined;
   placeholder?: string | undefined;
   minRows?: number | undefined;
   candidateItems?: Array<{ key: string; title: string }> | undefined;
@@ -26,6 +27,12 @@ const emit = defineEmits<{
 
 const message = useMessage();
 const mode = ref<"edit" | "preview" | "split">(props.defaultMode ?? "edit");
+watch(
+  () => props.defaultMode,
+  (next) => {
+    if (next) mode.value = next;
+  },
+);
 const uploading = ref(false);
 const attachmentsEnabled = computed(() => webModules.isEnabled("mod.attachments"));
 
@@ -71,7 +78,7 @@ function insertReference(key: string): void {
 }
 
 async function handlePaste(event: ClipboardEvent): Promise<void> {
-  if (!attachmentsEnabled.value) return;
+  if (!props.uploadImage && (!attachmentsEnabled.value || !props.itemKey)) return;
   const items = event.clipboardData?.items;
   if (!items) return;
   const imageItem = Array.from(items).find((entry) => entry.type.startsWith("image/"));
@@ -82,14 +89,23 @@ async function handlePaste(event: ClipboardEvent): Promise<void> {
   event.preventDefault();
   uploading.value = true;
   try {
-    const ext = file.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
-    const filename = file.name && file.name !== "image.png" ? file.name : `paste-${Date.now()}.${ext}`;
-    const form = new FormData();
-    form.append("file", file, filename);
-    const uploaded = await kbApi.attachments.upload(props.projectId, props.itemKey, form);
-    const url = kbApi.attachments.contentUrl(props.projectId, uploaded.attachment.id);
+    let name: string;
+    let url: string;
+    if (props.uploadImage) {
+      const uploaded = await props.uploadImage(file);
+      name = uploaded.name;
+      url = uploaded.url;
+    } else {
+      const ext = file.type.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "png";
+      const filename = file.name && file.name !== "image.png" ? file.name : `paste-${Date.now()}.${ext}`;
+      const form = new FormData();
+      form.append("file", file, filename);
+      const uploaded = await kbApi.attachments.upload(props.projectId, props.itemKey!, form);
+      name = uploaded.attachment.name;
+      url = kbApi.attachments.contentUrl(props.projectId, uploaded.attachment.id);
+    }
     const sep = props.modelValue && !props.modelValue.endsWith("\n") ? "\n" : "";
-    updateValue(`${props.modelValue}${sep}![${uploaded.attachment.name}](${url})\n`);
+    updateValue(`${props.modelValue}${sep}![${name}](${url})\n`);
     message.success("粘贴图片已自动上传并插入");
   } catch (cause: unknown) {
     message.error(cause instanceof Error ? cause.message : "粘贴上传图片失败");

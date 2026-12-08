@@ -2,6 +2,7 @@ import { onBeforeUnmount, onMounted, type ComputedRef } from "vue";
 
 interface ShortcutOptions {
   onCreate?: () => void;
+  onQuickCapture?: () => void;
   onCommand?: () => void;
   onSearch?: () => void;
   onEscape?: () => void;
@@ -17,6 +18,9 @@ export function useShortcuts(options: ShortcutOptions = {}): void {
     if (isEditable(event.target) || hasOpenDialog()) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
       event.preventDefault(); options.onCommand?.(); return;
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === "n") {
+      event.preventDefault(); options.onQuickCapture?.(); return;
     }
     if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === "n" && enabled(options.canCreate)) {
       event.preventDefault(); options.onCreate?.(); return;

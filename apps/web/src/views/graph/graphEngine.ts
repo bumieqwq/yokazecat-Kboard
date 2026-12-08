@@ -1,15 +1,17 @@
 import type {
+  GraphDocNode,
   GraphEdge,
   GraphEdgeKind,
   GraphItemNode,
   GraphNode,
+  GraphProjectSummary,
   GraphResponse,
   ItemKind,
   Priority,
   StatusCategory,
 } from "../../api/types";
 
-export type GraphColorBy = "project" | "status" | "priority" | "kind";
+export type GraphColorBy = "project" | "status" | "priority" | "kind" | "module";
 export type GraphLayoutMode = "force" | "radialout" | "td";
 export type GraphHighlightMode = "chain" | "neighbors";
 
@@ -21,6 +23,9 @@ export interface GraphFilterState {
   sprintId: string | null;
   releaseId: string | null;
   labelId: string | null;
+  moduleId: string | null;
+  roadmapId: string | null;
+  showDocs: boolean;
   edgeKinds: GraphEdgeKind[];
   hideIsolated: boolean;
   onlyBlockedChain: boolean;
@@ -55,6 +60,7 @@ export const ALL_EDGE_KINDS: readonly GraphEdgeKind[] = [
   "relates_to",
   "duplicates",
   "project_depends",
+  "doc_link",
 ];
 
 const ITEM_CHAIN_EDGE_KINDS = new Set<GraphEdgeKind>([
@@ -63,6 +69,7 @@ const ITEM_CHAIN_EDGE_KINDS = new Set<GraphEdgeKind>([
   "blocks",
   "relates_to",
   "duplicates",
+  "doc_link",
 ]);
 
 export function createDefaultFilterState(): GraphFilterState {
@@ -74,6 +81,9 @@ export function createDefaultFilterState(): GraphFilterState {
     sprintId: null,
     releaseId: null,
     labelId: null,
+    moduleId: null,
+    roadmapId: null,
+    showDocs: false,
     edgeKinds: [...ALL_EDGE_KINDS],
     hideIsolated: false,
     onlyBlockedChain: false,
@@ -88,7 +98,31 @@ export function computeDefaultExpandedProjects(data: GraphResponse): Set<string>
   return new Set();
 }
 
-function itemMatchesFilters(item: GraphItemNode, filters: GraphFilterState): boolean {
+function buildModuleSubtreeSet(
+  projects: readonly GraphProjectSummary[],
+  rootModuleId: string | null,
+): Set<string> | null {
+  if (!rootModuleId) return null;
+  const set = new Set<string>([rootModuleId]);
+  const allModules = projects.flatMap((p) => p.modules ?? []);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const mod of allModules) {
+      if (mod.parentId && set.has(mod.parentId) && !set.has(mod.id)) {
+        set.add(mod.id);
+        changed = true;
+      }
+    }
+  }
+  return set;
+}
+
+function itemMatchesFilters(
+  item: GraphItemNode,
+  filters: GraphFilterState,
+  moduleSubtree: ReadonlySet<string> | null,
+): boolean {
   if (!filters.includeArchived && item.archived) return false;
   if (filters.kinds.length > 0 && !filters.kinds.includes(item.kind)) return false;
   if (filters.statusCategories.length > 0 && !filters.statusCategories.includes(item.statusCategory)) {
@@ -98,7 +132,60 @@ function itemMatchesFilters(item: GraphItemNode, filters: GraphFilterState): boo
   if (filters.sprintId && item.sprintId !== filters.sprintId) return false;
   if (filters.releaseId && item.releaseId !== filters.releaseId) return false;
   if (filters.labelId && !item.labelIds.includes(filters.labelId)) return false;
+  if (moduleSubtree && (!item.moduleId || !moduleSubtree.has(item.moduleId))) return false;
+  if (filters.roadmapId && !(item.roadmapIds ?? []).includes(filters.roadmapId)) return false;
   return true;
+}
+
+function docMatchesFilters(
+  doc: GraphDocNode,
+  filters: GraphFilterState,
+  moduleSubtree: ReadonlySet<string> | null,
+): boolean {
+  if (!filters.showDocs) return false;
+  if (!filters.includeArchived && doc.archived) return false;
+  if (moduleSubtree && (!doc.moduleId || !moduleSubtree.has(doc.moduleId))) return false;
+  return true;
+}
+
+export interface SearchableGraphNode {
+  node: GraphNode;
+  collapsed: boolean;
+}
+
+/**
+ * 收集符合当前归档与筛选条件的全部可搜索节点（包含总览模式下已收起项目内的任务），
+ * 让工具栏搜索可直接定位已收起项目中的条目并自动展开。
+ */
+export function collectSearchableNodes(
+  data: GraphResponse,
+  filters: GraphFilterState,
+  expandedProjectIds: ReadonlySet<string>,
+): SearchableGraphNode[] {
+  const visibleProjectIds = new Set<string>();
+  const moduleSubtree = buildModuleSubtreeSet(data.projects, filters.moduleId);
+  const result: SearchableGraphNode[] = [];
+
+  for (const node of data.nodes) {
+    if (node.nodeType !== "project") continue;
+    if (!filters.includeArchived && node.archived) continue;
+    visibleProjectIds.add(node.projectId);
+    result.push({ node, collapsed: false });
+  }
+
+  for (const node of data.nodes) {
+    if (node.nodeType === "project") continue;
+    if (!visibleProjectIds.has(node.projectId)) continue;
+    if (node.nodeType === "item") {
+      if (!itemMatchesFilters(node, filters, moduleSubtree)) continue;
+    } else if (!docMatchesFilters(node, filters, moduleSubtree)) {
+      continue;
+    }
+    const isExpanded = data.scope === "project" || expandedProjectIds.has(node.projectId);
+    result.push({ node, collapsed: !isExpanded });
+  }
+
+  return result;
 }
 
 export function buildVisibleGraph(
@@ -118,21 +205,28 @@ export function buildVisibleGraph(
   }
 
   const itemNodes: GraphItemNode[] = [];
+  const docNodes: GraphDocNode[] = [];
   const visibleItemIds = new Set<string>();
+  const moduleSubtree = buildModuleSubtreeSet(data.projects, filters.moduleId);
 
   for (const node of data.nodes) {
-    if (node.nodeType !== "item") continue;
+    if (node.nodeType === "project") continue;
     if (!visibleProjectIds.has(node.projectId)) continue;
     const isExpanded = data.scope === "project" || expandedProjectIds.has(node.projectId);
     if (!isExpanded) continue;
-    if (!itemMatchesFilters(node, filters)) continue;
-    itemNodes.push(node);
-    visibleItemIds.add(node.id);
+    if (node.nodeType === "item") {
+      if (!itemMatchesFilters(node, filters, moduleSubtree)) continue;
+      itemNodes.push(node);
+      visibleItemIds.add(node.id);
+    } else if (docMatchesFilters(node, filters, moduleSubtree)) {
+      docNodes.push(node);
+    }
   }
 
   const visibleNodeIds = new Set<string>([
     ...projectNodes.map((n) => n.id),
     ...itemNodes.map((n) => n.id),
+    ...docNodes.map((n) => n.id),
   ]);
 
   const edges: GraphEdge[] = [];
@@ -173,7 +267,7 @@ export function buildVisibleGraph(
     }
   }
 
-  let finalNodes: GraphNode[] = [...projectNodes, ...itemNodes];
+  let finalNodes: GraphNode[] = [...projectNodes, ...itemNodes, ...docNodes];
   let finalEdges = edges;
 
   if (filters.hideIsolated) {
@@ -187,6 +281,7 @@ export function buildVisibleGraph(
     const keptIds = new Set<string>([
       ...projectNodes.map((n) => n.id),
       ...itemNodes.filter((n) => connectedItemIds.has(n.id)).map((n) => n.id),
+      ...docNodes.filter((n) => connectedItemIds.has(n.id)).map((n) => n.id),
     ]);
     finalNodes = finalNodes.filter((n) => keptIds.has(n.id));
     finalEdges = finalEdges.filter((e) => keptIds.has(e.source) && keptIds.has(e.target));
@@ -417,6 +512,67 @@ const KIND_COLORS: Record<ItemKind, string> = {
   doc: "#43A779",
 };
 
+const MODULE_PALETTE = [
+  "#39C5BB",
+  "#5B8DEF",
+  "#7C6EF6",
+  "#43A779",
+  "#E5A23B",
+  "#EC6B92",
+  "#2DB7D5",
+  "#9B72F2",
+];
+
+function resolveModuleColor(moduleId: string | null | undefined, isDark: boolean): string {
+  if (!moduleId) return isDark ? "#64748B" : "#94A3B8";
+  let hash = 0;
+  for (let i = 0; i < moduleId.length; i += 1) {
+    hash = (hash * 31 + moduleId.charCodeAt(i)) >>> 0;
+  }
+  return MODULE_PALETTE[hash % MODULE_PALETTE.length] ?? "#39C5BB";
+}
+
+export interface ModuleColorLegendItem {
+  id: string | null;
+  name: string;
+  color: string;
+  count: number;
+}
+
+export function buildModuleColorLegend(
+  projects: readonly GraphProjectSummary[],
+  nodes: readonly GraphNode[],
+  isDark: boolean,
+): ModuleColorLegendItem[] {
+  const nameById = new Map<string, string>();
+  for (const project of projects) {
+    for (const mod of project.modules ?? []) {
+      nameById.set(mod.id, mod.name);
+    }
+  }
+  const counts = new Map<string | null, number>();
+  for (const node of nodes) {
+    if (node.nodeType === "project") continue;
+    const modId = node.moduleId ?? null;
+    counts.set(modId, (counts.get(modId) ?? 0) + 1);
+  }
+  const entries: ModuleColorLegendItem[] = [];
+  for (const [id, count] of counts.entries()) {
+    entries.push({
+      id,
+      name: id ? (nameById.get(id) ?? "已归档模块") : "未归类",
+      color: resolveModuleColor(id, isDark),
+      count,
+    });
+  }
+  entries.sort((a, b) => {
+    if (a.id === null) return 1;
+    if (b.id === null) return -1;
+    return b.count - a.count;
+  });
+  return entries.slice(0, 12);
+}
+
 export function resolveNodeColor(
   node: GraphNode,
   colorBy: GraphColorBy,
@@ -428,6 +584,12 @@ export function resolveNodeColor(
   if (node.nodeType === "project") {
     return node.color || "#39C5BB";
   }
+  if (node.nodeType === "doc") {
+    if (colorBy === "module") {
+      return resolveModuleColor(node.moduleId, isDark);
+    }
+    return isDark ? "#C084FC" : "#9333EA";
+  }
   switch (colorBy) {
     case "status":
       return STATUS_COLORS[node.statusCategory];
@@ -435,6 +597,8 @@ export function resolveNodeColor(
       return PRIORITY_COLORS[node.priority];
     case "kind":
       return KIND_COLORS[node.kind];
+    case "module":
+      return resolveModuleColor(node.moduleId, isDark);
     case "project":
     default:
       return node.projectColor || "#39C5BB";
@@ -469,6 +633,8 @@ export function resolveEdgeColor(
         return isDark ? "#C4B5FD" : "#7C3AED";
       case "parent_child":
         return isDark ? "#5EEAD4" : "#0D9488";
+      case "doc_link":
+        return isDark ? "#E879F9" : "#9333EA";
       case "belongs_to":
       default:
         return isDark ? "#67E8F9" : "#0284C7";
@@ -489,6 +655,8 @@ export function resolveEdgeColor(
       return isDark ? "rgba(167, 139, 250, 0.6)" : "rgba(124, 58, 237, 0.52)";
     case "parent_child":
       return isDark ? "rgba(57, 197, 187, 0.52)" : "rgba(13, 148, 136, 0.52)";
+    case "doc_link":
+      return isDark ? "rgba(192, 132, 252, 0.72)" : "rgba(147, 51, 234, 0.62)";
     case "belongs_to":
     default:
       return isDark ? "rgba(148, 163, 184, 0.28)" : "rgba(100, 116, 139, 0.34)";

@@ -67,6 +67,7 @@ export class RegistryRepo {
           "DELETE FROM workspace_links WHERE source_project_id = ? OR target_project_id = ?",
         )
         .run(id, id);
+      this.database.prepare("DELETE FROM notifications WHERE project_id = ?").run(id);
       this.database.prepare("DELETE FROM projects WHERE id = ?").run(id);
     }).immediate();
   }

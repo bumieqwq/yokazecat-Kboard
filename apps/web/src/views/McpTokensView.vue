@@ -7,10 +7,15 @@ import { kbApi } from "../api";
 import type { McpTokenEntry as TokenEntry, McpTokenScope as Scope, Project } from "../api/types";
 import AgentChangesDrawer from "../components/AgentChangesDrawer.vue";
 import EmptyState from "../components/EmptyState.vue";
+import McpAuditPanel from "../components/McpAuditPanel.vue";
+import { renderOptionWithTooltip } from "../utils/selectHelpers";
 
 const router = useRouter();
 const message = useMessage();
+const activeTab = ref<"tokens" | "audit">("tokens");
 const agentReviewOpen = ref(false);
+const reviewProjectId = ref<string | undefined>(undefined);
+const auditPanelRef = ref<InstanceType<typeof McpAuditPanel> | null>(null);
 const tokens = ref<TokenEntry[]>([]);
 const projects = ref<Project[]>([]);
 const loading = ref(false);
@@ -186,28 +191,38 @@ const tokenColumns: DataTableColumns<TokenEntry> = [
   },
 ];
 
+function openAgentReview(projectId?: string): void {
+  reviewProjectId.value = projectId;
+  agentReviewOpen.value = true;
+}
+
 onMounted(() => { void load(); });
 </script>
 
 <template>
-  <n-layout-content content-style="padding: 20px 24px 24px; max-width: 1360px; margin: 0 auto">
+  <n-layout-content class="kb-page-fluid">
     <n-space vertical :size="16">
-      <n-page-header title="MCP 令牌" subtitle="为 MCP 客户端创建访问凭据。令牌明文只在创建后显示一次。">
+      <n-page-header title="MCP 集成与审计" subtitle="管理 MCP 访问凭据、客户端接入配置与 Agent 工具调用审计流水。">
         <template #extra>
           <n-flex align="center" :size="10">
             <n-tooltip>
               <template #trigger>
-                <n-button secondary aria-label="刷新 MCP 令牌" :loading="loading" @click="load">
+                <n-button
+                  secondary
+                  :aria-label="activeTab === 'audit' ? '刷新审计流水' : '刷新 MCP 令牌'"
+                  :loading="loading"
+                  @click="activeTab === 'audit' ? auditPanelRef?.reload() : load()"
+                >
                   <template #icon><KbIcon name="iconoven:refresh" :size="16" /></template>刷新
                 </n-button>
               </template>
-              重新加载令牌列表
+              重新加载当前页签数据
             </n-tooltip>
             <n-button
               secondary
               data-testid="mcp-agent-review-button"
               aria-label="打开 Agent 变更审阅"
-              @click="agentReviewOpen = true"
+              @click="openAgentReview()"
             >
               <template #icon><KbIcon name="iconoven:robot" :size="16" /></template>
               Agent 变更审阅
@@ -223,70 +238,85 @@ onMounted(() => { void load(); });
         <n-button size="small" @click="load">重试</n-button>
       </n-alert>
 
-      <n-card>
-        <template #header>
-          <div class="card-header-stack">
-            <span class="card-header-title">访问令牌</span>
-            <n-text depth="3" class="card-header-sub">吊销后，客户端不能再使用此令牌。</n-text>
-          </div>
-        </template>
-        <n-skeleton v-if="loading && !tokens.length" text :repeat="3" />
-        <EmptyState
-          v-else-if="!tokens.length && !loadError"
-          description="还没有 MCP 令牌"
-          detail="创建令牌后，可为客户端配置 stdio 或 HTTP 连接。"
-          action-label="创建令牌"
-          action-type="primary"
-          @action="createOpen = true"
-        />
-        <n-data-table
-          v-else-if="tokens.length"
-          :columns="tokenColumns"
-          :data="tokens"
-          :loading="loading"
-          :row-key="(row: TokenEntry) => row.id"
-          :row-props="(row: TokenEntry) => ({ 'data-testid': `token-row-${row.name}` })"
-          :scroll-x="880"
-        />
-      </n-card>
+      <n-tabs v-model:value="activeTab" type="line" data-testid="mcp-page-tabs">
+        <n-tab-pane name="tokens" tab="访问令牌与配置">
+          <n-space vertical :size="16">
+            <n-card>
+              <template #header>
+                <div class="card-header-stack">
+                  <span class="card-header-title">访问令牌</span>
+                  <n-text depth="3" class="card-header-sub">吊销后，客户端不能再使用此令牌。</n-text>
+                </div>
+              </template>
+              <n-skeleton v-if="loading && !tokens.length" text :repeat="3" />
+              <EmptyState
+                v-else-if="!tokens.length && !loadError"
+                description="还没有 MCP 令牌"
+                detail="创建令牌后，可为客户端配置 stdio 或 HTTP 连接。"
+                action-label="创建令牌"
+                action-type="primary"
+                @action="createOpen = true"
+              />
+              <n-data-table
+                v-else-if="tokens.length"
+                :columns="tokenColumns"
+                :data="tokens"
+                :loading="loading"
+                :row-key="(row: TokenEntry) => row.id"
+                :row-props="(row: TokenEntry) => ({ 'data-testid': `token-row-${row.name}` })"
+                :scroll-x="880"
+              />
+            </n-card>
 
-      <n-card>
-        <template #header>
-          <div class="card-header-stack">
-            <span class="card-header-title">客户端配置</span>
-            <n-text depth="3" class="card-header-sub">将下面的占位值替换为刚创建并复制的令牌。</n-text>
-          </div>
-        </template>
-        <n-space vertical :size="16">
-          <n-space vertical :size="8">
-            <n-flex align="center" justify="space-between">
-              <n-text strong>stdio（Claude Desktop）</n-text>
-              <n-button size="tiny" secondary aria-label="复制 stdio 配置" @click="copySnippet('stdio', stdioConfig)">
-                <template #icon><KbIcon :name="copiedSnippet === 'stdio' ? 'iconoven:check' : 'iconoven:copy'" :size="14" /></template>
-                {{ copiedSnippet === "stdio" ? "已复制" : "复制" }}
-              </n-button>
-            </n-flex>
-            <n-text depth="3">在客户端 MCP 配置的 server 环境变量中设置 <code class="inline-code">MCP_TOKEN</code>，并运行本项目的 MCP stdio 入口：</n-text>
-            <div class="code-block-shell">
-              <n-code :code="stdioConfig" word-wrap data-testid="mcp-config-code" />
-            </div>
-          </n-space>
+            <n-card>
+              <template #header>
+                <div class="card-header-stack">
+                  <span class="card-header-title">客户端配置</span>
+                  <n-text depth="3" class="card-header-sub">将下面的占位值替换为刚创建并复制的令牌。</n-text>
+                </div>
+              </template>
+              <n-space vertical :size="16">
+                <n-space vertical :size="8">
+                  <n-flex align="center" justify="space-between">
+                    <n-text strong>stdio（Claude Desktop）</n-text>
+                    <n-button size="tiny" secondary aria-label="复制 stdio 配置" @click="copySnippet('stdio', stdioConfig)">
+                      <template #icon><KbIcon :name="copiedSnippet === 'stdio' ? 'iconoven:check' : 'iconoven:copy'" :size="14" /></template>
+                      {{ copiedSnippet === "stdio" ? "已复制" : "复制" }}
+                    </n-button>
+                  </n-flex>
+                  <n-text depth="3">在客户端 MCP 配置的 server 环境变量中设置 <code class="inline-code">MCP_TOKEN</code>，并运行本项目的 MCP stdio 入口：</n-text>
+                  <div class="code-block-shell">
+                    <n-code :code="stdioConfig" word-wrap data-testid="mcp-config-code" />
+                  </div>
+                </n-space>
 
-          <n-space vertical :size="8">
-            <n-flex align="center" justify="space-between">
-              <n-text strong>HTTP（Streamable HTTP）</n-text>
-              <n-button size="tiny" secondary aria-label="复制 HTTP 请求头" @click="copySnippet('http', httpConfig)">
-                <template #icon><KbIcon :name="copiedSnippet === 'http' ? 'iconoven:check' : 'iconoven:copy'" :size="14" /></template>
-                {{ copiedSnippet === "http" ? "已复制" : "复制" }}
-              </n-button>
-            </n-flex>
-            <n-text depth="3">将 MCP endpoint 指向此服务的 <code class="inline-code">/mcp</code>，并在请求中携带 Bearer 令牌：</n-text>
-            <div class="code-block-shell">
-              <pre><code>{{ httpConfig }}</code></pre>
-            </div>
+                <n-space vertical :size="8">
+                  <n-flex align="center" justify="space-between">
+                    <n-text strong>HTTP（Streamable HTTP）</n-text>
+                    <n-button size="tiny" secondary aria-label="复制 HTTP 请求头" @click="copySnippet('http', httpConfig)">
+                      <template #icon><KbIcon :name="copiedSnippet === 'http' ? 'iconoven:check' : 'iconoven:copy'" :size="14" /></template>
+                      {{ copiedSnippet === "http" ? "已复制" : "复制" }}
+                    </n-button>
+                  </n-flex>
+                  <n-text depth="3">将 MCP endpoint 指向此服务的 <code class="inline-code">/mcp</code>，并在请求中携带 Bearer 令牌：</n-text>
+                  <div class="code-block-shell">
+                    <pre><code>{{ httpConfig }}</code></pre>
+                  </div>
+                </n-space>
+              </n-space>
+            </n-card>
           </n-space>
-        </n-space>
-      </n-card>
+        </n-tab-pane>
+
+        <n-tab-pane name="audit" tab="调用审计" display-directive="if">
+          <McpAuditPanel
+            ref="auditPanelRef"
+            :tokens="tokens"
+            :projects="projects"
+            @review-changes="openAgentReview"
+          />
+        </n-tab-pane>
+      </n-tabs>
 
       <n-modal :show="createOpen" preset="card" title="创建 MCP 令牌" class="settings-modal" :mask-closable="!creating" @update:show="createOpen = $event">
         <n-form @submit.prevent="createToken">
@@ -294,13 +324,13 @@ onMounted(() => { void load(); });
             <n-input v-model:value="tokenName" placeholder="例如：Claude Desktop" />
           </n-form-item>
           <n-form-item label="Scope">
-            <n-select v-model:value="scope" :options="[{label:'read（只读）',value:'read'},{label:'write（读写）',value:'write'},{label:'admin（管理）',value:'admin'}]" />
+            <n-select v-model:value="scope" :consistent-menu-width="false" :options="[{label:'read（只读）',value:'read'},{label:'write（读写）',value:'write'},{label:'admin（管理）',value:'admin'}]" />
           </n-form-item>
           <n-form-item label="项目范围">
-            <n-select v-model:value="projectScope" :options="[{label:'全部项目',value:'*'},{label:'指定项目',value:'selected'}]" />
+            <n-select v-model:value="projectScope" :consistent-menu-width="false" :options="[{label:'全部项目',value:'*'},{label:'指定项目',value:'selected'}]" />
           </n-form-item>
           <n-form-item v-if="projectScope === 'selected'" label="指定项目" required>
-            <n-select v-model:value="selectedProjects" :consistent-menu-width="false" multiple :options="projectOptions" placeholder="选择一个或多个项目" />
+            <n-select v-model:value="selectedProjects" :consistent-menu-width="false" :render-option="renderOptionWithTooltip" multiple :options="projectOptions" placeholder="选择一个或多个项目" />
           </n-form-item>
           <n-space justify="end" :size="12" style="margin-top: 12px">
             <n-button :disabled="creating" @click="createOpen = false">取消</n-button>
@@ -336,8 +366,9 @@ onMounted(() => { void load(); });
 
       <AgentChangesDrawer
         :show="agentReviewOpen"
+        :project-id="reviewProjectId"
         @update:show="agentReviewOpen = $event"
-        @open-item="(targetPid, key) => { agentReviewOpen = false; void router.push({ path: `/projects/${targetPid}/board`, query: { item: key } }); }"
+        @open-item="(targetPid, key) => { agentReviewOpen = false; void router.push({ path: `/projects/${targetPid}/list`, query: { item: key } }); }"
       />
     </n-space>
   </n-layout-content>

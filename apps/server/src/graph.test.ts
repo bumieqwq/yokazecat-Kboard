@@ -189,4 +189,125 @@ describe("mod.graph 跨项目 3D 星图聚合接口", () => {
       db.close();
     }
   });
+
+  it("v3.1.0 星图快照聚合模块名、起止排期、路线图归属（含动态规则）与文档节点及 doc_link 边", async () => {
+    const { db, app } = createFixture();
+    await app.ready();
+    try {
+      const pid = (
+        await app.inject({
+          method: "POST",
+          url: "/api/v1/projects",
+          payload: { name: "全景拓扑", slug: "graph-v31", keyPrefix: "TOP", color: "#39C5BB" },
+        })
+      ).json<{ project: { id: string } }>().project.id;
+
+      const modId = (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/projects/${pid}/modules`,
+          payload: { name: "调度核心" },
+        })
+      ).json<{ module: { id: string } }>().module.id;
+
+      const itemKey = (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/projects/${pid}/items`,
+          payload: {
+            title: "实现跨项目甘特图",
+            kind: "feature",
+            statusId: "started",
+            priority: 1,
+            moduleId: modId,
+            startDate: "2026-12-01",
+            dueDate: "2026-12-10",
+          },
+        })
+      ).json<{ item: { key: string } }>().item.key;
+
+      // 创建手工路线图并加入该工作项
+      const manualRmId = (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/projects/${pid}/roadmaps`,
+          payload: { name: "手工排期路线图", type: "timeline" },
+        })
+      ).json<{ roadmap: { id: string } }>().roadmap.id;
+      const addManualRes = await app.inject({
+        method: "POST",
+        url: `/api/v1/projects/${pid}/roadmaps/${manualRmId}/items`,
+        payload: { keys: [itemKey] },
+      });
+      expect(addManualRes.statusCode).toBe(200);
+
+      // 创建动态规则路线图（匹配 priority=1）
+      const autoRmId = (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/projects/${pid}/roadmaps`,
+          payload: {
+            name: "高优追踪看板",
+            type: "board",
+            autoRule: { enabled: true, priorities: [1] },
+          },
+        })
+      ).json<{ roadmap: { id: string } }>().roadmap.id;
+
+      // 创建引用 #itemKey 的 ADR 文档
+      const docId = (
+        await app.inject({
+          method: "POST",
+          url: `/api/v1/projects/${pid}/docs`,
+          payload: {
+            title: "ADR-010 路线图统一架构",
+            category: "adr",
+            moduleId: modId,
+            body: `核心任务见 #${itemKey}`,
+            pinned: true,
+          },
+        })
+      ).json<{ doc: { id: string } }>().doc.id;
+
+      const res = await app.inject({
+        method: "GET",
+        url: `/api/v1/graph?projectId=${pid}&refresh=1`,
+      });
+      expect(res.statusCode).toBe(200);
+      const graph = res.json<GraphResponseDto>();
+
+      expect(graph.stats.docCount).toBe(1);
+      expect(graph.projects[0]?.docCount).toBe(1);
+      expect(graph.projects[0]?.roadmaps?.map((r) => r.id).sort()).toEqual([autoRmId, manualRmId].sort());
+
+      const itemNode = graph.nodes.find((n) => n.id === `item:${pid}:${itemKey}`);
+      expect(itemNode?.nodeType).toBe("item");
+      if (itemNode?.nodeType === "item") {
+        expect(itemNode.startDate).toBe("2026-12-01");
+        expect(itemNode.dueDate).toBe("2026-12-10");
+        expect(itemNode.moduleId).toBe(modId);
+        expect(itemNode.moduleName).toBe("调度核心");
+        expect(itemNode.roadmapIds?.slice().sort()).toEqual([autoRmId, manualRmId].sort());
+        expect(itemNode.linkedDocCount).toBe(1);
+      }
+
+      const docNode = graph.nodes.find((n) => n.id === `doc:${pid}:${docId}`);
+      expect(docNode?.nodeType).toBe("doc");
+      if (docNode?.nodeType === "doc") {
+        expect(docNode.title).toBe("ADR-010 路线图统一架构");
+        expect(docNode.category).toBe("adr");
+        expect(docNode.moduleName).toBe("调度核心");
+        expect(docNode.linkedItemCount).toBe(1);
+      }
+
+      expect(
+        graph.edges.some(
+          (e) => e.kind === "doc_link" && e.source === `doc:${pid}:${docId}` && e.target === `item:${pid}:${itemKey}`,
+        ),
+      ).toBe(true);
+    } finally {
+      await app.close();
+      db.close();
+    }
+  });
 });
