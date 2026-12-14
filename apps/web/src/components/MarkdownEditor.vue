@@ -16,6 +16,7 @@ const props = defineProps<{
   candidateItems?: Array<{ key: string; title: string }> | undefined;
   testId?: string | undefined;
   defaultMode?: "edit" | "preview" | "split" | undefined;
+  fillHeight?: boolean | undefined;
 }>();
 
 const emit = defineEmits<{
@@ -131,7 +132,7 @@ function handleKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="kb-md-editor">
+  <div :class="['kb-md-editor', fillHeight ? 'is-fill' : '']">
     <n-flex align="center" justify="space-between" :size="6" wrap class="kb-md-toolbar">
       <n-flex align="center" :size="4" wrap>
         <n-button size="tiny" quaternary @click="appendSnippet('**加粗文本**')">加粗</n-button>
@@ -152,12 +153,13 @@ function handleKeydown(event: KeyboardEvent): void {
     </n-flex>
 
     <div :class="['kb-md-body', mode === 'split' ? 'kb-md-split' : '']">
-      <div v-if="mode === 'edit' || mode === 'split'" class="kb-md-pane">
+      <div v-if="mode === 'edit' || mode === 'split'" class="kb-md-pane kb-md-edit-pane">
         <n-input
           :data-testid="testId"
           :value="modelValue"
           type="textarea"
-          :autosize="{ minRows: minRows ?? 3, maxRows: 12 }"
+          :class="{ 'kb-md-fill-textarea': fillHeight }"
+          :autosize="fillHeight ? false : { minRows: minRows ?? 3 }"
           :placeholder="placeholder ?? '支持 Markdown、粘贴图片自动上传、输入 # 引用条目'"
           @update:value="updateValue"
           @blur="emit('blur')"
@@ -178,15 +180,30 @@ function handleKeydown(event: KeyboardEvent): void {
         </n-flex>
       </div>
 
-      <div v-if="mode === 'preview' || mode === 'split'" class="kb-md-pane kb-md-preview-box">
+      <n-card
+        v-if="mode === 'preview' || mode === 'split'"
+        size="small"
+        :class="['kb-md-pane', 'kb-md-preview-box', fillHeight ? 'is-fill' : '']"
+        :content-style="fillHeight ? 'padding: 10px 12px; flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column;' : 'padding: 10px 12px'"
+      >
+        <n-scrollbar v-if="fillHeight" class="kb-md-preview-scroll">
+          <MarkdownPreview
+            :content="modelValue"
+            :interactive="true"
+            empty-text="暂无可预览内容"
+            @navigate="emit('navigate', $event)"
+            @toggle-task="handleToggleTask"
+          />
+        </n-scrollbar>
         <MarkdownPreview
+          v-else
           :content="modelValue"
           :interactive="true"
           empty-text="暂无可预览内容"
           @navigate="emit('navigate', $event)"
           @toggle-task="handleToggleTask"
         />
-      </div>
+      </n-card>
     </div>
   </div>
 </template>

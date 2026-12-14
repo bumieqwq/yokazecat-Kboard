@@ -68,9 +68,16 @@ addCollection({
 <script setup lang="ts">
 import { computed, watchEffect } from "vue";
 import { Icon } from "@iconify/vue";
+import { NIcon } from "naive-ui";
 
 const props = defineProps<{ name: `${string}:${string}`; size?: number }>();
-const dimension = computed(() => (props.size !== undefined ? props.size : "1em"));
+const iconSize = computed<number | string>(() => {
+  if (props.size === undefined) return "1em";
+  if (props.size >= 40) return 48;
+  if (props.size >= 22) return 24;
+  if (props.size >= 18) return 20;
+  return 16;
+});
 
 watchEffect(() => {
   const prefix = props.name.split(":", 1)[0] ?? "";
@@ -81,4 +88,8 @@ watchEffect(() => {
 });
 </script>
 
-<template><Icon :icon="name" :width="dimension" :height="dimension" aria-hidden="true" /></template>
+<template>
+  <NIcon :size="iconSize" aria-hidden="true">
+    <Icon :icon="name" width="1em" height="1em" aria-hidden="true" />
+  </NIcon>
+</template>

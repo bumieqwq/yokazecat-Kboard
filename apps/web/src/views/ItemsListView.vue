@@ -26,6 +26,8 @@ import { webModules } from "../modules";
 import { downloadExportFile } from "../utils/fileDownload";
 import { flattenModuleSelectOptions } from "../utils/moduleTree";
 import { renderOptionWithTooltip } from "../utils/selectHelpers";
+import { useSplitSize } from "../composables/useSplitSize";
+import { createStaticPagination, useTablePagination } from "../composables/useTablePagination";
 import CreateItemDialog from "../components/CreateItemDialog.vue";
 import ItemDrawer from "../components/ItemDrawer.vue";
 import EmptyState from "../components/EmptyState.vue";
@@ -58,6 +60,9 @@ const projectModules = ref<ProjectModule[]>([]);
 const moduleTotalCount = ref(0);
 const moduleUnassignedCount = ref(0);
 const moduleSidebarCollapsed = ref(false);
+const listSplitSize = useSplitSize("kb.split.list", 0.2, 0.14, 0.36);
+const flatPagination = useTablePagination(15);
+const groupedPagination = createStaticPagination(10, [10, 20, 50]);
 const groupBy = ref<"none" | "module" | "status" | "priority">("none");
 const collapsedGroups = ref<Record<string, boolean>>({});
 const createModalOpen = ref(false);
@@ -924,19 +929,19 @@ async function handleExport(format: string): Promise<void> {
   }
 }
 
-const groupedColumnsTable = computed<DataTableColumns<Item>>(() =>
-  columnsTable.value.map((col) => {
-    if ("key" in col && col.key === "actions") {
-      const { fixed: _omit, ...rest } = col;
-      return rest;
-    }
-    return col;
-  }),
-);
+const groupedColumnsTable = computed<DataTableColumns<Item>>(() => columnsTable.value);
 
 const tableScrollX = computed(() =>
   columnsTable.value.reduce((sum, col) => sum + (typeof col.width === "number" ? col.width : 120), 20),
 );
+
+const STATUS_CAT_ORDER: Record<string, number> = {
+  started: 0,
+  unstarted: 1,
+  backlog: 2,
+  completed: 3,
+  canceled: 4,
+};
 
 const groupedSections = computed<Array<{ id: string; title: string; items: Item[] }>>(() => {
   if (groupBy.value === "none") return [];
@@ -958,7 +963,12 @@ const groupedSections = computed<Array<{ id: string; title: string; items: Item[
       push(`p-${item.priority}`, `优先级：${priorityLabel(item.priority)}`, item);
     }
   }
-  return [...buckets.values()];
+  const result = [...buckets.values()];
+  if (groupBy.value === "status") {
+    const catById = new Map(columns.value.map((c) => [c.id, STATUS_CAT_ORDER[c.category] ?? 99]));
+    result.sort((a, b) => (catById.get(a.id) ?? 99) - (catById.get(b.id) ?? 99));
+  }
+  return result;
 });
 
 const orderedVisibleKeys = computed(() =>
@@ -985,8 +995,8 @@ function buildRowProps(row: Item): Record<string, unknown> {
 </script>
 
 <template>
-  <n-layout-content class="list-page kb-page-fluid is-wide">
-    <div class="list-stack">
+  <div class="list-page kb-page-fluid is-wide is-fill">
+    <div class="list-stack kb-fill-stack">
       <n-page-header :title="activeModuleTitle" :subtitle="`共 ${items.length} 条匹配条目`">
         <template #extra>
           <n-flex align="center" :size="10" wrap>
@@ -1057,20 +1067,34 @@ function buildRowProps(row: Item): Record<string, unknown> {
         </template>
       </n-page-header>
 
-      <div class="kb-list-workspace">
-        <ModuleTreeSidebar
-          :project-id="pid"
-          :modules="projectModules"
-          :total-count="moduleTotalCount"
-          :unassigned-count="moduleUnassignedCount"
-          :selected-module-id="filters.moduleId ?? null"
-          :collapsed="moduleSidebarCollapsed"
-          @select="selectModule"
-          @changed="refreshAll"
-          @update:collapsed="moduleSidebarCollapsed = $event"
-        />
-
-        <div class="kb-list-main">
+      <n-split
+        direction="horizontal"
+        :size="moduleSidebarCollapsed ? 0 : listSplitSize"
+        :min="0.14"
+        :max="0.36"
+        :disabled="moduleSidebarCollapsed"
+        class="kb-workbench-split"
+        :class="{ 'is-left-collapsed': moduleSidebarCollapsed }"
+        @update:size="(v: number) => { if (!moduleSidebarCollapsed) listSplitSize = v; }"
+      >
+        <template #1>
+          <div class="kb-split-pane kb-split-pane-left">
+            <ModuleTreeSidebar
+              :project-id="pid"
+              :modules="projectModules"
+              :total-count="moduleTotalCount"
+              :unassigned-count="moduleUnassignedCount"
+              :selected-module-id="filters.moduleId ?? null"
+              :collapsed="moduleSidebarCollapsed"
+              @select="selectModule"
+              @changed="refreshAll"
+              @update:collapsed="moduleSidebarCollapsed = $event"
+            />
+          </div>
+        </template>
+        <template #2>
+          <div class="kb-split-pane kb-split-pane-right">
+            <div class="kb-list-main">
           <n-card size="small">
             <n-flex align="center" :size="8" wrap>
               <n-input data-testid="search-input" v-model:value="filters.q" clearable size="small" placeholder="搜索条目" style="width: 172px">
@@ -1146,15 +1170,18 @@ function buildRowProps(row: Item): Record<string, unknown> {
             @applied="refreshAll"
           />
 
-          <n-card v-if="groupBy === 'none'" class="items-table-card">
+          <n-card v-if="groupBy === 'none'" class="items-table-card kb-flex-table-card">
             <n-data-table
               :columns="columnsTable"
               :data="items"
               :loading="loading"
-              :pagination="{ pageSize: 50 }"
+              :pagination="flatPagination"
               :row-key="(row: Item) => row.key"
               :checked-row-keys="selectedKeys"
               :scroll-x="tableScrollX"
+              flex-height
+              style="flex: 1 1 auto; min-height: 0"
+              :scrollbar-props="{ trigger: 'none' }"
               :row-props="buildRowProps"
               @update:checked-row-keys="onSelection"
               @update:sorter="onSorterChange"
@@ -1165,45 +1192,58 @@ function buildRowProps(row: Item): Record<string, unknown> {
             </n-data-table>
           </n-card>
 
-          <n-space v-else vertical :size="12" data-testid="list-grouped-container">
-            <n-card v-if="!groupedSections.length && !loading">
-              <EmptyState description="没有符合条件的条目" action-label="清除筛选" size="small" @action="clearFilters" />
-            </n-card>
-            <n-card
-              v-for="group in groupedSections"
-              :key="group.id"
-              size="small"
-              class="items-table-card"
-              :data-testid="`list-group-${group.id}`"
-            >
-              <template #header>
-                <button
-                  type="button"
-                  class="kb-list-group-header"
-                  @click="toggleGroupCollapse(group.id)"
-                >
-                  <KbIcon :name="collapsedGroups[group.id] ? 'iconoven:chevron-right' : 'iconoven:chevron-down'" :size="15" />
-                  <n-text strong>{{ group.title }}</n-text>
-                  <n-tag size="tiny" round :bordered="false">{{ group.items.length }}</n-tag>
-                </button>
-              </template>
-              <n-data-table
-                v-if="!collapsedGroups[group.id]"
-                :columns="groupedColumnsTable"
-                :data="group.items"
-                :loading="loading"
-                :row-key="(row: Item) => row.key"
-                :checked-row-keys="selectedKeys"
-                :scroll-x="tableScrollX"
-                :row-props="buildRowProps"
+          <n-scrollbar v-else class="kb-workbench-pane-scroll">
+            <n-space vertical :size="12" data-testid="list-grouped-container">
+              <n-card v-if="loading && !groupedSections.length">
+                <n-skeleton text :repeat="6" />
+              </n-card>
+              <n-card v-else-if="!groupedSections.length">
+                <EmptyState description="没有符合条件的条目" action-label="清除筛选" size="small" @action="clearFilters" />
+              </n-card>
+              <n-card
+                v-for="group in groupedSections"
+                :key="group.id"
                 size="small"
-                @update:checked-row-keys="onSelection"
-                @update:sorter="onSorterChange"
-              />
-            </n-card>
-          </n-space>
-        </div>
-      </div>
+                class="items-table-card"
+                :data-testid="`list-group-${group.id}`"
+              >
+                <template #header>
+                  <n-button
+                    text
+                    class="kb-list-group-header"
+                    @click="toggleGroupCollapse(group.id)"
+                  >
+                    <template #icon>
+                      <KbIcon :name="collapsedGroups[group.id] ? 'iconoven:chevron-right' : 'iconoven:chevron-down'" :size="16" />
+                    </template>
+                    <n-flex align="center" :size="8" :wrap="false">
+                      <n-text strong>{{ group.title }}</n-text>
+                      <n-tag size="tiny" round :bordered="false">{{ group.items.length }}</n-tag>
+                    </n-flex>
+                  </n-button>
+                </template>
+                <n-data-table
+                  v-if="!collapsedGroups[group.id]"
+                  :columns="groupedColumnsTable"
+                  :data="group.items"
+                  :loading="loading"
+                  :pagination="groupedPagination"
+                  :row-key="(row: Item) => row.key"
+                  :checked-row-keys="selectedKeys"
+                  :scroll-x="tableScrollX"
+                  :scrollbar-props="{ trigger: 'none' }"
+                  :row-props="buildRowProps"
+                  size="small"
+                  @update:checked-row-keys="onSelection"
+                  @update:sorter="onSorterChange"
+                />
+              </n-card>
+            </n-space>
+          </n-scrollbar>
+            </div>
+          </div>
+        </template>
+      </n-split>
 
       <TableColumnConfigModal
         :show="colConfigOpen"
@@ -1257,5 +1297,5 @@ function buildRowProps(row: Item): Record<string, unknown> {
         @imported="refreshAll"
       />
     </div>
-  </n-layout-content>
+  </div>
 </template>

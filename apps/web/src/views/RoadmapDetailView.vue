@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, onMounted, ref, watch } from "vue";
+import { computed, h, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { NButton, NTag, useMessage, type DataTableColumns } from "naive-ui";
 import { kbApi } from "../api";
@@ -23,6 +23,7 @@ import BoardColumn from "../components/BoardColumn.vue";
 import BoardColumnManagerModal from "../components/BoardColumnManagerModal.vue";
 import BulkActionPanel from "../components/BulkActionPanel.vue";
 import ItemDrawer from "../components/ItemDrawer.vue";
+import RoadmapDetailHeader from "../components/RoadmapDetailHeader.vue";
 import RoadmapItemPickerModal from "../components/RoadmapItemPickerModal.vue";
 import TimelineCanvas, { type TimelineItem, type TimelineMilestone } from "../components/TimelineCanvas.vue";
 import type { CardQuickAction } from "../components/ItemCard.vue";
@@ -33,6 +34,8 @@ import {
 } from "../composables/useBoardProjection";
 import { buildModuleTreeOptions, flattenModuleSelectOptions } from "../utils/moduleTree";
 import { useRealtime } from "../composables/useRealtime";
+import { useTopbar } from "../composables/useTopbar";
+import { useTablePagination } from "../composables/useTablePagination";
 
 const route = useRoute();
 const router = useRouter();
@@ -60,6 +63,7 @@ const selectedItem = ref<Item | null>(null);
 
 // Board mode controls (inherited from removed standalone BoardView)
 const boardViewMode = ref<"board" | "list">("board");
+const listPagination = useTablePagination(15);
 const groupBy = ref<RoadmapBoardGroupBy>("status");
 const swimlaneBy = ref<BoardSwimlaneBy>("none");
 const collapsedLanes = ref<Record<string, boolean>>({});
@@ -69,6 +73,12 @@ const filterKind = ref<ItemKind | null>(null);
 const filterOverdueOnly = ref(false);
 const selectMode = ref(false);
 const selectedKeys = ref<string[]>([]);
+const isCompactBoard = ref(false);
+const mobileColumnId = ref<string>("");
+
+function syncCompactBoard(): void {
+  isCompactBoard.value = typeof window !== "undefined" && window.innerWidth < 768;
+}
 
 // Timeline mode controls
 const timelineZoom = ref<RoadmapTimelineZoom>("month");
@@ -358,7 +368,18 @@ async function loadMeta(): Promise<void> {
   }
 }
 
-useRealtime(pid.value, load);
+const { setRealtime, clearRealtime } = useTopbar();
+const realtime = useRealtime(pid, load);
+watch(
+  () => realtime.connected.value,
+  (connected) => {
+    setRealtime({ active: true, connected });
+  },
+  { immediate: true },
+);
+onBeforeUnmount(() => {
+  clearRealtime();
+});
 
 function openSettingsModal(): void {
   const rm = roadmap.value;
@@ -672,7 +693,7 @@ const listColumns = computed<DataTableColumns<RoadmapMemberItem>>(() => [
             },
             { default: () => "移出路线图" },
           )
-        : h("span", { style: "font-size:12px;color:var(--kb-text-3)" }, "规则收录"),
+        : h("span", { style: "font-size:12px;color:var(--kb-text-muted)" }, "规则收录"),
   },
 ]);
 
@@ -683,215 +704,123 @@ watch([pid, rid], () => {
   void Promise.all([load(), loadMeta()]);
 });
 
+watch(projectedBoardColumns, (cols) => {
+  if (cols.length && !cols.some((c) => c.id === mobileColumnId.value)) {
+    mobileColumnId.value = cols[0]?.id ?? "";
+  }
+}, { immediate: true });
+
 onMounted(() => {
+  syncCompactBoard();
+  window.addEventListener("resize", syncCompactBoard);
   void Promise.all([load(), loadMeta()]);
+});
+
+onBeforeUnmount(() => {
+  window.removeEventListener("resize", syncCompactBoard);
 });
 </script>
 
 <template>
   <div class="kb-page-fluid is-wide is-fill kb-roadmap-detail-page" data-testid="roadmap-detail-view">
     <!-- Breadcrumb + Primary Actions Header -->
-    <div class="kb-rm-detail-header">
-      <div class="kb-rm-breadcrumb">
-        <n-button
-          size="small"
-          quaternary
-          data-testid="roadmap-back-all"
-          @click="router.push(`/projects/${pid}/roadmaps`)"
-        >
-          全部路线图
-        </n-button>
-        <span class="kb-rm-crumb-sep">/</span>
-        <n-dropdown
-          trigger="click"
-          :options="switcherOptions"
-          @select="onSwitchRoadmap"
-        >
-          <n-button size="small" quaternary data-testid="roadmap-switcher-btn">
-            <span class="kb-rm-current-name">{{ roadmap?.name ?? "加载中..." }}</span>
-            <KbIcon name="iconoven:chevron-down" :size="14" style="margin-left: 4px" />
-          </n-button>
-        </n-dropdown>
-        <n-tag
-          v-if="roadmap"
-          size="small"
-          :bordered="false"
-          :type="roadmap.type === 'timeline' ? 'info' : 'success'"
-        >
-          {{ roadmap.type === "timeline" ? "时间线" : "看板" }}
-        </n-tag>
-        <n-tag v-if="roadmap?.autoRuleActive" size="small" :bordered="false" type="warning">
-          自动收录生效中
-        </n-tag>
-      </div>
-
-      <div class="kb-rm-detail-actions">
-        <n-button
-          size="small"
-          type="primary"
-          data-testid="roadmap-add-items-btn"
-          @click="pickerOpen = true"
-        >
-          <template #icon><KbIcon name="iconoven:plus" :size="14" /></template>
-          添加需求
-        </n-button>
-
-        <!-- Board-mode view switcher in primary header -->
-        <n-button-group v-if="roadmap?.type === 'board'" size="small">
-          <n-button
-            :type="boardViewMode === 'board' ? 'primary' : 'default'"
-            :secondary="boardViewMode !== 'board'"
-            @click="boardViewMode = 'board'"
-          >
-            看板
-          </n-button>
-          <n-button
-            :type="boardViewMode === 'list' ? 'primary' : 'default'"
-            :secondary="boardViewMode !== 'list'"
-            data-testid="roadmap-mode-list"
-            @click="boardViewMode = 'list'"
-          >
-            列表
-          </n-button>
-        </n-button-group>
-
-        <!-- Timeline-mode controls -->
-        <template v-else-if="roadmap?.type === 'timeline'">
-          <n-button-group size="small" data-testid="roadmap-timeline-zoom">
-            <n-button
-              :type="timelineZoom === 'week' ? 'primary' : 'default'"
-              :secondary="timelineZoom !== 'week'"
-              @click="onZoomChange('week')"
-            >
-              周
-            </n-button>
-            <n-button
-              :type="timelineZoom === 'month' ? 'primary' : 'default'"
-              :secondary="timelineZoom !== 'month'"
-              @click="onZoomChange('month')"
-            >
-              月
-            </n-button>
-            <n-button
-              :type="timelineZoom === 'quarter' ? 'primary' : 'default'"
-              :secondary="timelineZoom !== 'quarter'"
-              @click="onZoomChange('quarter')"
-            >
-              季度
-            </n-button>
-          </n-button-group>
-          <n-button
-            size="small"
-            :type="showMilestones ? 'primary' : 'default'"
-            secondary
-            @click="showMilestones = !showMilestones"
-          >
-            <template #icon><KbIcon name="iconoven:flag" :size="13" /></template>
-            里程碑
-          </n-button>
-          <n-button
-            size="small"
-            :type="showBlockers ? 'primary' : 'default'"
-            secondary
-            data-testid="roadmap-toggle-blockers"
-            @click="showBlockers = !showBlockers"
-          >
-            <template #icon><KbIcon name="iconoven:link" :size="13" /></template>
-            阻塞连线
-          </n-button>
-        </template>
-
-        <n-button
-          v-if="roadmap"
-          size="small"
-          secondary
-          data-testid="roadmap-settings-btn"
-          @click="openSettingsModal"
-        >
-          <template #icon><KbIcon name="iconoven:settings" :size="13" /></template>
-          设置
-        </n-button>
-      </div>
-    </div>
+    <RoadmapDetailHeader
+      :roadmap="roadmap"
+      :switcher-options="switcherOptions"
+      :board-view-mode="boardViewMode"
+      :timeline-zoom="timelineZoom"
+      :show-milestones="showMilestones"
+      :show-blockers="showBlockers"
+      @back="router.push(`/projects/${pid}/roadmaps`)"
+      @switch-roadmap="onSwitchRoadmap"
+      @open-picker="pickerOpen = true"
+      @update:board-view-mode="boardViewMode = $event"
+      @change-zoom="onZoomChange"
+      @toggle-milestones="showMilestones = !showMilestones"
+      @toggle-blockers="showBlockers = !showBlockers"
+      @open-settings="openSettingsModal"
+    />
 
     <!-- Structured board toolbar: left filters, right grouping/columns/bulk controls -->
-    <div
+    <n-card
       v-if="roadmap?.type === 'board'"
-      class="kb-rm-board-filters"
+      size="small"
       data-testid="roadmap-board-filters"
     >
-      <div class="kb-rm-filter-group">
-        <n-input
-          v-model:value="filterQ"
-          size="small"
-          clearable
-          placeholder="筛选当前路线图 KEY 或标题..."
-          style="width: 264px"
-        >
-          <template #prefix><KbIcon name="iconoven:search" :size="13" /></template>
-        </n-input>
-        <n-select
-          v-model:value="filterPriority"
-          size="small"
-          clearable
-          placeholder="优先级"
-          :consistent-menu-width="false"
-          :options="priorityOptions"
-          style="width: 100px"
-        />
-        <n-select
-          v-model:value="filterKind"
-          size="small"
-          clearable
-          placeholder="类型"
-          :consistent-menu-width="false"
-          :options="kindOptions"
-          style="width: 108px"
-        />
-        <n-checkbox v-model:checked="filterOverdueOnly" size="small">仅看超期</n-checkbox>
-        <n-button v-if="hasBoardFilters" size="tiny" quaternary @click="clearBoardFilters">
-          清空筛选
-        </n-button>
-      </div>
+      <n-flex align="center" justify="space-between" :size="10" wrap>
+        <n-flex align="center" :size="8" wrap>
+          <n-input
+            v-model:value="filterQ"
+            size="small"
+            clearable
+            placeholder="筛选当前路线图 KEY 或标题..."
+            style="width: 240px"
+          >
+            <template #prefix><KbIcon name="iconoven:search" :size="16" /></template>
+          </n-input>
+          <n-select
+            v-model:value="filterPriority"
+            size="small"
+            clearable
+            placeholder="优先级"
+            :consistent-menu-width="false"
+            :options="priorityOptions"
+            style="width: 100px"
+          />
+          <n-select
+            v-model:value="filterKind"
+            size="small"
+            clearable
+            placeholder="类型"
+            :consistent-menu-width="false"
+            :options="kindOptions"
+            style="width: 108px"
+          />
+          <n-checkbox v-model:checked="filterOverdueOnly" size="small">仅看超期</n-checkbox>
+          <n-button v-if="hasBoardFilters" size="tiny" quaternary @click="clearBoardFilters">
+            清空筛选
+          </n-button>
+        </n-flex>
 
-      <div class="kb-rm-view-controls">
-        <n-select
-          :value="groupBy"
-          size="small"
-          :consistent-menu-width="false"
-          :options="groupByOptions"
-          data-testid="roadmap-board-groupby"
-          style="width: 122px"
-          @update:value="onGroupByChange"
-        />
-        <n-select
-          v-model:value="swimlaneBy"
-          size="small"
-          :consistent-menu-width="false"
-          :options="swimlaneOptions"
-          data-testid="roadmap-swimlane-select"
-          style="width: 126px"
-        />
-        <n-button
-          size="small"
-          secondary
-          data-testid="manage-columns-button"
-          @click="columnManagerOpen = true"
-        >
-          <template #icon><KbIcon name="iconoven:columns" :size="13" /></template>
-          状态列
-        </n-button>
-        <n-button
-          size="small"
-          :type="selectMode ? 'primary' : 'default'"
-          secondary
-          data-testid="roadmap-select-mode-btn"
-          @click="toggleSelectMode"
-        >
-          {{ selectMode ? `已选 ${selectedKeys.length}` : "多选" }}
-        </n-button>
-      </div>
-    </div>
+        <n-flex align="center" :size="8" wrap>
+          <n-select
+            :value="groupBy"
+            size="small"
+            :consistent-menu-width="false"
+            :options="groupByOptions"
+            data-testid="roadmap-board-groupby"
+            style="width: 122px"
+            @update:value="onGroupByChange"
+          />
+          <n-select
+            v-model:value="swimlaneBy"
+            size="small"
+            :consistent-menu-width="false"
+            :options="swimlaneOptions"
+            data-testid="roadmap-swimlane-select"
+            style="width: 126px"
+          />
+          <n-button
+            size="small"
+            secondary
+            data-testid="manage-columns-button"
+            @click="columnManagerOpen = true"
+          >
+            <template #icon><KbIcon name="iconoven:columns" :size="16" /></template>
+            状态列
+          </n-button>
+          <n-button
+            size="small"
+            :type="selectMode ? 'primary' : 'default'"
+            secondary
+            data-testid="roadmap-select-mode-btn"
+            @click="toggleSelectMode"
+          >
+            {{ selectMode ? `已选 ${selectedKeys.length}` : "多选" }}
+          </n-button>
+        </n-flex>
+      </n-flex>
+    </n-card>
 
     <!-- Error state with retry (never blank screen) -->
     <n-alert
@@ -914,7 +843,6 @@ onMounted(() => {
     <n-card
       v-else-if="detail && detail.items.length === 0"
       size="small"
-      class="kb-rm-empty-card"
       data-testid="roadmap-empty-state"
     >
       <n-empty description="当前路线图尚未收录任何工作项">
@@ -933,26 +861,35 @@ onMounted(() => {
 
     <!-- Board Type Body -->
     <template v-else-if="roadmap?.type === 'board'">
-      <div
+      <n-scrollbar
         v-if="boardViewMode === 'board'"
+        x-scrollable
+        trigger="none"
         class="kb-roadmap-board-stage"
+        :class="{ 'is-swimlane-stage': swimlaneBy !== 'none' }"
+        :content-style="swimlaneBy !== 'none' ? 'height: auto; min-height: 100%; min-width: 100%;' : 'height: 100%; min-width: 100%;'"
         data-testid="roadmap-board-stage"
       >
         <div v-if="swimlaneBy !== 'none'" class="board-swimlane-wrap" data-testid="roadmap-swimlanes">
           <div v-for="lane in swimlanes" :key="lane.id" class="kb-rm-swimlane-block">
-            <button
-              type="button"
+            <n-button
+              size="small"
+              quaternary
               class="board-swimlane-header"
               @click="collapsedLanes[lane.id] = !collapsedLanes[lane.id]"
             >
-              <KbIcon
-                :name="collapsedLanes[lane.id] ? 'iconoven:chevron-right' : 'iconoven:chevron-down'"
-                :size="14"
-              />
-              <span>{{ lane.label }}</span>
-              <n-tag size="tiny" round :bordered="false">{{ lane.count }}</n-tag>
-            </button>
-            <div v-show="!collapsedLanes[lane.id]" class="board-grid kb-roadmap-board-grid">
+              <template #icon>
+                <KbIcon
+                  :name="collapsedLanes[lane.id] ? 'iconoven:chevron-right' : 'iconoven:chevron-down'"
+                  :size="16"
+                />
+              </template>
+              <n-flex align="center" :size="8" :wrap="false">
+                <span>{{ lane.label }}</span>
+                <n-tag size="tiny" round :bordered="false">{{ lane.count }}</n-tag>
+              </n-flex>
+            </n-button>
+            <div v-show="!collapsedLanes[lane.id]" class="board-grid kb-roadmap-board-grid is-swimlane">
               <BoardColumn
                 v-for="col in lane.columns"
                 :key="`${lane.id}-${col.id}`"
@@ -962,6 +899,7 @@ onMounted(() => {
                 :status-options="statusOptions"
                 :select-mode="selectMode"
                 :selected-keys="selectedKeys"
+                archive-label="移出此路线图"
                 @create="pickerOpen = true"
                 @inline-create="handleInlineCreate"
                 @open="openItemDrawer"
@@ -973,6 +911,43 @@ onMounted(() => {
           </div>
         </div>
 
+        <template v-else-if="isCompactBoard">
+          <n-tabs
+            v-if="projectedBoardColumns.length"
+            v-model:value="mobileColumnId"
+            type="segment"
+            size="small"
+            data-testid="roadmap-mobile-col-tabs"
+            style="margin-bottom: 10px"
+          >
+            <n-tab
+              v-for="col in projectedBoardColumns"
+              :key="col.id"
+              :name="col.id"
+              :tab="`${col.name} (${col.items.length})`"
+            />
+          </n-tabs>
+          <div class="board-grid kb-roadmap-board-grid" style="grid-auto-columns: minmax(0, 1fr)">
+            <BoardColumn
+              v-for="col in projectedBoardColumns.filter((c) => c.id === (mobileColumnId || projectedBoardColumns[0]?.id))"
+              :key="col.id"
+              :column="col"
+              :filtered="hasBoardFilters"
+              :inline-create-enabled="true"
+              :status-options="statusOptions"
+              :select-mode="selectMode"
+              :selected-keys="selectedKeys"
+              archive-label="移出此路线图"
+              @create="pickerOpen = true"
+              @inline-create="handleInlineCreate"
+              @open="openItemDrawer"
+              @drop="handleBoardDrop"
+              @quick-action="handleQuickAction"
+              @toggle-select="toggleSelectKey"
+            />
+          </div>
+        </template>
+
         <div v-else class="board-grid kb-roadmap-board-grid">
           <BoardColumn
             v-for="col in projectedBoardColumns"
@@ -983,6 +958,7 @@ onMounted(() => {
             :status-options="statusOptions"
             :select-mode="selectMode"
             :selected-keys="selectedKeys"
+            archive-label="移出此路线图"
             @create="pickerOpen = true"
             @inline-create="handleInlineCreate"
             @open="openItemDrawer"
@@ -991,14 +967,18 @@ onMounted(() => {
             @toggle-select="toggleSelectKey"
           />
         </div>
-      </div>
+      </n-scrollbar>
 
-      <n-card v-else :bordered="true" size="small">
+      <n-card v-else :bordered="true" size="small" class="kb-flex-table-card">
         <n-data-table
           :columns="listColumns"
           :data="filteredItems"
+          :pagination="listPagination"
           :row-key="(row: RoadmapMemberItem) => row.id"
           :bordered="false"
+          flex-height
+          style="flex: 1 1 auto; min-height: 0"
+          :scrollbar-props="{ trigger: 'none' }"
           size="small"
         />
       </n-card>
@@ -1085,26 +1065,30 @@ onMounted(() => {
         <n-form-item label="说明（可选）">
           <n-input v-model:value="formDescription" type="textarea" :autosize="{ minRows: 2, maxRows: 3 }" />
         </n-form-item>
-        <div class="kb-rm-auto-box">
-          <div class="kb-rm-auto-header">
-            <div>
-              <div style="font-weight: 600; font-size: 13px">智能自动收录规则</div>
-              <n-text depth="3" style="font-size: 12px">命中条件的工作项自动汇入，与手动勾选并存</n-text>
-            </div>
+        <n-card size="small" embedded>
+          <template #header>
+            <n-flex vertical :size="2">
+              <n-text strong style="font-size: 13px">智能自动收录规则</n-text>
+              <n-text depth="3" style="font-size: 12px; font-weight: 400">命中条件的工作项自动汇入，与手动勾选并存</n-text>
+            </n-flex>
+          </template>
+          <template #header-extra>
             <n-switch v-model:value="formAutoEnabled" />
-          </div>
-          <div v-if="formAutoEnabled" class="kb-rm-auto-fields">
-            <n-grid :cols="2" :x-gap="10">
-              <n-grid-item>
-                <n-form-item label="所属功能模块（含子模块）">
-                  <n-tree-select
-                    v-model:value="formAutoModuleId"
-                    clearable
-                    placeholder="不限模块"
-                    :options="moduleTreeOptions"
-                  />
-                </n-form-item>
-              </n-grid-item>
+          </template>
+          <n-collapse-transition :show="formAutoEnabled">
+            <div>
+              <n-grid :cols="2" :x-gap="10">
+                <n-grid-item>
+                  <n-form-item label="所属功能模块（含子模块）">
+                    <n-tree-select
+                      v-model:value="formAutoModuleId"
+                      clearable
+                      :consistent-menu-width="false"
+                      placeholder="不限模块"
+                      :options="moduleTreeOptions"
+                    />
+                  </n-form-item>
+                </n-grid-item>
               <n-grid-item>
                 <n-form-item label="所属版本">
                   <n-select
@@ -1152,8 +1136,9 @@ onMounted(() => {
                 :options="kindOptions"
               />
             </n-form-item>
-          </div>
-        </div>
+            </div>
+          </n-collapse-transition>
+        </n-card>
         <n-space justify="end" :size="8" style="margin-top: 14px">
           <n-button size="small" @click="settingsOpen = false">取消</n-button>
           <n-button

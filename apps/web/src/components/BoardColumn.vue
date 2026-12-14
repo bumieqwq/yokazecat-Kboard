@@ -22,6 +22,7 @@ const props = withDefaults(
     statusOptions?: Array<{ id: string; name: string }>;
     selectMode?: boolean;
     selectedKeys?: readonly string[];
+    archiveLabel?: string;
   }>(),
   {
     filtered: false,
@@ -83,8 +84,12 @@ function openInline(): void {
 function submitInline(): void {
   const clean = inlineTitle.value.trim();
   if (!clean || inlineSubmitting.value) return;
+  inlineSubmitting.value = true;
   emit("inline-create", props.column.id, clean);
   inlineTitle.value = "";
+  window.setTimeout(() => {
+    inlineSubmitting.value = false;
+  }, 300);
 }
 
 function cancelInline(): void {
@@ -113,16 +118,20 @@ function computeSlaState(item: Item): string | null {
     class="board-column is-collapsed"
     :class="{ 'drop-target': dragOver }"
     size="small"
+    tabindex="0"
+    role="button"
     :data-testid="`board-column-${column.id}`"
     :aria-label="`${column.name}（已折叠）`"
     @click="emit('toggle-collapse', column.id)"
+    @keydown.enter.prevent="emit('toggle-collapse', column.id)"
+    @keydown.space.prevent="emit('toggle-collapse', column.id)"
     @dragover.prevent="dragOver = true"
     @dragleave="onDragLeave"
     @dragend="onDragEnd"
     @drop.prevent="drop(undefined, $event.dataTransfer)"
   >
     <n-flex vertical align="center" :size="8">
-      <span class="column-status-dot" :style="{ backgroundColor: column.color || '#39C5BB' }" />
+      <n-badge dot :color="column.color || '#39C5BB'" />
       <n-tag size="small" round :bordered="false" :type="wipExceeded ? 'error' : 'default'">
         {{ column.count }}
       </n-tag>
@@ -144,7 +153,7 @@ function computeSlaState(item: Item): string | null {
   >
     <template #header>
       <n-flex align="center" :size="8" :wrap="false">
-        <span class="column-status-dot" :style="{ backgroundColor: column.color || '#39C5BB' }" />
+        <n-badge dot :color="column.color || '#39C5BB'" />
         <n-ellipsis :line-clamp="1">{{ column.name }}</n-ellipsis>
         <n-tag size="small" round :bordered="false" :type="wipExceeded ? 'error' : 'default'">
           {{ column.wipLimit !== null ? `${column.count} / ${column.wipLimit}` : column.count }}
@@ -180,33 +189,36 @@ function computeSlaState(item: Item): string | null {
       </n-flex>
     </template>
 
-    <div class="column-list">
-      <div
-        v-for="item in column.items"
-        :key="item.key"
-        class="drop-slot"
-        :class="{ 'is-over': dragOverKey === item.key }"
-        @dragover.prevent.stop="dragOver = true; dragOverKey = item.key"
-        @drop.prevent.stop="drop(item.key, $event.dataTransfer)"
-      >
-        <ItemCard
-          :item="item"
-          :sla-state="computeSlaState(item)"
-          :status-options="statusOptions"
-          :select-mode="selectMode"
-          :selected="selectedKeys?.includes(item.key)"
-          @open="emit('open', $event)"
-          @dragstart="start"
-          @quick-action="(targetItem, action) => emit('quick-action', targetItem, action)"
-          @toggle-select="emit('toggle-select', $event)"
+    <n-scrollbar class="board-column-scroll" content-style="min-height: 100%; display: flex; flex-direction: column;">
+      <div class="column-list">
+        <div
+          v-for="item in column.items"
+          :key="item.key"
+          class="drop-slot"
+          :class="{ 'is-over': dragOverKey === item.key }"
+          @dragover.prevent.stop="dragOver = true; dragOverKey = item.key"
+          @drop.prevent.stop="drop(item.key, $event.dataTransfer)"
+        >
+          <ItemCard
+            :item="item"
+            :sla-state="computeSlaState(item)"
+            :status-options="statusOptions"
+            :select-mode="selectMode"
+            :selected="selectedKeys?.includes(item.key)"
+            :archive-label="archiveLabel"
+            @open="emit('open', $event)"
+            @dragstart="start"
+            @quick-action="(targetItem, action) => emit('quick-action', targetItem, action)"
+            @toggle-select="emit('toggle-select', $event)"
+          />
+        </div>
+        <EmptyState
+          v-if="!column.items.length"
+          :description="filtered ? '此列暂无符合条件的条目' : '暂无条目'"
+          size="small"
         />
       </div>
-      <EmptyState
-        v-if="!column.items.length"
-        :description="filtered ? '此列暂无符合条件的条目' : '暂无条目'"
-        size="small"
-      />
-    </div>
+    </n-scrollbar>
 
     <div v-if="inlineCreateEnabled" class="board-inline-create">
       <n-flex v-if="inlineEditing" vertical :size="6">
@@ -224,7 +236,8 @@ function computeSlaState(item: Item): string | null {
           <n-button
             size="tiny"
             type="primary"
-            :disabled="!inlineTitle.trim()"
+            :loading="inlineSubmitting"
+            :disabled="!inlineTitle.trim() || inlineSubmitting"
             :data-testid="`inline-create-submit-${column.id}`"
             @click="submitInline"
           >

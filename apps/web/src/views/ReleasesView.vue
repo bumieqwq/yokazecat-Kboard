@@ -172,8 +172,8 @@ onMounted(load);
 </script>
 
 <template>
-  <n-layout-content class="kb-page-fluid">
-    <n-space vertical :size="16">
+  <KbPageShell>
+    <template #header>
       <n-page-header title="版本与里程碑" subtitle="交付管理 · 发布版本并查看已完成变更">
         <template #extra>
           <n-tooltip>
@@ -186,7 +186,9 @@ onMounted(load);
           </n-tooltip>
         </template>
       </n-page-header>
+    </template>
 
+    <n-space vertical :size="16">
       <n-alert v-if="error" type="error" :title="error">
         <n-button size="small" @click="load">重试</n-button>
       </n-alert>
@@ -328,5 +330,5 @@ onMounted(load);
         </n-space>
       </n-card>
     </n-space>
-  </n-layout-content>
+  </KbPageShell>
 </template>

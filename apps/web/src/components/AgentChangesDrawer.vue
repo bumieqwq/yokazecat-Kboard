@@ -172,7 +172,7 @@ function formatTime(iso: string): string {
     placement="right"
     @update:show="emit('update:show', $event)"
   >
-    <n-drawer-content closable>
+    <n-drawer-content closable :native-scrollbar="false">
       <template #header>
         <n-flex align="center" justify="space-between" :size="10" style="width: 100%">
           <n-flex align="center" :size="8">
@@ -287,18 +287,19 @@ function formatTime(iso: string): string {
 
             <n-space vertical :size="6">
               <n-text strong style="font-size: 13px">{{ change.itemTitle }}</n-text>
-              <div class="agent-diff-list">
-                <div
+              <n-descriptions bordered label-placement="left" :column="1" size="small" :label-style="{ width: '80px', whiteSpace: 'nowrap' }">
+                <n-descriptions-item
                   v-for="(entry, idx) in diffRows(change)"
                   :key="idx"
-                  class="agent-diff-row"
+                  :label="entry.field"
                 >
-                  <span class="agent-diff-field">{{ entry.field }}</span>
-                  <span class="agent-diff-before">{{ entry.before }}</span>
-                  <span class="agent-diff-arrow">→</span>
-                  <span class="agent-diff-after">{{ entry.after }}</span>
-                </div>
-              </div>
+                  <n-flex align="center" :size="6" wrap>
+                    <n-text delete depth="3" style="font-size: 12px">{{ entry.before }}</n-text>
+                    <KbIcon name="iconoven:chevron-right" :size="16" />
+                    <n-text strong style="font-size: 12px">{{ entry.after }}</n-text>
+                  </n-flex>
+                </n-descriptions-item>
+              </n-descriptions>
             </n-space>
           </n-card>
         </n-space>

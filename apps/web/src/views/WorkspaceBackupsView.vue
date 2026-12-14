@@ -5,6 +5,7 @@ import { kbApi } from "../api";
 import type { WorkspaceBackupEntry, WorkspaceRestorePreview } from "../api/types";
 import { triggerUrlDownload } from "../utils/fileDownload";
 import EmptyState from "../components/EmptyState.vue";
+import { useTablePagination } from "../composables/useTablePagination";
 import VaultBackupsPanel from "../components/VaultBackupsPanel.vue";
 import WorkspaceRestoreModal from "../components/WorkspaceRestoreModal.vue";
 
@@ -12,6 +13,7 @@ const message = useMessage();
 const dialog = useDialog();
 
 const activeTab = ref<"workspace" | "vault">("workspace");
+const backupPagination = useTablePagination(15);
 const backups = ref<WorkspaceBackupEntry[]>([]);
 const loading = ref(false);
 const loadError = ref("");
@@ -28,16 +30,16 @@ const columns: DataTableColumns<WorkspaceBackupEntry> = [
   {
     title: "名称",
     key: "name",
-    width: 260,
+    width: 220,
     ellipsis: { tooltip: true },
     render: (row) => h("code", { class: "inline-code" }, row.name),
   },
-  { title: "大小", key: "size", width: 100, align: "right", render: (row) => formatSize(row.size) },
-  { title: "创建时间", key: "exportedAt", width: 168, render: (row) => formatTime(row.exportedAt) },
+  { title: "大小", key: "size", width: 88, align: "right", render: (row) => formatSize(row.size) },
+  { title: "创建时间", key: "exportedAt", width: 152, ellipsis: { tooltip: true }, render: (row) => formatTime(row.exportedAt) },
   {
     title: "涵盖内容",
     key: "summary",
-    width: 300,
+    width: 240,
     ellipsis: { tooltip: true },
     render: (row) => summaryLabel(row),
   },
@@ -218,8 +220,8 @@ onMounted(() => { void load(); });
 </script>
 
 <template>
-  <n-layout-content class="kb-page-fluid">
-    <n-space vertical :size="16">
+  <KbPageShell>
+    <template #header>
       <n-page-header title="全量备份与保险库" subtitle="工作区维护 · 一键打包全部项目、附件与全局关系数据">
         <template #extra>
           <n-tooltip>
@@ -232,7 +234,9 @@ onMounted(() => { void load(); });
           </n-tooltip>
         </template>
       </n-page-header>
+    </template>
 
+    <n-space vertical :size="16">
       <n-card size="small">
         <n-flex align="center" justify="space-between" :size="16" wrap>
           <div class="card-header-stack">
@@ -283,11 +287,13 @@ onMounted(() => { void load(); });
               <n-data-table
                 v-else-if="backups.length"
                 :loading="loading"
+                :pagination="backupPagination"
                 :columns="columns"
                 :data="backups"
                 :row-key="(row: WorkspaceBackupEntry) => row.name"
                 :row-props="(row: WorkspaceBackupEntry) => ({ 'data-testid': `ws-backup-row-${row.name}` })"
-                :scroll-x="1080"
+                :scroll-x="960"
+                :scrollbar-props="{ trigger: 'none' }"
               />
             </n-card>
           </n-space>
@@ -306,5 +312,5 @@ onMounted(() => { void load(); });
         @restored="load"
       />
     </n-space>
-  </n-layout-content>
+  </KbPageShell>
 </template>

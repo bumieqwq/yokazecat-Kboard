@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { ref, watch } from "vue";
+import { renderOptionWithTooltip } from "../utils/selectHelpers";
+
 const props = defineProps<{
   kind: "select" | "date" | "text" | "number";
   value: string | number | null;
@@ -24,11 +27,20 @@ function dateTimestamp(raw: string | number | null): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function onTextBlur(event: FocusEvent): void {
-  const target = event.target as HTMLInputElement | null;
-  if (!target) return;
-  const trimmed = target.value.trim();
-  emit("commit", trimmed || null);
+const localText = ref(typeof props.value === "string" ? props.value : "");
+watch(
+  () => props.value,
+  (next) => {
+    localText.value = typeof next === "string" ? next : "";
+  },
+);
+
+function onTextBlur(): void {
+  const trimmed = localText.value.trim();
+  const prev = typeof props.value === "string" ? props.value.trim() : "";
+  if (trimmed !== prev) {
+    emit("commit", trimmed || null);
+  }
 }
 
 function onTextKeydown(event: KeyboardEvent): void {
@@ -42,6 +54,7 @@ function onTextKeydown(event: KeyboardEvent): void {
       v-if="kind === 'select'"
       size="tiny"
       :consistent-menu-width="false"
+      :render-option="renderOptionWithTooltip"
       :clearable="clearable"
       :loading="loading"
       :placeholder="placeholder ?? '—'"
@@ -74,9 +87,9 @@ function onTextKeydown(event: KeyboardEvent): void {
     />
     <n-input
       v-else
+      v-model:value="localText"
       size="tiny"
       :placeholder="placeholder ?? '—'"
-      :default-value="typeof value === 'string' ? value : ''"
       :data-testid="testId"
       @blur="onTextBlur"
       @keydown="onTextKeydown"

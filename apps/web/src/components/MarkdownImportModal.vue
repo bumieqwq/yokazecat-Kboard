@@ -179,7 +179,7 @@ async function confirmImport(): Promise<void> {
         <div v-for="(warn, idx) in preview.warnings" :key="idx" style="font-size: 12px">{{ warn }}</div>
       </n-alert>
 
-      <div v-if="preview?.items.length" data-testid="md-import-preview-list" class="import-preview-box">
+      <n-scrollbar v-if="preview?.items.length" data-testid="md-import-preview-list" style="max-height: 260px">
         <n-text strong style="font-size: 13px; display: block; margin-bottom: 6px">
           解析预览（将新建 {{ preview.items.length }} 条条目）
         </n-text>
@@ -201,7 +201,7 @@ async function confirmImport(): Promise<void> {
             </n-space>
           </n-list-item>
         </n-list>
-      </div>
+      </n-scrollbar>
 
       <n-space justify="end" :size="10">
         <n-button :disabled="importing" @click="emit('update:show', false)">取消</n-button>

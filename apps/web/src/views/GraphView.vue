@@ -20,6 +20,7 @@ import GraphDataTable from "./graph/components/GraphDataTable.vue";
 import GraphEdgePanel from "./graph/components/GraphEdgePanel.vue";
 import GraphFilterDrawer from "./graph/components/GraphFilterDrawer.vue";
 import GraphProjectDrawer from "./graph/components/GraphProjectDrawer.vue";
+import GraphOverlays, { type GraphLegendEntry } from "./graph/components/GraphOverlays.vue";
 import GraphSidePanel from "./graph/components/GraphSidePanel.vue";
 import GraphToolbar from "./graph/components/GraphToolbar.vue";
 import GraphTooltipCard, { type GraphHoverState } from "./graph/components/GraphTooltipCard.vue";
@@ -115,13 +116,6 @@ const activeFilterCount = computed(() => {
   if (f.edgeKinds.length < ALL_EDGE_KINDS.length) count += 1;
   return count;
 });
-
-interface GraphLegendEntry {
-  key: string;
-  label: string;
-  color: string;
-  kinds: readonly GraphEdgeKind[];
-}
 
 const GRAPH_LEGEND_ENTRIES: readonly GraphLegendEntry[] = [
   { key: "blocks", label: "阻塞", color: "#fb7185", kinds: ["blocks"] },
@@ -684,8 +678,8 @@ onUnmounted(() => {
     <div v-else-if="graph.raw.value && graph.raw.value.nodes.length === 0" class="kb-graph-empty">
       <EmptyState
         icon="iconoven:constellation"
-        title="工作区暂无可展示的项目星点"
-        description="先在项目主页创建项目并添加任务，即可在星图中查看项目分支与引用链路。"
+        description="工作区暂无可展示的项目星点"
+        detail="先在项目主页创建项目并添加任务，即可在星图中查看项目分支与引用链路。"
         action-label="前往项目主页"
         @action="router.push('/')"
       />
@@ -695,8 +689,8 @@ onUnmounted(() => {
       <div v-if="graph.visibleGraph.value.nodes.length === 0" class="kb-graph-empty">
         <EmptyState
           icon="iconoven:search"
-          title="没有符合条件的星图节点"
-          description="当前筛选条件过滤了全部节点，可清除筛选后重新查看。"
+          description="没有符合条件的星图节点"
+          detail="当前筛选条件过滤了全部节点，可清除筛选后重新查看。"
           action-label="重置筛选"
           @action="graph.resetFilters()"
         />
@@ -832,108 +826,15 @@ onUnmounted(() => {
           :node-by-id="nodeById"
         />
 
-        <div class="kb-graph-zoom-controls" data-testid="graph-zoom-controls">
-          <n-tooltip trigger="hover">
-            <template #trigger>
-              <n-button
-                size="tiny"
-                quaternary
-                aria-label="放大星图"
-                data-testid="graph-zoom-in"
-                @click="activeCanvas?.zoomBy(1.28)"
-              >
-                <template #icon>
-                  <n-icon :size="16"><KbIcon name="iconoven:plus" /></n-icon>
-                </template>
-              </n-button>
-            </template>
-            放大视图
-          </n-tooltip>
-          <n-tooltip trigger="hover">
-            <template #trigger>
-              <n-button
-                size="tiny"
-                quaternary
-                aria-label="缩小星图"
-                data-testid="graph-zoom-out"
-                @click="activeCanvas?.zoomBy(0.78)"
-              >
-                <template #icon>
-                  <n-icon :size="16"><KbIcon name="iconoven:minus" /></n-icon>
-                </template>
-              </n-button>
-            </template>
-            缩小视图
-          </n-tooltip>
-          <n-tooltip trigger="hover">
-            <template #trigger>
-              <n-button
-                size="tiny"
-                quaternary
-                aria-label="适配全部星图"
-                data-testid="graph-fit-btn"
-                @click="activeCanvas?.fitToView(canvasRightInset)"
-              >
-                适配
-              </n-button>
-            </template>
-            适配全部节点（快捷键 F）
-          </n-tooltip>
-          <n-tooltip trigger="hover" placement="top-start">
-            <template #trigger>
-              <n-button
-                size="tiny"
-                quaternary
-                aria-label="查看星图快捷键"
-                data-testid="graph-shortcuts-hint"
-              >
-                快捷键
-              </n-button>
-            </template>
-            <div class="kb-graph-shortcuts-list">
-              <div><code>2</code> / <code>3</code> 切换 2D / 3D 星图</div>
-              <div><code>F</code> 适配左侧可视区域全部节点</div>
-              <div><code>L</code> 切换常驻任务 Key 标签</div>
-              <div><code>Shift + L</code> 切换常驻任务 Key + 文字标签</div>
-              <div><code>Shift + 拖拽</code> 单拖项目球（不带动分支）</div>
-              <div><code>Esc</code> 收起右侧详情并取消选中</div>
-            </div>
-          </n-tooltip>
-        </div>
-
-        <div
-          v-if="moduleColorLegend.length > 0"
-          class="kb-graph-module-legend"
-          data-testid="graph-module-legend"
-        >
-          <span class="kb-graph-module-legend-label">模块着色：</span>
-          <span
-            v-for="mod in moduleColorLegend"
-            :key="mod.id ?? '__none__'"
-            class="kb-graph-module-legend-chip"
-          >
-            <span class="kb-graph-module-legend-dot" :style="{ background: mod.color }" />
-            <span>{{ mod.name }} ({{ mod.count }})</span>
-          </span>
-        </div>
-
-        <div class="kb-graph-legend" data-testid="graph-legend">
-          <n-tooltip v-for="entry in GRAPH_LEGEND_ENTRIES" :key="entry.key" trigger="hover">
-            <template #trigger>
-              <button
-                type="button"
-                :class="['kb-graph-legend-btn', { 'kb-graph-legend-btn-off': !isLegendEntryActive(entry) }]"
-                :aria-pressed="isLegendEntryActive(entry)"
-                :data-testid="`graph-legend-${entry.key}`"
-                @click="toggleLegendEntry(entry)"
-              >
-                <span class="kb-graph-legend-line" :style="{ background: entry.color }" />
-                <span>{{ entry.label }}</span>
-              </button>
-            </template>
-            {{ isLegendEntryActive(entry) ? `点击隐藏「${entry.label}」连线` : `点击显示「${entry.label}」连线` }}
-          </n-tooltip>
-        </div>
+        <GraphOverlays
+          :legend-entries="GRAPH_LEGEND_ENTRIES"
+          :active-edge-kinds="activeEdgeKindSet"
+          :module-color-legend="moduleColorLegend"
+          @zoom-in="activeCanvas?.zoomBy(1.28)"
+          @zoom-out="activeCanvas?.zoomBy(0.78)"
+          @fit="activeCanvas?.fitToView(canvasRightInset)"
+          @toggle-legend="toggleLegendEntry"
+        />
       </div>
 
       <GraphDataTable

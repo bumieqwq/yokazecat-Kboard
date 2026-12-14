@@ -6,6 +6,8 @@ import { kbApi } from "../api";
 import type { SlaReport as Report } from "../api/types";
 import KbIcon from "../components/KbIcon.vue";
 import EmptyState from "../components/EmptyState.vue";
+import EChartBox, { type ChartThemePalette } from "../components/EChartBox.vue";
+import type { EChartsCoreOption } from "echarts/core";
 
 const range = ref<7 | 30 | 90>(30);
 const report = ref<Report | null>(null);
@@ -22,6 +24,76 @@ const averageResponse = computed(() =>
     ? null
     : Math.round(report.value.totals.avgResponseMinutes),
 );
+
+const severityChartOption = computed(() => {
+  const rows = report.value?.bySeverity ?? [];
+  return (palette: ChartThemePalette): EChartsCoreOption => ({
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "shadow" },
+      backgroundColor: palette.tooltipBg,
+      borderColor: palette.tooltipBorder,
+      textStyle: { color: palette.text, fontSize: 12 },
+    },
+    legend: {
+      bottom: 0,
+      textStyle: { color: palette.muted, fontSize: 12 },
+    },
+    grid: { top: 18, left: 36, right: 16, bottom: 38 },
+    xAxis: {
+      type: "category",
+      data: rows.map((r) => `S${r.severity}`),
+      axisLabel: { color: palette.muted },
+      axisLine: { lineStyle: { color: palette.grid } },
+    },
+    yAxis: {
+      type: "value",
+      minInterval: 1,
+      axisLabel: { color: palette.muted },
+      splitLine: { lineStyle: { color: palette.grid } },
+    },
+    series: [
+      { name: "响应达成", type: "bar", data: rows.map((r) => r.responseMet), itemStyle: { color: "#18A058" } },
+      { name: "响应超期", type: "bar", data: rows.map((r) => r.responseBreached), itemStyle: { color: "#F0A020" } },
+      { name: "解决达成", type: "bar", data: rows.map((r) => r.resolveMet), itemStyle: { color: palette.primary } },
+      { name: "解决超期", type: "bar", data: rows.map((r) => r.resolveBreached), itemStyle: { color: "#D03050" } },
+    ],
+  });
+});
+
+const projectChartOption = computed(() => {
+  const rows = projectRows.value.slice(0, 8);
+  return (palette: ChartThemePalette): EChartsCoreOption => ({
+    tooltip: {
+      trigger: "axis",
+      axisPointer: { type: "shadow" },
+      backgroundColor: palette.tooltipBg,
+      borderColor: palette.tooltipBorder,
+      textStyle: { color: palette.text, fontSize: 12 },
+    },
+    legend: {
+      bottom: 0,
+      textStyle: { color: palette.muted, fontSize: 12 },
+    },
+    grid: { top: 18, left: 36, right: 16, bottom: 44 },
+    xAxis: {
+      type: "category",
+      data: rows.map((r) => r.projectName),
+      axisLabel: { color: palette.muted, interval: 0, width: 88, overflow: "truncate" },
+      axisLine: { lineStyle: { color: palette.grid } },
+    },
+    yAxis: {
+      type: "value",
+      minInterval: 1,
+      axisLabel: { color: palette.muted },
+      splitLine: { lineStyle: { color: palette.grid } },
+    },
+    series: [
+      { name: "解决达成", type: "bar", stack: "resolve", data: rows.map((r) => r.resolveMet), itemStyle: { color: "#18A058" } },
+      { name: "解决超期", type: "bar", stack: "resolve", data: rows.map((r) => r.resolveBreached), itemStyle: { color: "#D03050" } },
+    ],
+  });
+});
 
 function renderNum(value: number) {
   return h("span", { class: value === 0 ? "num-cell num-zero" : "num-cell" }, String(value));
@@ -73,8 +145,8 @@ onMounted(() => { void load(); });
 </script>
 
 <template>
-  <n-layout-content class="kb-page-fluid">
-    <n-space vertical :size="16">
+  <KbPageShell>
+    <template #header>
       <n-page-header title="SLA 报表" subtitle="按时间范围查看缺陷响应与解决情况">
         <template #extra>
           <n-flex align="center" :size="10">
@@ -100,7 +172,9 @@ onMounted(() => { void load(); });
           </n-flex>
         </template>
       </n-page-header>
+    </template>
 
+    <n-space vertical :size="16">
       <n-alert v-if="error" type="error" :title="error">
         <n-button size="small" @click="load">重试</n-button>
       </n-alert>
@@ -156,6 +230,40 @@ onMounted(() => { void load(); });
           </n-grid-item>
         </n-grid>
 
+        <n-grid
+          v-if="report.bySeverity.length || projectRows.length"
+          cols="1 l:2"
+          responsive="screen"
+          :x-gap="16"
+          :y-gap="16"
+          data-testid="sla-charts-grid"
+        >
+          <n-grid-item>
+            <n-card size="small" title="按严重度 SLA 达成与超期分布">
+              <EmptyState v-if="!report.bySeverity.length" description="暂无严重度样本" size="small" />
+              <EChartBox
+                v-else
+                :build-option="severityChartOption"
+                :height="230"
+                test-id="sla-chart-severity"
+                aria-label="按严重度 SLA 分布图"
+              />
+            </n-card>
+          </n-grid-item>
+          <n-grid-item>
+            <n-card size="small" title="按项目 SLA 解决情况">
+              <EmptyState v-if="!projectRows.length" description="该范围内没有缺陷" size="small" />
+              <EChartBox
+                v-else
+                :build-option="projectChartOption"
+                :height="230"
+                test-id="sla-chart-project"
+                aria-label="按项目 SLA 解决分布图"
+              />
+            </n-card>
+          </n-grid-item>
+        </n-grid>
+
         <n-card title="按项目">
           <EmptyState v-if="!projectRows.length" description="该范围内没有缺陷" size="small" />
           <n-data-table
@@ -182,5 +290,5 @@ onMounted(() => { void load(); });
         </n-card>
       </template>
     </n-space>
-  </n-layout-content>
+  </KbPageShell>
 </template>

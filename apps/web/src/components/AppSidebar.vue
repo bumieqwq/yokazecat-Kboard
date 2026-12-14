@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, ref, watch } from "vue";
+import { computed, h, nextTick, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { NBadge, NIcon, NTag, type MenuNodeProps, type MenuOption } from "naive-ui";
 import { APP_VERSION } from "@kboard/shared";
@@ -34,6 +34,17 @@ function readGroupState(): { workspace: boolean; project: boolean } {
 }
 
 const groupOpen = ref(readGroupState());
+const sidebarRootRef = ref<HTMLElement | null>(null);
+
+function scrollActiveMenuIntoView(): void {
+  void nextTick(() => {
+    const active = sidebarRootRef.value?.querySelector<HTMLElement>(".n-menu-item-content--selected");
+    active?.scrollIntoView({ block: "nearest" });
+  });
+}
+
+onMounted(() => scrollActiveMenuIntoView());
+watch(() => route.fullPath, () => scrollActiveMenuIntoView());
 function toggleGroup(group: "workspace" | "project"): void {
   groupOpen.value = { ...groupOpen.value, [group]: !groupOpen.value[group] };
   try {
@@ -236,7 +247,8 @@ watch(() => route.fullPath, () => {
       </n-button>
     </n-flex>
 
-    <n-scrollbar class="sidebar-scroll">
+    <div ref="sidebarRootRef" class="sidebar-scroll-host">
+      <n-scrollbar class="sidebar-scroll">
       <n-menu
         v-if="collapsed"
         :collapsed="true"
@@ -308,7 +320,8 @@ watch(() => route.fullPath, () => {
           />
         </div>
       </div>
-    </n-scrollbar>
+      </n-scrollbar>
+    </div>
 
     <n-flex justify="center" align="center" class="sidebar-footer">
       <n-text depth="3" class="sidebar-version">{{ collapsed ? shortVersion : `Kboard v${APP_VERSION}` }}</n-text>

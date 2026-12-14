@@ -348,68 +348,80 @@ onMounted(() => {
 
 <template>
   <div class="kb-page-fluid is-wide is-fill kb-calendar-page" data-testid="calendar-view">
-    <div class="kb-calendar-header">
-      <div class="kb-calendar-nav">
-        <n-button size="small" secondary data-testid="cal-today-btn" @click="goToday">今天</n-button>
-        <n-button-group size="small">
-          <n-button secondary aria-label="上一周期" data-testid="cal-prev-btn" @click="stepPeriod(-1)">
-            <KbIcon name="iconoven:chevron-left" :size="14" />
-          </n-button>
-          <n-button secondary aria-label="下一周期" data-testid="cal-next-btn" @click="stepPeriod(1)">
-            <KbIcon name="iconoven:chevron-right" :size="14" />
-          </n-button>
-        </n-button-group>
-        <h2 class="kb-calendar-title" data-testid="cal-header-title">{{ headerTitle }}</h2>
-      </div>
+    <n-card size="small">
+      <n-flex align="center" justify="space-between" :size="12" wrap>
+        <n-flex align="center" :size="10" :wrap="false">
+          <n-button size="small" secondary data-testid="cal-today-btn" @click="goToday">今天</n-button>
+          <n-button-group size="small">
+            <n-tooltip>
+              <template #trigger>
+                <n-button secondary aria-label="上一周期" data-testid="cal-prev-btn" @click="stepPeriod(-1)">
+                  <template #icon><KbIcon name="iconoven:chevron-left" :size="16" /></template>
+                </n-button>
+              </template>
+              上一周期
+            </n-tooltip>
+            <n-tooltip>
+              <template #trigger>
+                <n-button secondary aria-label="下一周期" data-testid="cal-next-btn" @click="stepPeriod(1)">
+                  <template #icon><KbIcon name="iconoven:chevron-right" :size="16" /></template>
+                </n-button>
+              </template>
+              下一周期
+            </n-tooltip>
+          </n-button-group>
+          <n-text strong style="font-size: 17px" data-testid="cal-header-title">{{ headerTitle }}</n-text>
+        </n-flex>
 
-      <div class="kb-calendar-controls">
-        <n-select
-          v-if="isWorkspace"
-          v-model:value="filterProjectId"
-          size="small"
-          clearable
-          placeholder="全部项目"
-          :consistent-menu-width="false"
-          :options="projectFilterOptions"
-          style="width: 150px"
-        />
-        <n-select
-          v-model:value="filterPriority"
-          size="small"
-          clearable
-          placeholder="优先级"
-          :consistent-menu-width="false"
-          :options="priorityOptions"
-          style="width: 102px"
-        />
-        <n-checkbox v-model:checked="includeDone" size="small">已完成</n-checkbox>
-        <n-button
-          size="small"
-          secondary
-          data-testid="cal-unscheduled-toggle"
-          @click="showUnscheduled = !showUnscheduled"
-        >
-          未排期 ({{ calendarData?.unscheduledCount ?? 0 }})
-        </n-button>
-        <n-button-group size="small" data-testid="cal-mode-switch">
+        <n-flex align="center" :size="10" wrap>
+          <n-select
+            v-if="isWorkspace"
+            v-model:value="filterProjectId"
+            size="small"
+            clearable
+            placeholder="全部项目"
+            :consistent-menu-width="false"
+            :options="projectFilterOptions"
+            style="width: 150px"
+          />
+          <n-select
+            v-model:value="filterPriority"
+            size="small"
+            clearable
+            placeholder="优先级"
+            :consistent-menu-width="false"
+            :options="priorityOptions"
+            style="width: 102px"
+          />
+          <n-checkbox v-model:checked="includeDone" size="small">已完成</n-checkbox>
           <n-button
-            :type="viewMode === 'month' ? 'primary' : 'default'"
-            :secondary="viewMode !== 'month'"
-            @click="viewMode = 'month'"
+            size="small"
+            secondary
+            data-testid="cal-unscheduled-toggle"
+            @click="showUnscheduled = !showUnscheduled"
           >
-            月视图
+            未排期 ({{ calendarData?.unscheduledCount ?? 0 }})
           </n-button>
-          <n-button
-            :type="viewMode === 'week' ? 'primary' : 'default'"
-            :secondary="viewMode !== 'week'"
-            data-testid="cal-week-btn"
-            @click="viewMode = 'week'"
-          >
-            周视图
-          </n-button>
-        </n-button-group>
-      </div>
-    </div>
+          <n-button-group size="small" data-testid="cal-mode-switch">
+            <n-button
+              :type="viewMode === 'month' ? 'primary' : 'default'"
+              :secondary="viewMode !== 'month'"
+              @click="viewMode = 'month'"
+            >
+              月视图
+            </n-button>
+            <n-button
+              :type="viewMode === 'week' ? 'primary' : 'default'"
+              :secondary="viewMode !== 'week'"
+              data-testid="cal-week-btn"
+              @click="viewMode = 'week'"
+            >
+              周视图
+            </n-button>
+          </n-button-group>
+        </n-flex>
+      </n-flex>
+    </n-card>
 
     <n-alert v-if="loadError" type="error" :title="loadError" data-testid="calendar-error">
       <n-button size="small" @click="load">重试加载</n-button>
@@ -417,16 +429,17 @@ onMounted(() => {
 
     <div class="kb-calendar-body">
       <n-spin :show="loading" class="kb-calendar-spin">
-        <div class="kb-calendar-grid-wrap">
+        <n-card size="small" content-style="padding: 0; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden;" class="kb-calendar-grid-wrap">
           <div class="kb-calendar-weekdays">
             <div v-for="wd in WEEKDAYS" :key="wd" class="kb-calendar-weekday">{{ wd }}</div>
           </div>
 
-          <div
-            class="kb-calendar-grid"
-            :class="{ 'is-week': viewMode === 'week' }"
-            data-testid="calendar-grid"
-          >
+          <n-scrollbar class="kb-calendar-grid-scroll">
+            <div
+              class="kb-calendar-grid"
+              :class="{ 'is-week': viewMode === 'week' }"
+              data-testid="calendar-grid"
+            >
             <div
               v-for="cell in gridCells"
               :key="cell.iso"
@@ -443,35 +456,44 @@ onMounted(() => {
               @drop.prevent="onDropOnDate(cell.iso)"
             >
               <div class="kb-calendar-cell-head">
-                <div class="kb-calendar-cell-date-group">
-                  <span class="kb-calendar-day-num" :class="{ 'is-today': cell.isToday }">
-                    {{ cell.day }}
-                  </span>
-                  <span v-if="cell.isToday" class="kb-calendar-today-tag">今天</span>
-                </div>
-                <button
-                  type="button"
-                  class="kb-calendar-cell-add"
-                  :data-testid="`cal-cell-add-${cell.iso}`"
-                  :aria-label="`在 ${cell.iso} 新建排期工作项`"
-                  title="在该日期快速创建工作项"
-                  @click.stop="openQuickCreate(cell.iso)"
-                >
-                  +
-                </button>
+                <n-flex align="center" :size="4" :wrap="false">
+                  <n-tag v-if="cell.isToday" size="tiny" round type="error" :bordered="false">
+                    {{ cell.day }} 今天
+                  </n-tag>
+                  <span v-else class="kb-calendar-day-num">{{ cell.day }}</span>
+                </n-flex>
+                <n-tooltip>
+                  <template #trigger>
+                    <n-button
+                      size="tiny"
+                      quaternary
+                      circle
+                      class="kb-calendar-cell-add"
+                      :data-testid="`cal-cell-add-${cell.iso}`"
+                      :aria-label="`在 ${cell.iso} 新建排期工作项`"
+                      @click.stop="openQuickCreate(cell.iso)"
+                    >
+                      <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>
+                    </n-button>
+                  </template>
+                  在该日期快速创建工作项
+                </n-tooltip>
               </div>
 
               <div class="kb-calendar-cell-events">
-                <div
+                <n-tag
                   v-for="ms in milestonesForDay(cell.iso)"
                   :key="`ms-${ms.projectId}-${ms.id}`"
+                  size="tiny"
+                  type="primary"
+                  :bordered="false"
                   class="kb-calendar-ms-pill"
                   :class="{ 'is-done': ms.done }"
                   :title="`${ms.projectName} · 里程碑：${ms.name}`"
                 >
-                  <KbIcon name="iconoven:flag" :size="11" />
-                  <span>{{ ms.name }}</span>
-                </div>
+                  <template #icon><KbIcon name="iconoven:flag" :size="16" /></template>
+                  {{ ms.name }}
+                </n-tag>
 
                 <div
                   v-for="item in visibleItemsForDay(cell.iso)"
@@ -486,7 +508,7 @@ onMounted(() => {
                   :style="{ '--pill-accent': item.projectColor }"
                   :data-testid="`cal-item-${item.key}`"
                   draggable="true"
-                  :title="`${item.projectName} · ${item.key} ${item.title}${item.startDate && item.dueDate && item.startDate !== item.dueDate ? `\n${item.startDate} → ${item.dueDate}` : ''}`"
+                  :title="`${item.projectName} · ${item.key} ${item.title}${item.startDate && item.dueDate && item.startDate !== item.dueDate ? `\n${item.startDate} 至 ${item.dueDate}` : ''}`"
                   @dragstart="onDragStart(item, $event)"
                   @click="openCalendarItem(item)"
                 >
@@ -502,76 +524,90 @@ onMounted(() => {
                   v-if="overflowItemsForDay(cell.iso).length > 0"
                   trigger="click"
                   placement="bottom-start"
-                  :style="{ maxWidth: '300px' }"
+                  :style="{ width: '280px', maxWidth: '90vw' }"
                 >
                   <template #trigger>
-                    <button
-                      type="button"
-                      class="kb-calendar-more-btn"
+                    <n-button
+                      size="tiny"
+                      text
+                      type="primary"
+                      style="justify-content: flex-start; font-weight: 600"
                       :data-testid="`cal-more-${cell.iso}`"
                     >
                       +{{ overflowItemsForDay(cell.iso).length }} 更多
-                    </button>
+                    </n-button>
                   </template>
-                  <div class="kb-calendar-more-list">
-                    <div class="kb-calendar-more-title">{{ cell.iso }}（共 {{ itemsForDay(cell.iso).length }} 项）</div>
-                    <div
-                      v-for="item in itemsForDay(cell.iso)"
-                      :key="`pop-${item.projectId}-${item.id}`"
-                      class="kb-calendar-item-pill"
-                      :class="{ 'is-done': item.statusCategory === 'completed' }"
-                      :style="{ '--pill-accent': item.projectColor }"
-                      @click="openCalendarItem(item)"
-                    >
-                      <span v-if="isWorkspace" class="kb-calendar-item-dot" />
-                      <span class="kb-calendar-item-key">{{ item.key }}</span>
-                      <span class="kb-calendar-item-title">{{ item.title }}</span>
-                    </div>
-                  </div>
+                  <n-scrollbar style="max-height: 280px">
+                    <n-list hoverable clickable :show-divider="true" size="small">
+                      <template #header>
+                        <n-text strong style="font-size: 12px">{{ cell.iso }}（共 {{ itemsForDay(cell.iso).length }} 项）</n-text>
+                      </template>
+                      <n-list-item
+                        v-for="item in itemsForDay(cell.iso)"
+                        :key="`pop-${item.projectId}-${item.id}`"
+                        @click="openCalendarItem(item)"
+                      >
+                        <n-flex align="center" :size="6" :wrap="false">
+                          <n-badge v-if="isWorkspace" dot :color="item.projectColor" />
+                          <span class="item-key">{{ item.key }}</span>
+                          <n-ellipsis :line-clamp="1" tooltip style="flex: 1; min-width: 0; font-size: 12px">
+                            {{ item.title }}
+                          </n-ellipsis>
+                        </n-flex>
+                      </n-list-item>
+                    </n-list>
+                  </n-scrollbar>
                 </n-popover>
               </div>
             </div>
           </div>
-        </div>
+          </n-scrollbar>
+        </n-card>
       </n-spin>
 
       <!-- Collapsible Unscheduled Drawer/Sidebar -->
-      <aside
+      <n-card
         v-if="showUnscheduled"
+        size="small"
         class="kb-calendar-unscheduled"
+        content-style="padding: 8px; flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column;"
         data-testid="cal-unscheduled-panel"
       >
-        <div class="kb-calendar-unscheduled-head">
-          <span>未排期工作项（{{ calendarData?.unscheduledCount ?? 0 }}）</span>
-          <n-text depth="3" style="font-size: 11px">拖拽到左侧日期格即可排期</n-text>
-        </div>
-        <div class="kb-calendar-unscheduled-list">
+        <template #header>
+          <n-flex vertical :size="2">
+            <n-text strong style="font-size: 13px">未排期工作项（{{ calendarData?.unscheduledCount ?? 0 }}）</n-text>
+            <n-text depth="3" style="font-size: 11px; font-weight: 400">拖拽到左侧日期格即可排期</n-text>
+          </n-flex>
+        </template>
+        <n-scrollbar class="kb-calendar-unscheduled-list">
           <n-empty
             v-if="!calendarData || calendarData.unscheduled.length === 0"
             size="small"
             description="所有工作项均已排期"
+            style="padding: 24px 0"
           />
-          <div
-            v-for="item in calendarData?.unscheduled ?? []"
-            :key="`un-${item.projectId}-${item.id}`"
-            class="kb-calendar-unscheduled-item"
-            draggable="true"
-            @dragstart="onDragStart(item, $event)"
-            @click="openCalendarItem(item)"
-          >
-            <div style="display: flex; align-items: center; gap: 6px">
-              <span
-                v-if="isWorkspace"
-                class="kb-timeline-proj-dot"
-                :style="{ background: item.projectColor }"
-              />
-              <span class="item-key">{{ item.key }}</span>
-              <n-tag size="tiny" :bordered="false">{{ item.statusName }}</n-tag>
-            </div>
-            <div class="kb-calendar-unscheduled-title">{{ item.title }}</div>
-          </div>
-        </div>
-      </aside>
+          <n-list v-else hoverable clickable bordered size="small">
+            <n-list-item
+              v-for="item in calendarData?.unscheduled ?? []"
+              :key="`un-${item.projectId}-${item.id}`"
+              draggable="true"
+              @dragstart="onDragStart(item, $event)"
+              @click="openCalendarItem(item)"
+            >
+              <n-thing content-style="margin-top: 2px">
+                <template #header>
+                  <n-flex align="center" :size="6" :wrap="false">
+                    <n-badge v-if="isWorkspace" dot :color="item.projectColor" />
+                    <span class="item-key">{{ item.key }}</span>
+                    <n-tag size="tiny" :bordered="false">{{ item.statusName }}</n-tag>
+                  </n-flex>
+                </template>
+                <n-ellipsis :line-clamp="1" tooltip style="font-size: 12px">{{ item.title }}</n-ellipsis>
+              </n-thing>
+            </n-list-item>
+          </n-list>
+        </n-scrollbar>
+      </n-card>
     </div>
 
     <n-modal

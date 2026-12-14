@@ -5,7 +5,7 @@ const router = useRouter();
 </script>
 
 <template>
-  <n-layout-content content-style="min-height: calc(100vh - 56px); display: flex; align-items: center; justify-content: center; padding: 24px">
+  <div class="kb-page-fluid is-fill" style="align-items: center; justify-content: center;">
     <n-result status="404" title="页面不存在" description="检查地址，或回到主页">
       <template #icon>
         <n-icon :size="48"><KbIcon name="iconoven:warning-triangle" /></n-icon>
@@ -17,5 +17,5 @@ const router = useRouter();
         </n-flex>
       </template>
     </n-result>
-  </n-layout-content>
+  </div>
 </template>

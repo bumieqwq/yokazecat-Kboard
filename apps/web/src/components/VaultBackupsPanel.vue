@@ -5,6 +5,7 @@ import { useRouter } from "vue-router";
 import { kbApi } from "../api";
 import type { VaultBackupEntry, VaultRestorePreview } from "../api/types";
 import { useProjects } from "../composables/useProjects";
+import { useTablePagination } from "../composables/useTablePagination";
 import EmptyState from "./EmptyState.vue";
 
 const router = useRouter();
@@ -16,6 +17,7 @@ const backups = ref<VaultBackupEntry[]>([]);
 const loading = ref(false);
 const loadError = ref("");
 const busyKey = ref("");
+const vaultPagination = useTablePagination(15);
 
 const restoreOpen = ref(false);
 const restoreEntry = ref<VaultBackupEntry | null>(null);
@@ -28,23 +30,23 @@ const columns: DataTableColumns<VaultBackupEntry> = [
   {
     title: "原项目",
     key: "projectName",
-    width: 180,
+    width: 156,
     ellipsis: { tooltip: true },
     render: (row) => row.projectName ?? row.slug ?? row.projectId,
   },
   {
     title: "备份文件",
     key: "name",
-    width: 240,
+    width: 210,
     ellipsis: { tooltip: true },
     render: (row) => h("code", { class: "inline-code" }, row.name),
   },
-  { title: "大小", key: "size", width: 96, align: "right", render: (row) => formatSize(row.size) },
-  { title: "创建时间", key: "exportedAt", width: 168, render: (row) => formatTime(row.exportedAt) },
+  { title: "大小", key: "size", width: 88, align: "right", render: (row) => formatSize(row.size) },
+  { title: "创建时间", key: "exportedAt", width: 152, ellipsis: { tooltip: true }, render: (row) => formatTime(row.exportedAt) },
   {
     title: "数据计数",
     key: "counts",
-    width: 220,
+    width: 200,
     ellipsis: { tooltip: true },
     render: (row) =>
       row.counts
@@ -214,10 +216,12 @@ onMounted(() => { void load(); });
       <n-data-table
         v-else-if="backups.length"
         :loading="loading"
+        :pagination="vaultPagination"
         :columns="columns"
         :data="backups"
         :row-key="(row: VaultBackupEntry) => `${row.projectId}/${row.name}`"
-        :scroll-x="1020"
+        :scroll-x="940"
+        :scrollbar-props="{ trigger: 'none' }"
       />
     </n-card>
 

@@ -90,7 +90,7 @@ const filterStatus = ref<"all" | "ok" | "error">("all");
 const filterProjectId = ref<string | null>(null);
 const filterQuery = ref("");
 const page = ref(1);
-const pageSize = 30;
+const pageSize = ref(15);
 const inspectTarget = ref<McpAuditEntry | null>(null);
 
 const tokenOptions = computed(() =>
@@ -144,8 +144,8 @@ async function load(resetPage = false): Promise<void> {
       status: filterStatus.value,
       ...(filterProjectId.value ? { projectId: filterProjectId.value } : {}),
       ...(filterQuery.value.trim() ? { q: filterQuery.value.trim() } : {}),
-      limit: pageSize,
-      offset: (page.value - 1) * pageSize,
+      limit: pageSize.value,
+      offset: (page.value - 1) * pageSize.value,
     });
     entries.value = res.entries;
     total.value = res.total;
@@ -455,24 +455,30 @@ defineExpose({ reload: () => load(false) });
         description="暂无匹配的 MCP 调用记录"
         detail="当 Agent 通过 stdio 或 Streamable HTTP 调用工具后，审计流水会自动出现在此处。"
       />
-      <n-space v-else vertical :size="12">
+      <n-space v-else-if="entries.length > 0" vertical :size="12">
         <n-data-table
           :columns="columns"
           :data="entries"
           :loading="loading"
           :row-key="(row: McpAuditEntry) => row.id"
           :row-props="(row: McpAuditEntry) => ({ 'data-testid': `audit-row-${row.tool}` })"
-          :scroll-x="1020"
+          :scroll-x="960"
+          :scrollbar-props="{ trigger: 'none' }"
           size="small"
         />
-        <n-flex v-if="total > pageSize" justify="end">
+        <n-flex v-if="total > 0" justify="end">
           <n-pagination
             :page="page"
             :page-size="pageSize"
+            :page-sizes="[10, 15, 20, 50]"
             :item-count="total"
+            show-size-picker
             size="small"
             @update:page="(next: number) => { page = next; load(false); }"
-          />
+            @update:page-size="(size: number) => { pageSize = size; load(true); }"
+          >
+            <template #prefix="{ itemCount }">共 {{ itemCount ?? 0 }} 条</template>
+          </n-pagination>
         </n-flex>
       </n-space>
     </n-card>
@@ -493,9 +499,11 @@ defineExpose({ reload: () => load(false) });
           </n-tag>
           <n-text depth="3" style="font-size: 12px">{{ formatTime(inspectTarget.createdAt) }}</n-text>
         </n-flex>
-        <div class="code-block-shell">
-          <n-code :code="formattedInspectParams" language="json" word-wrap />
-        </div>
+        <n-card size="small" embedded>
+          <n-scrollbar x-scrollable style="max-height: 360px">
+            <n-code :code="formattedInspectParams" word-wrap />
+          </n-scrollbar>
+        </n-card>
         <n-flex justify="end" :size="8">
           <n-button size="small" secondary @click="copyParams">复制 JSON</n-button>
           <n-button size="small" type="primary" @click="inspectTarget = null">关闭</n-button>

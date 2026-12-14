@@ -124,7 +124,7 @@ function projectMenuOptions(project: Project): DropdownOption[] {
     label: "删除项目",
     key: "delete",
     props: {
-      style: "color: var(--n-color-error, #d03050)",
+      style: "color: var(--kb-danger)",
       "data-testid": `project-menu-delete-${project.id}`,
     } as Record<string, unknown>,
   });
@@ -169,8 +169,8 @@ async function handleProjectDeleted(): Promise<void> {
 </script>
 
 <template>
-  <n-layout-content class="kb-page-fluid">
-    <n-space vertical :size="16">
+  <KbPageShell>
+    <template #header>
       <n-page-header title="项目" subtitle="管理和查看本地项目">
         <template #extra>
           <n-flex align="center" :size="10" wrap>
@@ -202,7 +202,9 @@ async function handleProjectDeleted(): Promise<void> {
           </n-flex>
         </template>
       </n-page-header>
+    </template>
 
+    <n-space vertical :size="16">
       <n-alert v-if="data.error.value" type="error" :title="data.error.value" closable>
         <n-button size="small" @click="data.load()">重试</n-button>
       </n-alert>
@@ -381,5 +383,5 @@ async function handleProjectDeleted(): Promise<void> {
         @deleted="handleProjectDeleted"
       />
     </n-space>
-  </n-layout-content>
+  </KbPageShell>
 </template>

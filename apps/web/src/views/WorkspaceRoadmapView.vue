@@ -279,8 +279,8 @@ onMounted(() => {
       </template>
     </n-page-header>
 
-    <div class="kb-rm-board-filters">
-      <div class="kb-rm-filter-group">
+    <n-card size="small">
+      <n-flex align="center" :size="8" wrap>
         <n-input
           v-model:value="searchQuery"
           size="small"
@@ -288,7 +288,7 @@ onMounted(() => {
           placeholder="搜索跨项目 KEY 或标题..."
           style="width: 248px"
         >
-          <template #prefix><KbIcon name="iconoven:search" :size="14" /></template>
+          <template #prefix><KbIcon name="iconoven:search" :size="16" /></template>
         </n-input>
         <n-select
           v-model:value="selectedProjectIds"
@@ -321,8 +321,8 @@ onMounted(() => {
         />
         <n-checkbox v-model:checked="onlyScheduled" size="small">仅看已排期</n-checkbox>
         <n-checkbox v-model:checked="includeDone" size="small">显示已完成</n-checkbox>
-      </div>
-    </div>
+      </n-flex>
+    </n-card>
 
     <n-alert v-if="loadError" type="error" :title="loadError" data-testid="ws-roadmap-error">
       <n-button size="small" @click="load">重试加载</n-button>
@@ -344,48 +344,70 @@ onMounted(() => {
       @reschedule="onRescheduleTimelineItem"
     />
 
-    <!-- Workspace Board Mode (grouped by standard status category) -->
-    <div v-else class="kb-ws-rm-board" data-testid="ws-roadmap-board">
-      <div
-        v-for="group in boardGroups"
-        :key="group.key"
-        class="kb-ws-rm-col"
-        @dragover.prevent
-        @drop.prevent="onBoardGroupDrop(group.key)"
-      >
-        <div class="kb-ws-rm-col-header">
-          <span class="kb-ws-rm-col-dot" :style="{ background: group.color }" />
-          <span class="kb-ws-rm-col-title">{{ group.label }}</span>
-          <span class="kb-ws-rm-col-count">{{ group.items.length }}</span>
-        </div>
-        <div class="kb-ws-rm-col-body">
-          <div
-            v-for="item in group.items"
-            :key="`${item.projectId}:${item.id}`"
-            class="kb-ws-rm-card"
-            draggable="true"
-            @dragstart="onBoardCardDragStart(item)"
-            @click="openWorkspaceItem(item.projectId, item.key)"
-          >
-            <div class="kb-ws-rm-card-top">
-              <span class="kb-ws-rm-proj-pill">
-                <span class="kb-timeline-proj-dot" :style="{ background: item.projectColor }" />
-                {{ item.projectName }}
-              </span>
-              <span class="item-key">{{ item.key }}</span>
-            </div>
-            <div class="kb-ws-rm-card-title">{{ item.title }}</div>
-            <div class="kb-ws-rm-card-meta">
-              <n-tag size="tiny" :bordered="false">{{ item.statusName }}</n-tag>
-              <span v-if="item.startDate || item.dueDate" class="num-cell" style="font-size: 11px">
-                {{ item.startDate ?? "—" }} → {{ item.dueDate ?? "—" }}
-              </span>
-            </div>
-          </div>
-          <n-empty v-if="group.items.length === 0" size="small" description="暂无条目" />
-        </div>
+    <!-- Workspace Board Mode (grouped by standard status category, viewport-locked with per-column scrollbar) -->
+    <n-scrollbar v-else x-scrollable trigger="none" class="kb-ws-rm-board-scroll" data-testid="ws-roadmap-board">
+      <div class="kb-ws-rm-board">
+        <n-card
+          v-for="group in boardGroups"
+          :key="group.key"
+          size="small"
+          class="kb-ws-rm-col"
+          content-style="padding: 8px; flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column;"
+          @dragover.prevent
+          @drop.prevent="onBoardGroupDrop(group.key)"
+        >
+          <template #header>
+            <n-flex align="center" :size="8" :wrap="false">
+              <n-badge dot :color="group.color" />
+              <n-text strong style="font-size: 13px">{{ group.label }}</n-text>
+            </n-flex>
+          </template>
+          <template #header-extra>
+            <n-tag size="small" round :bordered="false">{{ group.items.length }}</n-tag>
+          </template>
+          <n-scrollbar class="kb-ws-rm-col-scroll">
+            <n-flex vertical :size="8" style="padding: 2px">
+              <n-card
+                v-for="item in group.items"
+                :key="`${item.projectId}:${item.id}`"
+                size="small"
+                hoverable
+                class="kb-ws-rm-card"
+                :class="{ 'is-done': item.statusCategory === 'completed' }"
+                tabindex="0"
+                role="button"
+                draggable="true"
+                @dragstart="onBoardCardDragStart(item)"
+                @click="openWorkspaceItem(item.projectId, item.key)"
+                @keydown.enter.prevent="openWorkspaceItem(item.projectId, item.key)"
+              >
+                <n-flex vertical :size="6">
+                  <n-flex align="center" justify="space-between" :size="6" :wrap="false">
+                    <n-flex align="center" :size="5" :wrap="false" style="min-width: 0">
+                      <n-badge dot :color="item.projectColor" />
+                      <n-ellipsis :line-clamp="1" style="font-size: 11px">
+                        <n-text depth="3">{{ item.projectName }}</n-text>
+                      </n-ellipsis>
+                    </n-flex>
+                    <span class="item-key">{{ item.key }}</span>
+                  </n-flex>
+                  <n-ellipsis :line-clamp="2" tooltip>
+                    <n-text strong style="font-size: 13px">{{ item.title }}</n-text>
+                  </n-ellipsis>
+                  <n-flex align="center" justify="space-between" :size="6">
+                    <n-tag size="tiny" :bordered="false">{{ item.statusName }}</n-tag>
+                    <n-text v-if="item.startDate || item.dueDate" depth="3" class="num-cell" style="font-size: 11px">
+                      {{ item.startDate ?? "—" }} 至 {{ item.dueDate ?? "—" }}
+                    </n-text>
+                  </n-flex>
+                </n-flex>
+              </n-card>
+              <n-empty v-if="group.items.length === 0" size="small" description="暂无条目" />
+            </n-flex>
+          </n-scrollbar>
+        </n-card>
       </div>
-    </div>
+    </n-scrollbar>
 
     <ItemDrawer
       v-if="drawerProjectId"

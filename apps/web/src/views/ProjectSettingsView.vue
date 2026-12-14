@@ -417,8 +417,8 @@ async function handleProjectDeleted(): Promise<void> {
 </script>
 
 <template>
-  <n-layout-content class="kb-page-fluid">
-    <n-space vertical :size="16">
+  <KbPageShell>
+    <template #header>
       <n-page-header title="项目设置" subtitle="项目配置 · 管理自定义字段、自动化、周期任务、GitHub 同步和条目模板">
         <template #extra>
           <n-tooltip>
@@ -431,7 +431,9 @@ async function handleProjectDeleted(): Promise<void> {
           </n-tooltip>
         </template>
       </n-page-header>
+    </template>
 
+    <n-space vertical :size="16">
       <n-alert v-if="loadError" type="error" :title="loadError" closable>
         <n-button size="small" @click="load">重试</n-button>
       </n-alert>
@@ -700,73 +702,81 @@ async function handleProjectDeleted(): Promise<void> {
             <n-input-number v-model:value="ruleStaleDays" :min="1" :max="365" style="width: 100%" />
           </n-form-item>
 
-          <div class="rule-builder">
-            <div class="builder-heading">
-              <strong>筛选条件（可选，全部满足时触发）</strong>
+          <n-card size="small" embedded style="margin-bottom: 14px">
+            <template #header>
+              <n-text strong style="font-size: 13px">筛选条件（可选，全部满足时触发）</n-text>
+            </template>
+            <template #header-extra>
               <n-button size="small" secondary @click="addCondition">添加条件</n-button>
-            </div>
-            <n-text v-if="!ruleConditions.length" depth="3" style="font-size: 12px">未设置条件时，每次触发均会执行动作。</n-text>
-            <div v-for="(condition, index) in ruleConditions" :key="index" class="builder-row">
-              <n-select v-model:value="condition.field" :consistent-menu-width="false" size="small" :options="conditionFields" placeholder="字段" />
-              <n-select v-model:value="condition.op" :consistent-menu-width="false" size="small" :options="conditionOps" />
-              <n-input v-model:value="condition.value" size="small" placeholder="匹配值" />
-              <n-button size="small" quaternary type="error" @click="ruleConditions.splice(index, 1)">移除</n-button>
-            </div>
-          </div>
+            </template>
+            <n-space vertical :size="8">
+              <n-text v-if="!ruleConditions.length" depth="3" style="font-size: 12px">未设置条件时，每次触发均会执行动作。</n-text>
+              <div v-for="(condition, index) in ruleConditions" :key="index" class="builder-row">
+                <n-select v-model:value="condition.field" :consistent-menu-width="false" size="small" :options="conditionFields" placeholder="字段" />
+                <n-select v-model:value="condition.op" :consistent-menu-width="false" size="small" :options="conditionOps" />
+                <n-input v-model:value="condition.value" size="small" placeholder="匹配值" />
+                <n-button size="small" quaternary type="error" @click="ruleConditions.splice(index, 1)">移除</n-button>
+              </div>
+            </n-space>
+          </n-card>
 
-          <div class="rule-builder">
-            <div class="builder-heading">
-              <strong>执行动作（最多 3 个）</strong>
+          <n-card size="small" embedded style="margin-bottom: 14px">
+            <template #header>
+              <n-text strong style="font-size: 13px">执行动作（最多 3 个）</n-text>
+            </template>
+            <template #header-extra>
               <n-button size="small" secondary :disabled="ruleActions.length >= 3" @click="addAction">添加动作</n-button>
-            </div>
-            <div v-for="(action, index) in ruleActions" :key="index" class="builder-row">
-              <n-select :value="action.type" :consistent-menu-width="false" size="small" :options="actionOptions" @update:value="onActionTypeChange(action, $event)" />
-              <n-select
-                v-if="action.type === 'set_field'"
-                v-model:value="action.field"
-                :consistent-menu-width="false"
-                size="small"
-                placeholder="选择字段"
-                :options="fields.map((field) => ({ label: field.name, value: field.key }))"
-              />
-              <n-select
-                v-if="action.type === 'set_priority'"
-                v-model:value="action.value"
-                :consistent-menu-width="false"
-                size="small"
-                placeholder="选择优先级"
-                :options="[{label:'紧急',value:'1'},{label:'高',value:'2'},{label:'中',value:'3'},{label:'低',value:'4'},{label:'无',value:'0'}]"
-              />
-              <n-select
-                v-else-if="action.type === 'set_severity'"
-                v-model:value="action.value"
-                :consistent-menu-width="false"
-                size="small"
-                placeholder="选择严重度"
-                :options="[1,2,3,4].map((value) => ({ label: `S${value}`, value: String(value) }))"
-              />
-              <n-select
-                v-else-if="action.type === 'move_status'"
-                v-model:value="action.value"
-                :consistent-menu-width="false"
-                size="small"
-                placeholder="选择目标状态"
-                :options="statusOptions"
-              />
-              <n-tag v-else-if="action.type === 'set_sprint_active'" size="small" :bordered="false" type="info">
-                自动加入当前活跃迭代
-              </n-tag>
-              <n-input
-                v-else-if="action.type === 'apply_template_checklist'"
-                v-model:value="action.value"
-                size="small"
-                placeholder="清单项（逗号分隔，如：自测通过，更新文档）"
-              />
-              <n-input v-else-if="action.type === 'set_field'" v-model:value="action.value" size="small" placeholder="字段值" />
-              <n-input v-else v-model:value="action.value" size="small" :placeholder="action.type === 'add_label' ? '标签名称' : '评论内容'" />
-              <n-button v-if="ruleActions.length > 1" size="small" quaternary type="error" @click="ruleActions.splice(index, 1)">移除</n-button>
-            </div>
-          </div>
+            </template>
+            <n-space vertical :size="8">
+              <div v-for="(action, index) in ruleActions" :key="index" class="builder-row">
+                <n-select :value="action.type" :consistent-menu-width="false" size="small" :options="actionOptions" @update:value="onActionTypeChange(action, $event)" />
+                <n-select
+                  v-if="action.type === 'set_field'"
+                  v-model:value="action.field"
+                  :consistent-menu-width="false"
+                  size="small"
+                  placeholder="选择字段"
+                  :options="fields.map((field) => ({ label: field.name, value: field.key }))"
+                />
+                <n-select
+                  v-if="action.type === 'set_priority'"
+                  v-model:value="action.value"
+                  :consistent-menu-width="false"
+                  size="small"
+                  placeholder="选择优先级"
+                  :options="[{label:'紧急',value:'1'},{label:'高',value:'2'},{label:'中',value:'3'},{label:'低',value:'4'},{label:'无',value:'0'}]"
+                />
+                <n-select
+                  v-else-if="action.type === 'set_severity'"
+                  v-model:value="action.value"
+                  :consistent-menu-width="false"
+                  size="small"
+                  placeholder="选择严重度"
+                  :options="[1,2,3,4].map((value) => ({ label: `S${value}`, value: String(value) }))"
+                />
+                <n-select
+                  v-else-if="action.type === 'move_status'"
+                  v-model:value="action.value"
+                  :consistent-menu-width="false"
+                  size="small"
+                  placeholder="选择目标状态"
+                  :options="statusOptions"
+                />
+                <n-tag v-else-if="action.type === 'set_sprint_active'" size="small" :bordered="false" type="info">
+                  自动加入当前活跃迭代
+                </n-tag>
+                <n-input
+                  v-else-if="action.type === 'apply_template_checklist'"
+                  v-model:value="action.value"
+                  size="small"
+                  placeholder="清单项（逗号分隔，如：自测通过，更新文档）"
+                />
+                <n-input v-else-if="action.type === 'set_field'" v-model:value="action.value" size="small" placeholder="字段值" />
+                <n-input v-else v-model:value="action.value" size="small" :placeholder="action.type === 'add_label' ? '标签名称' : '评论内容'" />
+                <n-button v-if="ruleActions.length > 1" size="small" quaternary type="error" @click="ruleActions.splice(index, 1)">移除</n-button>
+              </div>
+            </n-space>
+          </n-card>
 
           <n-space justify="end" :size="12" style="margin-top: 8px">
             <n-button :disabled="ruleSaving" @click="ruleModal = false">取消</n-button>
@@ -775,5 +785,5 @@ async function handleProjectDeleted(): Promise<void> {
         </n-form>
       </n-modal>
     </n-space>
-  </n-layout-content>
+  </KbPageShell>
 </template>

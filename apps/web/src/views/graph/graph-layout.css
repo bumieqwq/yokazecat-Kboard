@@ -124,19 +124,8 @@
   bottom: 12px;
   left: 12px;
   z-index: 4;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 6px;
+  width: auto;
   backdrop-filter: blur(8px);
-  background: rgba(255, 255, 255, 0.84);
-  border: 1px solid rgba(148, 163, 184, 0.28);
-}
-
-.kb-graph-stage-dark .kb-graph-zoom-controls {
-  background: rgba(10, 16, 30, 0.78);
-  border-color: rgba(148, 163, 184, 0.22);
 }
 
 .kb-graph-legend {
@@ -144,58 +133,14 @@
   bottom: 12px;
   right: calc(12px + var(--kb-graph-panel-offset, 0px));
   z-index: 4;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: 12px;
+  width: auto;
+  max-width: calc(100% - 188px - var(--kb-graph-panel-offset, 0px));
   backdrop-filter: blur(8px);
-  background: rgba(255, 255, 255, 0.84);
-  color: #334155;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  transition: right 0.22s ease;
-}
-
-.kb-graph-stage-dark .kb-graph-legend {
-  background: rgba(10, 16, 30, 0.78);
-  color: #cbd5e1;
-  border-color: rgba(148, 163, 184, 0.22);
-}
-
-.kb-graph-legend-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.kb-graph-legend-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 5px;
-  margin: -2px -3px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  transition: opacity 0.16s ease, background-color 0.16s ease;
-}
-
-.kb-graph-legend-btn:hover {
-  background: rgba(148, 163, 184, 0.16);
-}
-
-.kb-graph-legend-btn:focus-visible {
-  outline: 2px solid var(--kb-primary, #39c5bb);
-  outline-offset: 2px;
+  transition: right 0.22s ease, max-width 0.22s ease;
 }
 
 .kb-graph-legend-btn-off {
-  opacity: 0.36;
+  opacity: 0.58;
   text-decoration: line-through;
 }
 
@@ -271,14 +216,9 @@
   border-bottom: 1px solid var(--n-border-color, rgba(148, 163, 184, 0.22));
 }
 
-.kb-graph-edge-endpoint {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 6px;
-  border: 1px solid var(--n-border-color, rgba(148, 163, 184, 0.24));
+.kb-item-embedded-footer {
+  padding-top: 10px;
+  border-top: 1px solid var(--n-border-color, rgba(148, 163, 184, 0.22));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -294,9 +234,35 @@
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   padding: 12px calc(12px + var(--kb-graph-panel-offset, 0px)) 12px 12px;
   transition: padding-right 0.22s ease;
+}
+.kb-graph-table-inner {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.kb-graph-table-tabs {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.kb-graph-table-tabs > .n-tabs-pane-wrapper {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.kb-graph-table-tabs .kb-graph-table-pane {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding-top: 8px;
 }
 
 .kb-graph-filter-section {
@@ -316,15 +282,6 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-}
-
-.kb-graph-stat-box {
-  padding: 10px;
-  border-radius: 6px;
-  border: 1px solid var(--n-border-color, rgba(148, 163, 184, 0.22));
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 
 /* 3D 屏幕空间全息牵引线与玻璃标签叠加层（免疫 Bloom 糊字、不劫持射线） */
@@ -589,20 +546,6 @@
   gap: 8px;
 }
 
-.kb-holo-tooltip-progress-track {
-  flex: 1 1 auto;
-  height: 4px;
-  border-radius: 2px;
-  overflow: hidden;
-  background: rgba(148, 163, 184, 0.24);
-}
-
-.kb-holo-tooltip-progress-fill {
-  height: 100%;
-  border-radius: 2px;
-  background: var(--kb-holo-accent, #39c5bb);
-}
-
 .kb-holo-tooltip-progress-pct {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 11px;
@@ -610,22 +553,7 @@
 }
 
 .kb-holo-tooltip-alert {
-  padding: 4px 8px;
-  border-radius: 4px;
-  border-left: 2.5px solid #fb7185;
-  font-size: 11.5px;
-  font-weight: 500;
-}
-
-.kb-holo-tooltip-dark .kb-holo-tooltip-alert {
-  background: rgba(251, 113, 133, 0.14);
-  color: #fda4af;
-}
-
-.kb-holo-tooltip-light .kb-holo-tooltip-alert {
-  background: rgba(225, 29, 72, 0.08);
-  color: #be123c;
-  border-left-color: #e11d48;
+  align-self: flex-start;
 }
 
 .kb-holo-tooltip-edge-flow {
@@ -662,29 +590,21 @@
 
 .kb-graph-module-legend {
   position: absolute;
-  left: 16px;
-  bottom: 54px;
+  left: 12px;
+  bottom: 58px;
   z-index: 6;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  max-width: calc(100% - 32px - var(--kb-graph-panel-offset, 0px));
-  padding: 5px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--kb-border);
-  background: color-mix(in srgb, var(--kb-surface-code) 88%, transparent);
+  width: auto;
+  max-width: calc(100% - 24px - var(--kb-graph-panel-offset, 0px));
   backdrop-filter: blur(8px);
-  font-size: 11px;
+}
+.kb-graph-module-legend-scroll {
+  max-width: calc(100vw - 320px);
 }
 .kb-graph-module-legend-label {
   color: var(--kb-text-muted);
   font-weight: 600;
-}
-.kb-graph-module-legend-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 .kb-graph-module-legend-dot {
   width: 8px;

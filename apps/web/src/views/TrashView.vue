@@ -6,6 +6,7 @@ import { useRoute, useRouter } from "vue-router";
 import { kbApi } from "../api";
 import type { TrashedItem } from "../api/types";
 import EmptyState from "../components/EmptyState.vue";
+import { useTablePagination } from "../composables/useTablePagination";
 
 const route = useRoute();
 const router = useRouter();
@@ -15,6 +16,7 @@ const message = useMessage();
 const pid = computed(() => String(route.params.pid));
 const items = ref<TrashedItem[]>([]);
 const keyword = ref("");
+const tablePagination = useTablePagination(15);
 const loading = ref(false);
 const error = ref("");
 const busyKey = ref("");
@@ -61,7 +63,7 @@ async function load(): Promise<void> {
 }
 
 async function restoreItem(row: TrashedItem): Promise<void> {
-  busyKey.value = row.key;
+  busyKey.value = `restore:${row.key}`;
   try {
     await kbApi.trash.restore(pid.value, row.key);
     message.success(`条目「${row.key}」已还原到看板`);
@@ -80,7 +82,7 @@ function confirmPurge(row: TrashedItem): void {
     positiveText: "彻底删除",
     negativeText: "取消",
     onPositiveClick: async () => {
-      busyKey.value = row.key;
+      busyKey.value = `purge:${row.key}`;
       try {
         await kbApi.trash.purge(pid.value, row.key);
         message.success(`条目「${row.key}」已彻底删除`);
@@ -151,7 +153,7 @@ const columns: DataTableColumns<TrashedItem> = [
               size: "small",
               type: "primary",
               secondary: true,
-              loading: busyKey.value === row.key,
+              loading: busyKey.value === `restore:${row.key}`,
               disabled: Boolean(busyKey.value),
               "data-testid": `trash-restore-${row.key}`,
               onClick: () => void restoreItem(row),
@@ -164,6 +166,7 @@ const columns: DataTableColumns<TrashedItem> = [
               size: "small",
               type: "error",
               quaternary: true,
+              loading: busyKey.value === `purge:${row.key}`,
               disabled: Boolean(busyKey.value),
               "data-testid": `trash-purge-${row.key}`,
               onClick: () => confirmPurge(row),
@@ -181,8 +184,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <n-layout-content class="kb-page-fluid">
-    <n-space vertical :size="16">
+  <KbPageShell>
+    <template #header>
       <n-page-header title="回收站" :subtitle="`${items.length} 个已归档条目 · 可还原回原状态或彻底清理`">
         <template #extra>
           <n-flex align="center" :size="10">
@@ -205,7 +208,9 @@ onMounted(() => {
           </n-flex>
         </template>
       </n-page-header>
+    </template>
 
+    <n-space vertical :size="16">
       <n-alert v-if="error" type="error" :title="error">
         <n-button size="small" @click="load">重试</n-button>
       </n-alert>
@@ -232,10 +237,13 @@ onMounted(() => {
         <n-data-table
           v-else
           data-testid="trash-table"
+          :loading="loading"
+          :pagination="tablePagination"
           :columns="columns"
           :data="filteredItems"
           :row-key="(row: TrashedItem) => row.key"
           :scroll-x="880"
+          :scrollbar-props="{ trigger: 'none' }"
         />
       </n-card>
 
@@ -247,5 +255,5 @@ onMounted(() => {
         @action="router.push(`/projects/${pid}/roadmaps`)"
       />
     </n-space>
-  </n-layout-content>
+  </KbPageShell>
 </template>

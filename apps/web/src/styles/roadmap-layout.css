@@ -1,0 +1,266 @@
+/* Phase E: 双模式多路线图、共享时间轴引擎与月周日历 */
+.kb-rm-cat-sidebar {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.kb-rm-cat-item-active {
+  background: var(--kb-primary-soft);
+  color: var(--kb-primary-text);
+  font-weight: 600;
+  border-radius: 6px;
+}
+.kb-rm-main {
+  flex: 1 1 auto;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.kb-rm-table-card {
+  flex: 1 1 auto;
+}
+.kb-rm-name-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.kb-rm-name-link {
+  color: var(--kb-primary-text);
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+.kb-rm-name-link:hover {
+  text-decoration: underline;
+}
+.kb-rm-desc {
+  font-size: 12px;
+  color: var(--kb-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 320px;
+}
+.kb-rm-empty-cta {
+  padding: 10px 0 6px;
+}
+.kb-rm-auto-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.kb-rm-auto-fields {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--kb-border);
+}
+
+/* 路线图详情页 */
+.kb-roadmap-detail-page,
+.kb-workspace-roadmap-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.kb-rm-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--kb-border);
+}
+.kb-rm-current-name {
+  font-size: 15px;
+  font-weight: 600;
+}
+.kb-rm-detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.kb-roadmap-board-stage {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 0;
+}
+.kb-roadmap-board-stage > .n-scrollbar-container {
+  position: relative;
+  z-index: 1;
+}
+.kb-roadmap-board-stage > .n-scrollbar-rail {
+  z-index: 10;
+}
+.kb-roadmap-board-stage > .n-scrollbar-container > .n-scrollbar-content {
+  min-height: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.kb-roadmap-board-stage.is-swimlane-stage > .n-scrollbar-container > .n-scrollbar-content {
+  height: auto;
+  min-height: 100%;
+}
+.kb-roadmap-board-grid {
+  padding: 2px 0 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+.kb-roadmap-board-grid.is-swimlane {
+  height: auto;
+  flex: 0 0 auto;
+  grid-template-rows: auto;
+}
+.kb-roadmap-board-grid.is-swimlane .board-column {
+  height: auto;
+}
+.kb-roadmap-board-grid.is-swimlane .board-column-scroll {
+  height: auto;
+  flex: 0 0 auto;
+}
+.kb-rm-swimlane-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kb-rm-swimlane-toggle {
+  position: sticky;
+  left: 0;
+  align-self: flex-start;
+  z-index: 2;
+}
+
+/* 需求池挑选弹窗 */
+.kb-roadmap-picker-modal {
+  width: min(860px, 94vw) !important;
+}
+.kb-picker-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 14px;
+  height: 400px;
+}
+.kb-picker-tree-card {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.kb-picker-main {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.kb-picker-list-card {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.kb-picker-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 0;
+}
+.kb-picker-row {
+  cursor: pointer;
+  padding: 6px 8px !important;
+}
+.kb-picker-row.is-selected {
+  background: var(--kb-primary-soft);
+}
+.kb-picker-row.is-existing {
+  opacity: 0.6;
+  cursor: default;
+}
+.kb-picker-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.kb-picker-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 6px;
+}
+
+
+/* 跨项目工作区总路线图 */
+.kb-ws-rm-board-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 0;
+}
+.kb-ws-rm-board-scroll > .n-scrollbar-container > .n-scrollbar-content {
+  height: 100%;
+}
+.kb-ws-rm-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(268px, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  gap: 12px;
+  height: 100%;
+  width: 100%;
+}
+.kb-ws-rm-col {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.kb-ws-rm-col > .n-card-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.kb-ws-rm-col-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+.kb-ws-rm-col-body {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kb-ws-rm-card {
+  cursor: pointer;
+}
+.kb-ws-rm-card.is-done {
+  opacity: 0.65;
+}
+.kb-ws-rm-card-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+
+@media (max-width: 960px) {
+  .kb-picker-layout { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .kb-ws-rm-board { grid-template-columns: repeat(2, minmax(220px, 1fr)); height: auto; }
+}

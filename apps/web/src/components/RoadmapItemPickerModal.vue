@@ -239,20 +239,26 @@ async function submitCreateAndAdd(): Promise<void> {
     <n-tabs v-model:value="activeTab" type="line" size="small">
       <n-tab-pane name="pick" tab="从需求池挑选">
         <div class="kb-picker-layout">
-          <aside class="kb-picker-tree">
-            <div class="kb-picker-tree-title">按功能模块筛选</div>
-            <n-tree
-              block-line
-              selectable
-              default-expand-all
-              :data="treeData"
-              :selected-keys="[filterModuleId ?? '__all__']"
-              @update:selected-keys="onTreeSelect"
-            />
-          </aside>
+          <n-card
+            size="small"
+            title="按功能模块筛选"
+            class="kb-picker-tree-card"
+            content-style="padding: 8px; flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column;"
+          >
+            <n-scrollbar class="kb-picker-scroll">
+              <n-tree
+                block-line
+                selectable
+                default-expand-all
+                :data="treeData"
+                :selected-keys="[filterModuleId ?? '__all__']"
+                @update:selected-keys="onTreeSelect"
+              />
+            </n-scrollbar>
+          </n-card>
 
           <div class="kb-picker-main">
-            <div class="kb-picker-filters">
+            <n-flex align="center" :size="8" wrap>
               <n-input
                 v-model:value="searchQuery"
                 size="small"
@@ -280,44 +286,55 @@ async function submitCreateAndAdd(): Promise<void> {
                 style="width: 100px"
               />
               <n-button size="small" quaternary @click="selectAllVisible">全选当前</n-button>
-            </div>
+            </n-flex>
 
-            <div class="kb-picker-list" data-testid="picker-items-list">
-              <n-skeleton v-if="loading" text :repeat="5" />
-              <n-empty v-else-if="filteredPool.length === 0" description="当前筛选条件下无可选需求" />
-              <div
-                v-else
-                v-for="item in filteredPool"
-                :key="item.id"
-                class="kb-picker-row"
-                :class="{
-                  'is-selected': selectedKeys.includes(item.key),
-                  'is-existing': existingSet.has(item.key),
-                }"
-                :data-testid="`picker-item-${item.key}`"
-                @click="toggleKey(item.key)"
-              >
-                <n-checkbox
-                  :checked="existingSet.has(item.key) || selectedKeys.includes(item.key)"
-                  :disabled="existingSet.has(item.key)"
-                  @click.stop
-                  @update:checked="toggleKey(item.key)"
-                />
-                <span class="item-key">{{ item.key }}</span>
-                <span class="kb-picker-row-title">{{ item.title }}</span>
-                <n-tag v-if="item.moduleId && moduleNameById.get(item.moduleId)" size="tiny" :bordered="false">
-                  {{ moduleNameById.get(item.moduleId) }}
-                </n-tag>
-                <n-tag size="tiny" :bordered="false">
-                  {{ statusNameById.get(item.statusId) ?? item.statusId }}
-                </n-tag>
-                <n-tag v-if="existingSet.has(item.key)" size="tiny" type="success" :bordered="false">
-                  已收录
-                </n-tag>
-              </div>
-            </div>
+            <n-card
+              size="small"
+              class="kb-picker-list-card"
+              content-style="padding: 4px; flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column;"
+              data-testid="picker-items-list"
+            >
+              <n-scrollbar class="kb-picker-scroll">
+                <n-skeleton v-if="loading" text :repeat="5" style="padding: 8px" />
+                <n-empty v-else-if="filteredPool.length === 0" description="当前筛选条件下无可选需求" style="padding: 36px 0" />
+                <n-list v-else hoverable clickable :show-divider="true" size="small">
+                  <n-list-item
+                    v-for="item in filteredPool"
+                    :key="item.id"
+                    :class="{
+                      'kb-picker-row-selected': selectedKeys.includes(item.key),
+                      'kb-picker-row-existing': existingSet.has(item.key),
+                    }"
+                    :data-testid="`picker-item-${item.key}`"
+                    @click="toggleKey(item.key)"
+                  >
+                    <n-flex align="center" :size="8" :wrap="false" style="width: 100%">
+                      <n-checkbox
+                        :checked="existingSet.has(item.key) || selectedKeys.includes(item.key)"
+                        :disabled="existingSet.has(item.key)"
+                        @click.stop
+                        @update:checked="toggleKey(item.key)"
+                      />
+                      <span class="item-key">{{ item.key }}</span>
+                      <n-ellipsis :line-clamp="1" tooltip style="flex: 1; min-width: 0; font-size: 13px">
+                        {{ item.title }}
+                      </n-ellipsis>
+                      <n-tag v-if="item.moduleId && moduleNameById.get(item.moduleId)" size="tiny" :bordered="false">
+                        {{ moduleNameById.get(item.moduleId) }}
+                      </n-tag>
+                      <n-tag size="tiny" :bordered="false">
+                        {{ statusNameById.get(item.statusId) ?? item.statusId }}
+                      </n-tag>
+                      <n-tag v-if="existingSet.has(item.key)" size="tiny" type="success" :bordered="false">
+                        已收录
+                      </n-tag>
+                    </n-flex>
+                  </n-list-item>
+                </n-list>
+              </n-scrollbar>
+            </n-card>
 
-            <div class="kb-picker-footer">
+            <n-flex align="center" justify="space-between" style="padding-top: 6px">
               <n-text depth="3">已选 {{ selectedKeys.length }} 项</n-text>
               <n-space :size="8">
                 <n-button size="small" @click="emit('update:show', false)">取消</n-button>
@@ -332,7 +349,7 @@ async function submitCreateAndAdd(): Promise<void> {
                   确认纳入（{{ selectedKeys.length }}）
                 </n-button>
               </n-space>
-            </div>
+            </n-flex>
           </div>
         </div>
       </n-tab-pane>
@@ -370,6 +387,7 @@ async function submitCreateAndAdd(): Promise<void> {
                 <n-tree-select
                   v-model:value="newModuleId"
                   clearable
+                  :consistent-menu-width="false"
                   placeholder="未归类"
                   :options="moduleTreeSelectOptions"
                 />

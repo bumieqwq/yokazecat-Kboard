@@ -14,6 +14,8 @@ import type {
 } from "../api/types";
 import { buildModuleTreeOptions } from "../utils/moduleTree";
 import { useRealtime } from "../composables/useRealtime";
+import { useSplitSize } from "../composables/useSplitSize";
+import { useTablePagination } from "../composables/useTablePagination";
 
 const route = useRoute();
 const router = useRouter();
@@ -21,6 +23,8 @@ const message = useMessage();
 const dialog = useDialog();
 
 const pid = computed(() => String(route.params.pid));
+const roadmapsSplitSize = useSplitSize("kb.split.roadmaps", 0.2, 0.14, 0.34);
+const tablePagination = useTablePagination(15);
 
 const loading = ref(false);
 const loadError = ref("");
@@ -275,23 +279,24 @@ const columns = computed<DataTableColumns<Roadmap>>(() => [
   {
     title: "名称",
     key: "name",
-    minWidth: 180,
+    width: 220,
+    fixed: "left",
+    ellipsis: { tooltip: true },
     render: (row: Roadmap) =>
       h("div", { class: "kb-rm-name-cell" }, [
         h(
-          "a",
+          NButton,
           {
+            text: true,
+            type: "primary",
             class: "kb-rm-name-link",
             "data-testid": `roadmap-open-${row.id}`,
-            onClick: (e: MouseEvent) => {
-              e.preventDefault();
-              openDetail(row);
-            },
+            onClick: () => openDetail(row),
           },
-          row.name,
+          { default: () => row.name },
         ),
         row.description
-          ? h("div", { class: "kb-rm-desc" }, row.description)
+          ? h("div", { class: "kb-rm-desc", title: row.description }, row.description)
           : null,
       ]),
   },
@@ -360,13 +365,14 @@ const columns = computed<DataTableColumns<Roadmap>>(() => [
   {
     title: "更新时间",
     key: "updatedAt",
-    width: 144,
+    width: 132,
     render: (row: Roadmap) => h("span", { class: "num-cell" }, formatTime(row.updatedAt)),
   },
   {
     title: "操作",
     key: "actions",
-    width: 104,
+    width: 108,
+    fixed: "right",
     render: (row: Roadmap) =>
       h(NSpace, { size: 4 }, {
         default: () => [
@@ -445,53 +451,77 @@ onMounted(() => {
       </template>
     </n-page-header>
 
-    <div class="kb-roadmaps-page">
-      <!-- Left category sidebar -->
-      <aside class="kb-rm-cat-sidebar" data-testid="roadmaps-category-sidebar">
-        <div class="kb-rm-cat-header">
-          <span class="kb-rm-cat-title">路线图分类</span>
-          <n-button
-            size="tiny"
-            quaternary
-            aria-label="新建路线图类别"
-            data-testid="roadmap-add-category-btn"
-            @click="categoryModalOpen = true"
+    <n-split
+      direction="horizontal"
+      v-model:size="roadmapsSplitSize"
+      :min="0.14"
+      :max="0.34"
+      class="kb-workbench-split"
+    >
+      <template #1>
+        <div class="kb-split-pane kb-split-pane-left">
+          <!-- Left category sidebar -->
+          <n-card
+            size="small"
+            title="路线图分类"
+            class="kb-rm-cat-sidebar"
+            :content-style="{ padding: '6px', display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }"
+            data-testid="roadmaps-category-sidebar"
           >
-            <template #icon><KbIcon name="iconoven:plus" :size="14" /></template>
-          </n-button>
-        </div>
+        <template #header-extra>
+          <n-tooltip>
+            <template #trigger>
+              <n-button
+                size="tiny"
+                quaternary
+                circle
+                aria-label="新建路线图类别"
+                data-testid="roadmap-add-category-btn"
+                @click="categoryModalOpen = true"
+              >
+                <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>
+              </n-button>
+            </template>
+            新建路线图类别
+          </n-tooltip>
+        </template>
 
-        <div class="kb-rm-cat-list">
-          <button
-            type="button"
-            class="kb-rm-cat-item"
-            :class="{ 'is-active': selectedCategory === null }"
+        <n-scrollbar class="kb-workbench-pane-scroll">
+          <n-list hoverable clickable :show-divider="false" size="small">
+          <n-list-item
+            :class="{ 'kb-rm-cat-item-active': selectedCategory === null }"
             data-testid="roadmap-cat-all"
             @click="selectedCategory = null"
           >
-            <span class="kb-rm-cat-item-label">全部路线图</span>
-            <span class="kb-rm-cat-count">{{ totalCount }}</span>
-          </button>
+            <n-flex align="center" justify="space-between" :size="8" :wrap="false">
+              <n-ellipsis :line-clamp="1">全部路线图</n-ellipsis>
+              <n-tag size="tiny" round :bordered="false">{{ totalCount }}</n-tag>
+            </n-flex>
+          </n-list-item>
 
-          <button
+          <n-list-item
             v-for="cat in mergedCategories"
             :key="cat.name"
-            type="button"
-            class="kb-rm-cat-item"
-            :class="{ 'is-active': selectedCategory === cat.name }"
+            :class="{ 'kb-rm-cat-item-active': selectedCategory === cat.name }"
             :data-testid="`roadmap-cat-${cat.name}`"
             @click="selectedCategory = cat.name"
           >
-            <span class="kb-rm-cat-item-label">{{ cat.name }}</span>
-            <span class="kb-rm-cat-count">{{ cat.count }}</span>
-          </button>
+            <n-flex align="center" justify="space-between" :size="8" :wrap="false">
+              <n-ellipsis :line-clamp="1">{{ cat.name }}</n-ellipsis>
+              <n-tag size="tiny" round :bordered="false">{{ cat.count }}</n-tag>
+            </n-flex>
+          </n-list-item>
+          </n-list>
+        </n-scrollbar>
+      </n-card>
         </div>
-      </aside>
+      </template>
 
-      <!-- Right management table -->
-      <section class="kb-rm-main">
-        <div class="kb-rm-board-filters">
-          <div class="kb-rm-filter-group">
+      <template #2>
+        <!-- Right management table -->
+        <section class="kb-split-pane kb-split-pane-right kb-rm-main">
+        <n-card size="small">
+          <n-flex align="center" :size="8" wrap>
             <n-text strong style="font-size: 14px; margin-right: 4px">
               {{ selectedCategory ? `类别：${selectedCategory}` : "全部路线图" }}
             </n-text>
@@ -503,7 +533,7 @@ onMounted(() => {
               data-testid="roadmaps-search-input"
               style="width: 248px"
             >
-              <template #prefix><KbIcon name="iconoven:search" :size="14" /></template>
+              <template #prefix><KbIcon name="iconoven:search" :size="16" /></template>
             </n-input>
             <n-select
               v-model:value="filterType"
@@ -513,8 +543,8 @@ onMounted(() => {
               data-testid="roadmaps-type-filter"
               style="width: 124px"
             />
-          </div>
-        </div>
+          </n-flex>
+        </n-card>
 
       <n-alert
         v-if="loadError"
@@ -525,29 +555,54 @@ onMounted(() => {
         <n-button size="tiny" secondary style="margin-top: 6px" @click="load">重试</n-button>
       </n-alert>
 
-      <n-card :bordered="true" size="small" class="kb-rm-table-card">
+      <n-card :bordered="true" size="small" class="kb-rm-table-card kb-flex-table-card">
         <n-data-table
           :columns="columns"
           :data="roadmaps"
           :loading="loading"
           :row-key="(row: Roadmap) => row.id"
           :bordered="false"
+          :scroll-x="880"
+          flex-height
+          style="flex: 1 1 auto; min-height: 0"
+          :scrollbar-props="{ trigger: 'none' }"
+          :pagination="tablePagination"
           size="small"
           data-testid="roadmaps-data-table"
-        />
-        <div v-if="!loading && roadmaps.length === 0" class="kb-rm-empty-cta">
-          <n-space :size="10" justify="center">
-            <n-button size="small" type="primary" @click="openCreateModal('board')">
-              新建看板型路线图
-            </n-button>
-            <n-button size="small" secondary @click="openCreateModal('timeline')">
-              新建时间线型路线图
-            </n-button>
-          </n-space>
-        </div>
+        >
+          <template #empty>
+            <n-empty
+              v-if="searchQuery.trim() || filterType !== 'all' || selectedCategory !== null"
+              description="没有符合条件的路线图"
+            >
+              <template #extra>
+                <n-button
+                  size="small"
+                  secondary
+                  @click="searchQuery = ''; filterType = 'all'; selectedCategory = null"
+                >
+                  清除筛选
+                </n-button>
+              </template>
+            </n-empty>
+            <n-empty v-else description="当前项目尚未创建路线图">
+              <template #extra>
+                <n-space :size="10" justify="center">
+                  <n-button size="small" type="primary" @click="openCreateModal('board')">
+                    新建看板型路线图
+                  </n-button>
+                  <n-button size="small" secondary @click="openCreateModal('timeline')">
+                    新建时间线型路线图
+                  </n-button>
+                </n-space>
+              </template>
+            </n-empty>
+          </template>
+        </n-data-table>
       </n-card>
     </section>
-    </div>
+      </template>
+    </n-split>
 
     <!-- Create / Edit Roadmap Modal -->
     <n-modal
@@ -605,29 +660,33 @@ onMounted(() => {
           />
         </n-form-item>
 
-        <div class="kb-rm-auto-box">
-          <div class="kb-rm-auto-header">
-            <div>
-              <div style="font-weight: 600; font-size: 13px">智能自动收录规则（可选）</div>
-              <n-text depth="3" style="font-size: 12px">
+        <n-card size="small" embedded>
+          <template #header>
+            <n-flex vertical :size="2">
+              <n-text strong style="font-size: 13px">智能自动收录规则（可选）</n-text>
+              <n-text depth="3" style="font-size: 12px; font-weight: 400">
                 命中条件的新增或既有工作项将自动汇入此路线图，并可与手动挑选并存
               </n-text>
-            </div>
+            </n-flex>
+          </template>
+          <template #header-extra>
             <n-switch v-model:value="formAutoEnabled" data-testid="roadmap-auto-switch" />
-          </div>
+          </template>
 
-          <div v-if="formAutoEnabled" class="kb-rm-auto-fields">
-            <n-grid :cols="2" :x-gap="10">
-              <n-grid-item>
-                <n-form-item label="所属功能模块（含子模块）">
-                  <n-tree-select
-                    v-model:value="formAutoModuleId"
-                    clearable
-                    placeholder="不限模块"
-                    :options="moduleTreeOptions"
-                  />
-                </n-form-item>
-              </n-grid-item>
+          <n-collapse-transition :show="formAutoEnabled">
+            <div>
+              <n-grid :cols="2" :x-gap="10">
+                <n-grid-item>
+                  <n-form-item label="所属功能模块（含子模块）">
+                    <n-tree-select
+                      v-model:value="formAutoModuleId"
+                      clearable
+                      :consistent-menu-width="false"
+                      placeholder="不限模块"
+                      :options="moduleTreeOptions"
+                    />
+                  </n-form-item>
+                </n-grid-item>
               <n-grid-item>
                 <n-form-item label="所属版本">
                   <n-select
@@ -675,8 +734,9 @@ onMounted(() => {
                 :options="kindOptions"
               />
             </n-form-item>
-          </div>
-        </div>
+            </div>
+          </n-collapse-transition>
+        </n-card>
 
         <n-space justify="end" :size="8" style="margin-top: 14px">
           <n-button size="small" @click="modalOpen = false">取消</n-button>

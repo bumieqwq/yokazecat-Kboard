@@ -155,7 +155,7 @@ onBeforeUnmount(() => {
     width="min(440px, 95vw)"
     data-testid="notifications-drawer"
   >
-    <n-drawer-content closable>
+    <n-drawer-content closable :native-scrollbar="false">
       <template #header>
         <n-flex align="center" :size="8">
           <span>通知中心</span>
@@ -257,10 +257,21 @@ onBeforeUnmount(() => {
           </n-flex>
         </n-flex>
 
+        <n-alert v-if="notif.loadError.value" type="error" :title="notif.loadError.value">
+          <n-button size="tiny" secondary style="margin-top: 6px" @click="notif.load()">重试加载</n-button>
+        </n-alert>
+
         <n-skeleton v-if="notif.loading.value && !notif.notifications.value.length" text :repeat="4" />
 
-        <div v-else-if="filteredNotifications.length > 0" class="kb-notif-list" data-testid="notif-list">
-          <div
+        <n-list
+          v-else-if="filteredNotifications.length > 0"
+          hoverable
+          clickable
+          bordered
+          size="small"
+          data-testid="notif-list"
+        >
+          <n-list-item
             v-for="entry in filteredNotifications"
             :key="entry.id"
             class="kb-notif-item"
@@ -268,40 +279,54 @@ onBeforeUnmount(() => {
             :data-testid="`notif-item-${entry.id}`"
             @click="openNotification(entry)"
           >
-            <n-flex align="center" justify="space-between" :size="6" :wrap="false">
-              <n-flex align="center" :size="6" wrap>
-                <n-badge v-if="!entry.readAt" dot type="error" />
-                <n-tag size="tiny" :type="SEVERITY_TYPE[entry.severity]" :bordered="false">
-                  {{ CATEGORY_LABEL[entry.category] }}
-                </n-tag>
-                <n-tag v-if="entry.projectName" size="tiny" :bordered="false">
-                  {{ entry.projectName }}
-                </n-tag>
-              </n-flex>
-              <n-button
-                size="tiny"
-                quaternary
-                aria-label="删除通知"
-                @click.stop="notif.remove(entry.id)"
-              >
-                <template #icon><KbIcon name="iconoven:trash" :size="13" /></template>
-              </n-button>
-            </n-flex>
-            <div class="kb-notif-title">{{ entry.title }}</div>
-            <div v-if="entry.body" class="kb-notif-body">{{ entry.body }}</div>
-            <n-text depth="3" style="font-size: 11px">{{ formatTime(entry.createdAt) }}</n-text>
-          </div>
-        </div>
+            <n-thing content-style="margin-top: 4px">
+              <template #header>
+                <n-flex align="center" :size="6" wrap>
+                  <n-badge v-if="!entry.readAt" dot type="error" />
+                  <n-tag size="tiny" :type="SEVERITY_TYPE[entry.severity]" :bordered="false">
+                    {{ CATEGORY_LABEL[entry.category] }}
+                  </n-tag>
+                  <n-tag v-if="entry.projectName" size="tiny" :bordered="false">
+                    {{ entry.projectName }}
+                  </n-tag>
+                </n-flex>
+              </template>
+              <template #header-extra>
+                <n-tooltip>
+                  <template #trigger>
+                    <n-button
+                      size="tiny"
+                      quaternary
+                      circle
+                      aria-label="删除通知"
+                      @click.stop="notif.remove(entry.id)"
+                    >
+                      <template #icon><KbIcon name="iconoven:trash" :size="16" /></template>
+                    </n-button>
+                  </template>
+                  删除通知
+                </n-tooltip>
+              </template>
+              <n-text strong style="font-size: 13px; display: block">{{ entry.title }}</n-text>
+              <n-text v-if="entry.body" depth="3" style="font-size: 12px; display: block; margin-top: 2px">
+                {{ entry.body }}
+              </n-text>
+              <template #footer>
+                <n-text depth="3" style="font-size: 11px">{{ formatTime(entry.createdAt) }}</n-text>
+              </template>
+            </n-thing>
+          </n-list-item>
+        </n-list>
 
         <EmptyState
-          v-else
+          v-else-if="!notif.loadError.value"
           :description="emptyCopy"
           size="small"
         />
+      </n-space>
 
-        <n-divider style="margin: 6px 0" />
-
-        <n-flex align="center" justify="space-between">
+      <template #footer>
+        <n-flex align="center" justify="space-between" style="width: 100%">
           <div>
             <n-text style="font-size: 13px; display: block">浏览器桌面通知</n-text>
             <n-text depth="3" style="font-size: 11px">默认关闭；开启后新提醒将同步系统弹窗</n-text>
@@ -313,7 +338,7 @@ onBeforeUnmount(() => {
             @update:value="toggleDesktop"
           />
         </n-flex>
-      </n-space>
+      </template>
     </n-drawer-content>
   </n-drawer>
 </template>

@@ -154,16 +154,25 @@ function renderSuffix({ option }: { option: TreeOption }): ReturnType<typeof h> 
       {
         default: () =>
           h(
-            NButton,
+            NTooltip,
+            null,
             {
-              quaternary: true,
-              size: "tiny",
-              class: "kb-module-more-btn",
-              "aria-label": `操作模块 ${mod.name}`,
-              "data-testid": `module-more-${mod.name}`,
-              onClick: (event: MouseEvent) => event.stopPropagation(),
-            } as Record<string, unknown>,
-            { default: () => "…" },
+              trigger: () =>
+                h(
+                  NButton,
+                  {
+                    quaternary: true,
+                    circle: true,
+                    size: "tiny",
+                    class: "kb-module-more-btn",
+                    "aria-label": `操作模块 ${mod.name}`,
+                    "data-testid": `module-more-${mod.name}`,
+                    onClick: (event: MouseEvent) => event.stopPropagation(),
+                  } as Record<string, unknown>,
+                  { icon: () => h(KbIcon, { name: "iconoven:more-horizontal", size: 16 }) },
+                ),
+              default: () => "模块操作",
+            },
           ),
       },
     ),
@@ -182,7 +191,11 @@ function onTreeSelect(keys: Array<string | number>): void {
     class="kb-module-sidebar"
     data-testid="module-tree-sidebar"
   >
-    <n-card size="small" class="kb-module-card" :content-style="{ padding: '10px' }">
+    <n-card
+      size="small"
+      class="kb-module-card"
+      :content-style="{ padding: '10px', display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }"
+    >
       <template #header>
         <n-flex align="center" justify="space-between" :size="6">
           <n-text strong style="font-size: 13px">功能模块</n-text>
@@ -219,37 +232,39 @@ function onTreeSelect(keys: Array<string | number>): void {
         </n-flex>
       </template>
 
-      <div class="kb-module-fixed-list">
-        <button
-          type="button"
-          :class="['kb-module-fixed-item', { 'is-active': selectedModuleId === null }]"
+      <n-list hoverable clickable :show-divider="false" size="small" class="kb-module-fixed-list">
+        <n-list-item
+          :class="{ 'kb-module-fixed-active': selectedModuleId === null }"
           data-testid="module-item-all"
           @click="emit('select', null)"
         >
-          <span class="kb-module-fixed-label">
-            <KbIcon name="iconoven:list" :size="14" />
-            <span>全部条目</span>
-          </span>
-          <span class="num-cell kb-module-count">{{ totalCount }}</span>
-        </button>
+          <n-flex align="center" justify="space-between" :size="8" :wrap="false">
+            <n-flex align="center" :size="6" :wrap="false">
+              <KbIcon name="iconoven:list" :size="16" />
+              <span>全部条目</span>
+            </n-flex>
+            <n-tag size="tiny" round :bordered="false" class="num-cell kb-module-count">{{ totalCount }}</n-tag>
+          </n-flex>
+        </n-list-item>
 
-        <button
-          type="button"
-          :class="['kb-module-fixed-item', { 'is-active': selectedModuleId === '__unassigned__' }]"
+        <n-list-item
+          :class="{ 'kb-module-fixed-active': selectedModuleId === '__unassigned__' }"
           data-testid="module-item-unassigned"
           @click="emit('select', '__unassigned__')"
         >
-          <span class="kb-module-fixed-label">
-            <KbIcon name="iconoven:inbox" :size="14" />
-            <span>未归类</span>
-          </span>
-          <span class="num-cell kb-module-count">{{ unassignedCount }}</span>
-        </button>
-      </div>
+          <n-flex align="center" justify="space-between" :size="8" :wrap="false">
+            <n-flex align="center" :size="6" :wrap="false">
+              <KbIcon name="iconoven:inbox" :size="16" />
+              <span>未归类</span>
+            </n-flex>
+            <n-tag size="tiny" round :bordered="false" class="num-cell kb-module-count">{{ unassignedCount }}</n-tag>
+          </n-flex>
+        </n-list-item>
+      </n-list>
 
       <n-divider style="margin: 8px 0" />
 
-      <div v-if="modules.length > 0" class="kb-module-tree-wrap">
+      <n-scrollbar v-if="modules.length > 0" class="kb-module-tree-wrap">
         <n-tree
           block-line
           expand-on-click
@@ -260,7 +275,7 @@ function onTreeSelect(keys: Array<string | number>): void {
           :render-suffix="renderSuffix"
           @update:selected-keys="onTreeSelect"
         />
-      </div>
+      </n-scrollbar>
       <n-space v-else vertical align="center" :size="8" style="padding: 12px 4px">
         <n-text depth="3" style="font-size: 12px; text-align: center">
           尚未创建功能模块，可按业务域分层组织需求
@@ -291,6 +306,7 @@ function onTreeSelect(keys: Array<string | number>): void {
             v-model:value="formParentId"
             :options="parentTreeOptions"
             clearable
+            :consistent-menu-width="false"
             default-expand-all
             placeholder="不选则作为顶层模块"
             data-testid="module-parent-select"

@@ -1,6 +1,7 @@
 import { createApp } from "vue";
 import { createRouter, createWebHistory } from "vue-router";
 import {
+  NA,
   NAlert,
   NBadge,
   NBreadcrumb,
@@ -13,6 +14,7 @@ import {
   NCode,
   NCollapse,
   NCollapseItem,
+  NCollapseTransition,
   NConfigProvider,
   NDatePicker,
   NColorPicker,
@@ -63,9 +65,12 @@ import {
   NSkeleton,
   NSpace,
   NSpin,
+  NSplit,
   NStatistic,
   NSwitch,
+  NTable,
   NTag,
+  NThing,
   NTimeline,
   NTimelineItem,
   NTab,
@@ -83,11 +88,16 @@ import {
 } from "naive-ui";
 import App from "./App.vue";
 import KbIcon from "./components/KbIcon.vue";
+import KbPageShell from "./components/KbPageShell.vue";
 import { routes } from "./router";
 import { webModules } from "./modules";
 import "./style.css";
 import "./board-layout.css";
 import "./list-layout.css";
+import "./styles/docs-layout.css";
+import "./styles/roadmap-layout.css";
+import "./styles/timeline-layout.css";
+import "./styles/calendar-layout.css";
 import "./theme.css";
 
 const router = createRouter({ history: createWebHistory(), routes });
@@ -103,11 +113,13 @@ void webModules.syncFromServer();
 const app = createApp(App);
 app.use(router);
 app.component("KbIcon", KbIcon);
+app.component("KbPageShell", KbPageShell);
 app.component("NConfigProvider", NConfigProvider);
 app.component("NDialogProvider", NDialogProvider);
 app.component("NMessageProvider", NMessageProvider);
 app.component("NLoadingBarProvider", NLoadingBarProvider);
 for (const [name, component] of Object.entries({
+  NA,
   NAlert,
   NBadge,
   NBreadcrumb,
@@ -120,6 +132,7 @@ for (const [name, component] of Object.entries({
   NCode,
   NCollapse,
   NCollapseItem,
+  NCollapseTransition,
   NDatePicker,
   NColorPicker,
   NDataTable,
@@ -166,9 +179,12 @@ for (const [name, component] of Object.entries({
   NSkeleton,
   NSpace,
   NSpin,
+  NSplit,
   NStatistic,
   NSwitch,
+  NTable,
   NTag,
+  NThing,
   NTimeline,
   NTimelineItem,
   NTab,

@@ -248,6 +248,7 @@ function patchFilter<K extends keyof GraphFilterState>(key: K, value: GraphFilte
         <n-tree-select
           :value="filters.moduleId"
           :options="moduleTreeOptions"
+          :consistent-menu-width="false"
           clearable
           size="small"
           placeholder="全部模块"

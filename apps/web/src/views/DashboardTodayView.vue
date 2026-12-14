@@ -133,8 +133,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <n-layout-content class="kb-page-fluid">
-    <n-space vertical :size="16">
+  <KbPageShell>
+    <template #header>
       <n-page-header title="今日聚焦" :subtitle="data ? `${data.date} · 聚合 ${data.summary.activeProjects} 个活跃项目` : '跨项目今日待办与高优聚焦工作台'">
         <template #extra>
           <n-flex align="center" :size="10" wrap>
@@ -162,7 +162,9 @@ onMounted(() => {
           </n-flex>
         </template>
       </n-page-header>
+    </template>
 
+    <n-space vertical :size="16">
       <n-alert v-if="error" type="error" :title="error">
         <n-button size="small" @click="load(true)">重试</n-button>
       </n-alert>
@@ -178,7 +180,7 @@ onMounted(() => {
       <n-skeleton v-if="loading && !data" text :repeat="6" />
 
       <template v-else-if="data">
-        <n-grid cols="2 s:3 l:5" responsive="screen" :x-gap="14" :y-gap="14" data-testid="dashboard-kpis">
+        <n-grid cols="2 s:3 m:5" responsive="screen" :x-gap="14" :y-gap="14" data-testid="dashboard-kpis">
           <n-grid-item>
             <n-card size="small" class="kpi-card">
               <n-statistic label="已超期">
@@ -248,55 +250,70 @@ onMounted(() => {
                 <n-text depth="3" style="font-size: 12px">{{ section.subtitle }}</n-text>
               </template>
 
-              <n-text v-if="!section.items.length" depth="3" style="font-size: 13px">当前分组暂无条目</n-text>
-              <div v-else>
-                <div
+              <n-empty v-if="!section.items.length" size="small" description="当前分组暂无条目" style="padding: 16px 0" />
+              <n-list v-else class="kb-dashboard-list" :show-divider="true" size="small">
+                <n-list-item
                   v-for="item in section.items"
                   :key="`${section.id}-${item.projectId}-${item.key}`"
-                  class="dashboard-row"
                   :data-testid="`dashboard-item-${section.id}-${item.key}`"
                 >
-                  <n-flex align="center" :size="8" :wrap="false" style="min-width: 0; flex: 1">
-                    <span class="dashboard-proj-dot" :style="{ backgroundColor: item.projectColor }" />
-                    <n-tag size="tiny" :bordered="false">{{ item.projectName }}</n-tag>
-                    <n-button
-                      text
-                      size="small"
-                      type="primary"
-                      :data-testid="`dashboard-open-${section.id}-${item.key}`"
-                      @click="openItem(item)"
-                    >
-                      {{ item.key }}
-                    </n-button>
-                    <n-ellipsis style="flex: 1; min-width: 0; cursor: pointer" @click="openItem(item)">
-                      {{ item.title }}
-                    </n-ellipsis>
-                  </n-flex>
+                  <n-flex align="center" justify="space-between" :size="10" :wrap="false" style="width: 100%; min-width: 0">
+                    <n-flex align="center" :size="8" :wrap="false" style="min-width: 0; flex: 1; overflow: hidden">
+                      <n-badge dot :color="item.projectColor" />
+                      <n-tag size="tiny" :bordered="false" style="flex-shrink: 0">{{ item.projectName }}</n-tag>
+                      <n-button
+                        text
+                        size="small"
+                        type="primary"
+                        style="flex-shrink: 0"
+                        :data-testid="`dashboard-open-${section.id}-${item.key}`"
+                        @click="openItem(item)"
+                      >
+                        {{ item.key }}
+                      </n-button>
+                      <n-button
+                        text
+                        size="small"
+                        class="kb-dashboard-title-btn"
+                        @click="openItem(item)"
+                      >
+                        <n-ellipsis :line-clamp="1" tooltip>{{ item.title }}</n-ellipsis>
+                      </n-button>
+                    </n-flex>
 
-                  <n-flex align="center" :size="6" :wrap="false" style="flex: 0 0 auto">
-                    <n-tag v-if="item.priority > 0" size="tiny" :bordered="false" :type="priorityType(item.priority)">
-                      {{ priorityLabels[item.priority] }}
-                    </n-tag>
-                    <n-text v-if="item.dueDate" depth="3" style="font-size: 12px; font-variant-numeric: tabular-nums">
-                      {{ item.dueDate.slice(5) }}
-                    </n-text>
-                    <n-select
-                      size="tiny"
-                      style="width: 102px"
-                      :consistent-menu-width="false"
-                      :value="item.statusId"
-                      :options="statusOptionsFor(item.projectId)"
-                      :loading="movingKey === `${item.projectId}:${item.key}`"
-                      :data-testid="`dashboard-status-${section.id}-${item.key}`"
-                      @update:value="quickMove(item, $event)"
-                    />
+                    <n-flex align="center" :size="6" :wrap="false" style="flex: 0 0 auto">
+                      <n-tag
+                        v-if="item.priority > 0"
+                        size="tiny"
+                        :bordered="false"
+                        :type="priorityType(item.priority)"
+                        style="width: 44px; justify-content: center"
+                      >
+                        {{ priorityLabels[item.priority] }}
+                      </n-tag>
+                      <span v-else style="width: 44px; display: inline-block" />
+                      <n-text depth="3" style="font-size: 12px; font-variant-numeric: tabular-nums; width: 42px; text-align: right">
+                        {{ item.dueDate ? item.dueDate.slice(5) : "—" }}
+                      </n-text>
+                      <n-select
+                        size="tiny"
+                        style="width: 102px"
+                        aria-label="切换状态"
+                        :consistent-menu-width="false"
+                        :value="item.statusId"
+                        :options="statusOptionsFor(item.projectId)"
+                        :loading="movingKey === `${item.projectId}:${item.key}`"
+                        :data-testid="`dashboard-status-${section.id}-${item.key}`"
+                        @update:value="quickMove(item, $event)"
+                      />
+                    </n-flex>
                   </n-flex>
-                </div>
-              </div>
+                </n-list-item>
+              </n-list>
             </n-card>
           </n-grid-item>
         </n-grid>
       </template>
     </n-space>
-  </n-layout-content>
+  </KbPageShell>
 </template>

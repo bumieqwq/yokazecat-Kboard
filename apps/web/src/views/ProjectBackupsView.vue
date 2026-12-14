@@ -7,6 +7,7 @@ import { kbApi } from "../api";
 import type { BackupEntry, Project, RestorePreview } from "../api/types";
 import { triggerUrlDownload } from "../utils/fileDownload";
 import EmptyState from "../components/EmptyState.vue";
+import { useTablePagination } from "../composables/useTablePagination";
 
 const route = useRoute();
 const pid = computed(() => String(route.params.pid));
@@ -18,6 +19,7 @@ const loading = ref(false);
 const loadError = ref("");
 const busyName = ref("");
 const includeAttachments = ref(true);
+const backupPagination = useTablePagination(15);
 const preview = ref<RestorePreview | null>(null);
 const restoreName = ref("");
 const confirmation = ref("");
@@ -247,8 +249,8 @@ onMounted(() => { void load(); });
 </script>
 
 <template>
-  <n-layout-content class="kb-page-fluid">
-    <n-space vertical :size="16">
+  <KbPageShell>
+    <template #header>
       <n-page-header title="备份与恢复" :subtitle="`项目维护 · ${project?.name ?? '项目'} 的备份记录和恢复工具`">
         <template #extra>
           <n-tooltip>
@@ -261,7 +263,9 @@ onMounted(() => { void load(); });
           </n-tooltip>
         </template>
       </n-page-header>
+    </template>
 
+    <n-space vertical :size="16">
       <n-alert v-if="loadError" type="error" :title="loadError">
         <n-button size="small" @click="load">重试</n-button>
       </n-alert>
@@ -302,11 +306,13 @@ onMounted(() => { void load(); });
         <n-data-table
           v-else-if="backups.length"
           :loading="loading"
+          :pagination="backupPagination"
           :columns="backupColumns"
           :data="backups"
           :row-key="(row: BackupEntry) => row.name"
           :row-props="(row: BackupEntry) => ({ 'data-testid': `backup-row-${row.name}` })"
-          :scroll-x="1050"
+          :scroll-x="960"
+          :scrollbar-props="{ trigger: 'none' }"
         />
       </n-card>
 
@@ -332,11 +338,17 @@ onMounted(() => { void load(); });
 
           <template v-if="!restoreCompleted">
             <n-text>输入项目名称 <strong>{{ project?.name }}</strong> 以确认执行：</n-text>
-            <n-input data-testid="restore-confirm-input" v-model:value="confirmation" :placeholder="project?.name" autocomplete="off" />
+            <n-input
+              data-testid="restore-confirm-input"
+              v-model:value="confirmation"
+              :placeholder="project?.name"
+              :disabled="busyName === restoreName"
+              autocomplete="off"
+            />
           </template>
 
           <n-space justify="end" :size="12">
-            <n-button @click="closeRestore">{{ restoreCompleted ? "关闭" : "取消" }}</n-button>
+            <n-button :disabled="busyName === restoreName" @click="closeRestore">{{ restoreCompleted ? "关闭" : "取消" }}</n-button>
             <n-button
               v-if="!restoreCompleted"
               data-testid="restore-execute-button"
@@ -351,5 +363,5 @@ onMounted(() => { void load(); });
         </n-space>
       </n-modal>
     </n-space>
-  </n-layout-content>
+  </KbPageShell>
 </template>

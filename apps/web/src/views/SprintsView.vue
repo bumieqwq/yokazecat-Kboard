@@ -8,6 +8,7 @@ import type { BurndownDay as Day, ExportFormat, Sprint } from "../api/types";
 import { webModules } from "../modules";
 import { downloadExportFile } from "../utils/fileDownload";
 import { useRealtime } from "../composables/useRealtime";
+import { useTablePagination } from "../composables/useTablePagination";
 import EmptyState from "../components/EmptyState.vue";
 import EChartBox, { type ChartThemePalette } from "../components/EChartBox.vue";
 
@@ -20,6 +21,7 @@ const days = ref<Day[]>([]);
 const totals = ref<{ count: number; points: number; missingEstimate?: number } | null>(null);
 const points = ref(false);
 const burndownViewMode = ref<"chart" | "table">("chart");
+const burndownPagination = useTablePagination(10, [10, 20, 50]);
 const listLoading = ref(false);
 const listError = ref("");
 const burndownLoading = ref(false);
@@ -129,7 +131,10 @@ const burndownTableColumns = computed<DataTableColumns<Day>>(() => [
     title: points.value ? "理想剩余（点）" : "理想剩余（条）",
     key: "ideal",
     align: "right",
-    render: (row) => h("span", { class: "num-cell" }, String(points.value ? row.idealPoints : row.idealCount)),
+    render: (row) => {
+      const val = points.value ? row.idealPoints : row.idealCount;
+      return h("span", { class: "num-cell" }, String(Number(val.toFixed(1))));
+    },
   },
 ]);
 
@@ -274,8 +279,8 @@ useRealtime(pid.value, load);
 </script>
 
 <template>
-  <n-layout-content class="kb-page-fluid">
-    <n-space vertical :size="16">
+  <KbPageShell>
+    <template #header>
       <n-page-header title="迭代" subtitle="项目规划 · 管理迭代周期、目标与交付进度">
         <template #extra>
           <n-flex align="center" :size="10">
@@ -293,7 +298,9 @@ useRealtime(pid.value, load);
           </n-flex>
         </template>
       </n-page-header>
+    </template>
 
+    <n-space vertical :size="16">
       <n-alert v-if="listError" type="error" :title="listError">
         <n-button size="small" @click="load">重试</n-button>
       </n-alert>
@@ -319,14 +326,14 @@ useRealtime(pid.value, load);
                 :aria-expanded="selected === s.id"
                 @click="expand(s.id)"
               >
-                <n-flex align="center" :size="6" :wrap="false">
+                <n-flex align="center" :size="6" :wrap="false" style="min-width: 0; max-width: 100%; overflow: hidden">
                   <KbIcon
                     name="iconoven:chevron-down"
                     :size="16"
                     class="sidebar-chevron"
                     :class="{ 'is-collapsed': selected !== s.id }"
                   />
-                  <n-ellipsis :line-clamp="1" tooltip><strong>{{ s.name }}</strong></n-ellipsis>
+                  <n-ellipsis :line-clamp="1" tooltip style="min-width: 0"><strong>{{ s.name }}</strong></n-ellipsis>
                 </n-flex>
               </n-button>
               <n-tag size="small" :bordered="false" :type="s.status === 'active' ? 'success' : s.status === 'completed' ? 'info' : 'default'">
@@ -405,6 +412,7 @@ useRealtime(pid.value, load);
             v-else-if="days.length && burndownViewMode === 'table'"
             data-testid="burndown-data-table"
             size="small"
+            :pagination="burndownPagination"
             :columns="burndownTableColumns"
             :data="days"
             :row-key="(row: Day) => row.date"
@@ -468,5 +476,5 @@ useRealtime(pid.value, load);
         </n-form>
       </n-modal>
     </n-space>
-  </n-layout-content>
+  </KbPageShell>
 </template>

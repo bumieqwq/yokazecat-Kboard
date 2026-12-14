@@ -8,6 +8,7 @@ import { useItem } from "../composables/useItem";
 import { kbApi } from "../api";
 import { webModules } from "../modules";
 import ItemAttachments from "./ItemAttachments.vue";
+import ItemDrawerCoreStrip from "./ItemDrawerCoreStrip.vue";
 import ItemRelationsSection from "./ItemRelationsSection.vue";
 import ItemSubissuesSection from "./ItemSubissuesSection.vue";
 import MarkdownEditor from "./MarkdownEditor.vue";
@@ -94,6 +95,7 @@ const DrawerShell: FunctionalComponent<{
     return h("div", { class: "kb-item-embedded", "data-testid": "item-drawer" }, [
       slots.header ? h("div", { class: "kb-item-embedded-header" }, slots.header()) : null,
       h("div", { class: "kb-item-embedded-body" }, slots.default?.()),
+      slots.footer ? h("div", { class: "kb-item-embedded-footer" }, slots.footer()) : null,
     ]);
   }
   return h(
@@ -111,7 +113,7 @@ const DrawerShell: FunctionalComponent<{
     {
       default: () =>
         shellProps.hasItem
-          ? h(NDrawerContent, { closable: true }, { header: slots.header, default: slots.default })
+          ? h(NDrawerContent, { closable: true, nativeScrollbar: false }, { header: slots.header, default: slots.default, footer: slots.footer })
           : null,
     },
   );
@@ -236,7 +238,8 @@ const codeTabVisible = computed(
 );
 const codeTabLabel = computed(() => {
   const count = (data.detail.value?.githubLinks?.length ?? 0) + data.commits.value.length;
-  return count > 0 ? `代码与 Git (${count})` : "代码与 Git";
+  const base = props.embedded ? "Git" : "代码与 Git";
+  return count > 0 ? `${base} (${count})` : base;
 });
 
 const FLOW_VERBS = new Set(["item.moved", "item.created", "item.archived", "agent.rolled_back"]);
@@ -593,20 +596,25 @@ async function saveItemRecurring(): Promise<void> {
     <template #header>
       <div v-if="item" class="kb-drawer-header-wrap">
         <div class="kb-drawer-topbar">
-          <div class="kb-drawer-module-crumb">
-            <n-tree-select
-              v-if="data.detail.value"
-              data-testid="drawer-module-breadcrumb"
-              size="tiny"
-              clearable
-              placeholder="未归类"
-              style="width: 156px"
-              :options="moduleTreeOptions"
-              :value="data.detail.value.moduleId ?? null"
-              @update:value="save({ moduleId: $event ?? null }, true)"
-            />
-            <span v-if="data.detail.value" class="kb-drawer-crumb-sep">/</span>
-            <span class="drawer-key" data-testid="drawer-header-key">{{ item.key }}</span>
+          <n-flex align="center" :size="6" wrap class="kb-drawer-module-crumb">
+            <n-breadcrumb>
+              <n-breadcrumb-item v-if="data.detail.value">
+                <n-tree-select
+                  data-testid="drawer-module-breadcrumb"
+                  size="tiny"
+                  clearable
+                  :consistent-menu-width="false"
+                  placeholder="未归类"
+                  style="width: 156px"
+                  :options="moduleTreeOptions"
+                  :value="data.detail.value.moduleId ?? null"
+                  @update:value="save({ moduleId: $event ?? null }, true)"
+                />
+              </n-breadcrumb-item>
+              <n-breadcrumb-item>
+                <span class="drawer-key" data-testid="drawer-header-key">{{ item.key }}</span>
+              </n-breadcrumb-item>
+            </n-breadcrumb>
             <n-tag
               v-if="data.detail.value?.modifiedByAgent"
               size="tiny"
@@ -614,7 +622,7 @@ async function saveItemRecurring(): Promise<void> {
               type="info"
               data-testid="drawer-agent-badge"
             >
-              <template #icon><KbIcon name="iconoven:robot" :size="12" /></template>
+              <template #icon><KbIcon name="iconoven:robot" :size="16" /></template>
               Agent（{{ data.detail.value.lastAgentActor ?? "MCP" }}）
             </n-tag>
             <n-tag
@@ -624,10 +632,10 @@ async function saveItemRecurring(): Promise<void> {
               type="success"
               data-testid="drawer-recurring-badge"
             >
-              <template #icon><KbIcon name="iconoven:repeat" :size="12" /></template>
+              <template #icon><KbIcon name="iconoven:repeat" :size="16" /></template>
               周期任务
             </n-tag>
-          </div>
+          </n-flex>
           <n-flex align="center" :size="6" wrap>
             <n-button-group v-if="canNavigateSiblings" size="tiny">
               <n-tooltip>
@@ -728,65 +736,19 @@ async function saveItemRecurring(): Promise<void> {
         data-testid="drawer-split-layout"
       >
         <div class="kb-drawer-main">
-          <div class="kb-drawer-core-strip" data-testid="drawer-core-strip">
-            <div class="kb-drawer-core-cell">
-              <span class="kb-drawer-core-label">状态</span>
-              <n-select
-                size="small"
-                :consistent-menu-width="false"
-                :value="data.detail.value.statusId"
-                :options="statusOptions"
-                data-testid="drawer-status-select"
-                @update:value="changeStatus"
-              />
-            </div>
-            <div class="kb-drawer-core-cell">
-              <span class="kb-drawer-core-label">优先级</span>
-              <n-select
-                size="small"
-                :consistent-menu-width="false"
-                :value="data.detail.value.priority"
-                :options="priorityOptions"
-                data-testid="drawer-priority-select"
-                @update:value="save({ priority: $event })"
-              />
-            </div>
-            <div class="kb-drawer-core-cell">
-              <span class="kb-drawer-core-label">开始日期</span>
-              <n-date-picker
-                size="small"
-                style="width: 100%"
-                data-testid="drawer-start-date"
-                :value="data.detail.value.startDate ? new Date(`${data.detail.value.startDate}T00:00:00`).getTime() : null"
-                type="date"
-                clearable
-                placeholder="开始日期"
-                @update:value="save({ startDate: $event ? dateOnly($event) : null })"
-              />
-            </div>
-            <div class="kb-drawer-core-cell">
-              <span class="kb-drawer-core-label">截止日期</span>
-              <n-date-picker
-                size="small"
-                style="width: 100%"
-                data-testid="drawer-due-date"
-                :value="data.detail.value.dueDate ? new Date(`${data.detail.value.dueDate}T00:00:00`).getTime() : null"
-                type="date"
-                clearable
-                placeholder="截止日期"
-                @update:value="save({ dueDate: $event ? dateOnly($event) : null })"
-              />
-            </div>
-            <div class="kb-drawer-core-cell">
-              <span class="kb-drawer-core-label">完成度（{{ combinedProgress.done }}/{{ combinedProgress.total }}）</span>
-              <n-progress
-                type="line"
-                :percentage="combinedProgress.percent"
-                :height="8"
-                style="margin-top: 6px"
-              />
-            </div>
-          </div>
+          <ItemDrawerCoreStrip
+            :status-id="data.detail.value.statusId"
+            :priority="data.detail.value.priority"
+            :start-date="data.detail.value.startDate ?? null"
+            :due-date="data.detail.value.dueDate ?? null"
+            :status-options="statusOptions"
+            :priority-options="priorityOptions"
+            :combined-progress="combinedProgress"
+            @change-status="changeStatus"
+            @change-priority="save({ priority: $event })"
+            @change-start-date="save({ startDate: $event })"
+            @change-due-date="save({ dueDate: $event })"
+          />
 
           <n-tabs
             v-model:value="activeContentTab"
@@ -1029,35 +991,23 @@ async function saveItemRecurring(): Promise<void> {
 
           <n-card size="small" data-testid="drawer-feed-card">
             <template #header>
-              <n-flex align="center" :size="6" wrap>
-                <n-button
-                  size="tiny"
-                  :type="activeFeedTab === 'comments' ? 'primary' : 'default'"
-                  :secondary="activeFeedTab !== 'comments'"
-                  data-testid="drawer-feed-comments"
-                  @click="activeFeedTab = 'comments'"
-                >
+              <n-tabs
+                v-model:value="activeFeedTab"
+                type="segment"
+                size="small"
+                animated
+                style="max-width: 340px"
+              >
+                <n-tab name="comments" data-testid="drawer-feed-comments">
                   评论（{{ data.comments.value.length }}）
-                </n-button>
-                <n-button
-                  size="tiny"
-                  :type="activeFeedTab === 'activities' ? 'primary' : 'default'"
-                  :secondary="activeFeedTab !== 'activities'"
-                  data-testid="drawer-feed-activities"
-                  @click="activeFeedTab = 'activities'"
-                >
+                </n-tab>
+                <n-tab name="activities" data-testid="drawer-feed-activities">
                   活动（{{ data.activities.value.length }}）
-                </n-button>
-                <n-button
-                  size="tiny"
-                  :type="activeFeedTab === 'flow' ? 'primary' : 'default'"
-                  :secondary="activeFeedTab !== 'flow'"
-                  data-testid="drawer-feed-flow"
-                  @click="activeFeedTab = 'flow'"
-                >
+                </n-tab>
+                <n-tab name="flow" data-testid="drawer-feed-flow">
                   状态流转（{{ flowActivities.length }}）
-                </n-button>
-              </n-flex>
+                </n-tab>
+              </n-tabs>
             </template>
 
             <template v-if="activeFeedTab === 'comments'">
@@ -1116,34 +1066,6 @@ async function saveItemRecurring(): Promise<void> {
               </n-timeline>
             </template>
           </n-card>
-
-          <div class="kb-drawer-sticky-comment">
-            <n-space vertical :size="8">
-              <n-input
-                data-testid="comment-input"
-                v-model:value="commentText"
-                type="textarea"
-                :autosize="{ minRows: 2, maxRows: 4 }"
-                placeholder="发表评论（支持 Markdown、粘贴传图、#KEY 引用），Enter 提交，Shift+Enter 换行"
-                @paste="handleCommentPaste"
-                @keydown.enter.exact.prevent="submitComment"
-              />
-              <n-flex justify="space-between" align="center">
-                <n-tag v-if="commentUploading" size="tiny" type="info" :bordered="false">上传评论图片中...</n-tag>
-                <span v-else />
-                <n-button
-                  type="primary"
-                  size="small"
-                  data-testid="comment-submit-button"
-                  :loading="commentSubmitting"
-                  :disabled="!commentText.trim()"
-                  @click="submitComment"
-                >
-                  提交评论
-                </n-button>
-              </n-flex>
-            </n-space>
-          </div>
         </div>
 
         <aside class="kb-drawer-aside" data-testid="drawer-aside">
@@ -1201,6 +1123,7 @@ async function saveItemRecurring(): Promise<void> {
                   <n-tree-select
                     size="small"
                     clearable
+                    :consistent-menu-width="false"
                     placeholder="未归类"
                     data-testid="drawer-module-select"
                     :options="moduleTreeOptions"
@@ -1326,6 +1249,34 @@ async function saveItemRecurring(): Promise<void> {
           </n-collapse>
         </aside>
       </div>
+    </template>
+
+    <template v-if="item && data.detail.value" #footer>
+      <n-space vertical :size="8" style="width: 100%">
+        <n-input
+          data-testid="comment-input"
+          v-model:value="commentText"
+          type="textarea"
+          :autosize="{ minRows: 2, maxRows: 4 }"
+          placeholder="发表评论（支持 Markdown、粘贴传图、#KEY 引用），Enter 提交，Shift+Enter 换行"
+          @paste="handleCommentPaste"
+          @keydown.enter.exact.prevent="submitComment"
+        />
+        <n-flex justify="space-between" align="center">
+          <n-tag v-if="commentUploading" size="tiny" type="info" :bordered="false">上传评论图片中...</n-tag>
+          <span v-else />
+          <n-button
+            type="primary"
+            size="small"
+            data-testid="comment-submit-button"
+            :loading="commentSubmitting"
+            :disabled="!commentText.trim()"
+            @click="submitComment"
+          >
+            提交评论
+          </n-button>
+        </n-flex>
+      </n-space>
     </template>
   </DrawerShell>
 

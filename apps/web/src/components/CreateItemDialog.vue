@@ -134,7 +134,7 @@ defineExpose({ title, valid, submit });
     @update:show="requestClose"
   >
     <n-form @submit.prevent="submit">
-      <div class="modal-scroll-body">
+      <n-scrollbar style="max-height: 62vh" content-style="padding-right: 4px">
         <n-alert v-if="validationMessage || error" type="error" :title="validationMessage || error" style="margin-bottom: 12px" />
         <n-form-item label="标题" required>
           <n-input
@@ -151,6 +151,7 @@ defineExpose({ title, valid, submit });
             <n-form-item label="类型">
               <n-select
                 v-model:value="kind"
+                :consistent-menu-width="false"
                 :options="[{label:'任务',value:'task'},{label:'缺陷',value:'bug'},{label:'功能',value:'feature'},{label:'用户故事',value:'story'},{label:'维护',value:'chore'},{label:'调研',value:'spike'},{label:'文档',value:'doc'}]"
               />
             </n-form-item>
@@ -159,6 +160,7 @@ defineExpose({ title, valid, submit });
             <n-form-item label="优先级">
               <n-select
                 v-model:value="priority"
+                :consistent-menu-width="false"
                 :options="[{label:'紧急',value:1},{label:'高',value:2},{label:'中',value:3},{label:'低',value:4},{label:'无',value:0}]"
               />
             </n-form-item>
@@ -169,6 +171,7 @@ defineExpose({ title, valid, submit });
             v-model:value="moduleId"
             :options="moduleTreeOptions"
             clearable
+            :consistent-menu-width="false"
             default-expand-all
             placeholder="未归类"
             data-testid="item-create-module-select"
@@ -228,7 +231,7 @@ defineExpose({ title, valid, submit });
             />
           </n-form-item>
         </template>
-      </div>
+      </n-scrollbar>
 
       <n-flex align="center" justify="space-between" :size="12" style="margin-top: 16px">
         <n-text depth="3" style="font-size: 13px">将加入「{{ statusName || "默认" }}」列</n-text>

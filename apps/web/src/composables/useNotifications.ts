@@ -9,6 +9,7 @@ const notifications = ref<NotificationItem[]>([]);
 const unreadCount = ref(0);
 const total = ref(0);
 const loading = ref(false);
+const loadError = ref("");
 const scanning = ref(false);
 const drawerOpen = ref(false);
 const desktopEnabled = ref(loadDesktopPreference());
@@ -44,13 +45,17 @@ export function useNotifications() {
     options: { silent?: boolean; notifyDesktop?: boolean } = {},
   ): Promise<void> {
     if (!enabled.value) return;
-    if (!options.silent) loading.value = true;
+    if (!options.silent) {
+      loading.value = true;
+      loadError.value = "";
+    }
     try {
       const res = await kbApi.notifications.list({
         ...(query.unreadOnly ? { unreadOnly: true } : {}),
         ...(query.category ? { category: query.category } : {}),
         limit: 80,
       });
+      loadError.value = "";
       const prevTopId = lastKnownTopId;
       notifications.value = res.notifications;
       unreadCount.value = res.unreadCount;
@@ -62,8 +67,10 @@ export function useNotifications() {
           maybeFireDesktopNotification(latestUnread);
         }
       }
-    } catch {
-      /* ignore transient errors when module disabled or offline */
+    } catch (cause: unknown) {
+      if (!options.silent) {
+        loadError.value = cause instanceof Error ? cause.message : "加载通知失败，请重试";
+      }
     } finally {
       if (!options.silent) loading.value = false;
     }
@@ -146,6 +153,7 @@ export function useNotifications() {
     unreadCount,
     total,
     loading,
+    loadError,
     scanning,
     drawerOpen,
     desktopEnabled,

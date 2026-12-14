@@ -49,42 +49,45 @@ function move(index: number, delta: -1 | 1): void {
       <n-text depth="3" style="font-size: 12px">
         配置将按项目保存在本地；KEY、标题与操作列默认固定显示。
       </n-text>
-      <div class="modal-scroll-body">
-        <div
-          v-for="(col, index) in columns"
-          :key="col.key"
-          class="table-col-config-row"
-          :data-testid="`col-config-row-${col.key}`"
-        >
-          <n-checkbox
-            :checked="col.visible"
-            :data-testid="`col-toggle-${col.key}`"
-            @update:checked="toggle(col.key, $event)"
+      <n-scrollbar style="max-height: 62vh" content-style="padding-right: 4px">
+        <n-list :show-divider="true" size="small">
+          <n-list-item
+            v-for="(col, index) in columns"
+            :key="col.key"
+            :data-testid="`col-config-row-${col.key}`"
           >
-            {{ col.label }}
-          </n-checkbox>
-          <n-flex :size="4">
-            <n-button
-              size="tiny"
-              quaternary
-              :disabled="index === 0"
-              :data-testid="`col-up-${col.key}`"
-              @click="move(index, -1)"
-            >
-              上移
-            </n-button>
-            <n-button
-              size="tiny"
-              quaternary
-              :disabled="index === columns.length - 1"
-              :data-testid="`col-down-${col.key}`"
-              @click="move(index, 1)"
-            >
-              下移
-            </n-button>
-          </n-flex>
-        </div>
-      </div>
+            <n-flex align="center" justify="space-between" :size="8">
+              <n-checkbox
+                :checked="col.visible"
+                :data-testid="`col-toggle-${col.key}`"
+                @update:checked="toggle(col.key, $event)"
+              >
+                {{ col.label }}
+              </n-checkbox>
+              <n-flex :size="4">
+                <n-button
+                  size="tiny"
+                  quaternary
+                  :disabled="index === 0"
+                  :data-testid="`col-up-${col.key}`"
+                  @click="move(index, -1)"
+                >
+                  上移
+                </n-button>
+                <n-button
+                  size="tiny"
+                  quaternary
+                  :disabled="index === columns.length - 1"
+                  :data-testid="`col-down-${col.key}`"
+                  @click="move(index, 1)"
+                >
+                  下移
+                </n-button>
+              </n-flex>
+            </n-flex>
+          </n-list-item>
+        </n-list>
+      </n-scrollbar>
       <n-flex justify="space-between" align="center" style="margin-top: 4px">
         <n-button size="small" quaternary data-testid="col-config-reset" @click="emit('reset')">
           恢复默认

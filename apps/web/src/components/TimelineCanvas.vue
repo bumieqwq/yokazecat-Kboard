@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import type { ScrollbarInst } from "naive-ui";
 import type { Priority, RoadmapTimelineZoom, StatusCategory } from "../api/types";
+import EmptyState from "./EmptyState.vue";
 
 export interface TimelineItem {
   id: string;
@@ -64,7 +66,8 @@ const emit = defineEmits<{
 const DAY_MS = 86_400_000;
 const ZOOM_ORDER: RoadmapTimelineZoom[] = ["quarter", "month", "week"];
 
-const scrollHostRef = ref<HTMLElement | null>(null);
+const scrollInstRef = ref<ScrollbarInst | null>(null);
+const scrollWrapRef = ref<HTMLElement | null>(null);
 const fullscreen = ref(false);
 
 interface DragState {
@@ -276,16 +279,28 @@ const weekendBands = computed(() => {
   return bands;
 });
 
-const visibleMilestones = computed(() =>
-  props.showMilestones
-    ? props.milestones
-        .filter((m) => Boolean(m.targetDate))
-        .map((m) => ({
-          ...m,
-          left: (parseIsoDay(m.targetDate) - dateBounds.value.startDay) * pxPerDay.value + pxPerDay.value * 0.5,
-        }))
-    : [],
-);
+const visibleMilestones = computed(() => {
+  if (!props.showMilestones) return [];
+  const raw = props.milestones
+    .filter((m) => Boolean(m.targetDate))
+    .map((m) => ({
+      ...m,
+      left: (parseIsoDay(m.targetDate) - dateBounds.value.startDay) * pxPerDay.value + pxPerDay.value * 0.5,
+    }))
+    .sort((a, b) => a.left - b.left);
+  const laneEnds: number[] = [];
+  return raw.map((ms) => {
+    const estWidth = Math.max(96, ms.name.length * 12 + 38);
+    let lane = laneEnds.findIndex((endX) => endX + 12 <= ms.left);
+    if (lane === -1) {
+      lane = laneEnds.length;
+      laneEnds.push(ms.left + estWidth);
+    } else {
+      laneEnds[lane] = ms.left + estWidth;
+    }
+    return { ...ms, lane };
+  });
+});
 
 const blockedKeySet = computed(() => {
   const set = new Set<string>();
@@ -296,20 +311,25 @@ const blockedKeySet = computed(() => {
 });
 
 const TIMELINE_HEADER_HEIGHT = 56;
-const TIMELINE_MILESTONE_HEIGHT = 34;
+const TIMELINE_MILESTONE_LANE_HEIGHT = 28;
 const TIMELINE_ROW_HEIGHT = 40;
+
+const milestoneTrackHeight = computed(() => {
+  if (visibleMilestones.value.length === 0) return 0;
+  const maxLane = visibleMilestones.value.reduce((acc, m) => Math.max(acc, m.lane), 0);
+  return Math.max(34, (maxLane + 1) * TIMELINE_MILESTONE_LANE_HEIGHT + 8);
+});
 
 const gridTotalHeight = computed(
   () =>
     TIMELINE_HEADER_HEIGHT +
-    (visibleMilestones.value.length > 0 ? TIMELINE_MILESTONE_HEIGHT : 0) +
+    milestoneTrackHeight.value +
     props.items.length * TIMELINE_ROW_HEIGHT,
 );
 
 const blockerPaths = computed(() => {
   if (!props.showBlockers || props.blockers.length === 0) return [];
-  const headerOffset =
-    TIMELINE_HEADER_HEIGHT + (visibleMilestones.value.length > 0 ? TIMELINE_MILESTONE_HEIGHT : 0);
+  const headerOffset = TIMELINE_HEADER_HEIGHT + milestoneTrackHeight.value;
   const byKey = new Map<string, { index: number; left: number; width: number }>();
   props.items.forEach((item, index) => {
     const span = itemBarSpan(item);
@@ -390,9 +410,9 @@ function itemBarSpan(item: TimelineItem): {
 }
 
 function barColorFor(item: TimelineItem): string {
-  if (item.statusCategory === "completed") return "var(--kb-status-done, #2BA471)";
-  if (item.statusCategory === "started") return item.projectColor ?? "var(--kb-accent, #39C5BB)";
-  if (item.statusCategory === "canceled") return "var(--kb-text-3, #8A93A2)";
+  if (item.statusCategory === "completed") return "var(--kb-success)";
+  if (item.statusCategory === "started") return item.projectColor ?? "var(--kb-primary)";
+  if (item.statusCategory === "canceled") return "var(--kb-text-muted)";
   return item.statusColor || "#3B82F6";
 }
 
@@ -470,10 +490,11 @@ function quickScheduleItem(item: TimelineItem): void {
 }
 
 function scrollToToday(smooth = true): void {
-  const host = scrollHostRef.value;
-  if (!host) return;
-  const target = Math.max(0, todayOffsetPx.value - host.clientWidth * 0.35);
-  host.scrollTo({ left: target, behavior: smooth ? "smooth" : "auto" });
+  const inst = scrollInstRef.value;
+  if (!inst) return;
+  const viewW = Math.max(320, (scrollWrapRef.value?.clientWidth ?? 960) - 280);
+  const target = Math.max(0, todayOffsetPx.value - viewW * 0.35);
+  inst.scrollTo({ left: target, behavior: smooth ? "smooth" : "auto" });
 }
 
 function stepZoom(delta: -1 | 1): void {
@@ -516,281 +537,330 @@ defineExpose({ scrollToToday });
 </script>
 
 <template>
-  <div
+  <n-card
+    size="small"
     class="kb-timeline-shell"
     :class="{ 'is-fullscreen': fullscreen }"
+    content-style="padding: 0; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0;"
     data-testid="timeline-canvas"
   >
     <div v-if="items.length === 0" class="kb-timeline-empty">
-      <n-empty :description="emptyText" />
+      <EmptyState :description="emptyText" />
     </div>
 
-    <div v-else class="kb-timeline-frame">
-      <!-- Left fixed label column -->
-      <div class="kb-timeline-sidebar">
-        <div class="kb-timeline-sidebar-header">
-          <span>工作项（{{ items.length }}）</span>
-          <span class="kb-timeline-sidebar-hint">排期</span>
-        </div>
-        <div v-if="visibleMilestones.length > 0" class="kb-timeline-milestone-label">
-          <KbIcon name="iconoven:flag" :size="13" />
-          <span>里程碑（{{ visibleMilestones.length }}）</span>
-        </div>
-        <div
-          v-for="item in items"
-          :key="item.id"
-          class="kb-timeline-row-label"
-          :class="{ 'is-done': item.statusCategory === 'completed' }"
-          :data-testid="`timeline-row-${item.key}`"
-          @click="emit('open', item)"
-        >
-          <span
-            v-if="showProjectBadge"
-            class="kb-timeline-proj-dot"
-            :style="{ background: item.projectColor || '#39C5BB' }"
-            :title="item.projectName"
-          />
-          <span class="kb-timeline-item-key">{{ item.key }}</span>
-          <span class="kb-timeline-item-title" :title="item.title">{{ item.title }}</span>
-          <n-tag
-            v-if="showBlockers && blockedKeySet.has(item.key)"
-            size="tiny"
-            type="error"
-            :bordered="false"
-          >
-            阻塞
-          </n-tag>
-          <n-button
-            v-if="!itemBarSpan(item).scheduled"
-            size="tiny"
-            dashed
-            type="primary"
-            class="kb-timeline-quick-btn"
-            :data-testid="`timeline-quick-schedule-${item.key}`"
-            title="排期至今天起 5 天"
-            @click.stop="quickScheduleItem(item)"
-          >
-            + 排期
-          </n-button>
-          <n-button
-            v-if="canRemove && item.inclusionSource !== 'auto'"
-            size="tiny"
-            quaternary
-            class="kb-timeline-row-remove"
-            :aria-label="`将 ${item.key} 移出路线图`"
-            @click.stop="emit('remove', item)"
-          >
-            移出
-          </n-button>
-        </div>
-      </div>
-
-      <!-- Right scrollable timeline grid -->
-      <div ref="scrollHostRef" class="kb-timeline-scroll">
-        <div class="kb-timeline-grid" :style="{ width: `${canvasWidth}px` }">
-          <!-- Top header tier (months / quarters) -->
-          <div class="kb-timeline-header-top">
-            <div
-              v-for="seg in topSegments"
-              :key="seg.key"
-              class="kb-timeline-header-cell"
-              :style="{ left: `${seg.left}px`, width: `${seg.width}px` }"
-            >
-              {{ seg.label }}
-            </div>
-          </div>
-
-          <!-- Sub header tier (days / months) -->
-          <div class="kb-timeline-header-sub">
-            <div
-              v-for="seg in subSegments"
-              :key="seg.key"
-              class="kb-timeline-sub-cell"
-              :class="{ 'is-weekend': seg.isWeekend, 'is-today': seg.isToday }"
-              :style="{ left: `${seg.left}px`, width: `${seg.width}px` }"
-            >
-              {{ seg.label }}
+    <div v-else ref="scrollWrapRef" class="kb-timeline-scroll-wrap">
+      <n-scrollbar ref="scrollInstRef" x-scrollable trigger="none" class="kb-timeline-frame">
+        <div class="kb-timeline-unified">
+          <!-- Left frozen label column (sticky left inside unified bidirectional scrollbar) -->
+          <div class="kb-timeline-sidebar">
+            <div class="kb-timeline-sidebar-header">
+              <span>工作项（{{ items.length }}）</span>
+              <span class="kb-timeline-sidebar-hint">排期</span>
             </div>
             <div
-              class="kb-timeline-today-badge"
-              data-testid="timeline-today-badge"
-              :style="{ left: `${todayOffsetPx}px` }"
+              v-if="visibleMilestones.length > 0"
+              class="kb-timeline-milestone-label"
+              :style="{ height: `${milestoneTrackHeight}px` }"
             >
-              今天
+              <KbIcon name="iconoven:flag" :size="16" />
+              <span>里程碑（{{ visibleMilestones.length }}）</span>
             </div>
-          </div>
-
-          <!-- Weekend background bands -->
-          <div class="kb-timeline-bg-layer" aria-hidden="true">
             <div
-              v-for="band in weekendBands"
-              :key="band.key"
-              class="kb-timeline-weekend-band"
-              :style="{ left: `${band.left}px`, width: `${band.width}px` }"
-            />
-            <div
-              class="kb-timeline-today-line"
-              data-testid="timeline-today-line"
-              :style="{ left: `${todayOffsetPx}px` }"
-            />
-          </div>
-
-          <!-- Milestone diamond row -->
-          <div v-if="visibleMilestones.length > 0" class="kb-timeline-milestone-track">
-            <div
-              v-for="ms in visibleMilestones"
-              :key="`${ms.projectName ?? ''}-${ms.id}`"
-              class="kb-timeline-milestone-pin"
-              :class="{ 'is-done': ms.done }"
-              :style="{ left: `${ms.left}px` }"
-              :title="`${ms.projectName ? `${ms.projectName} · ` : ''}${ms.name}（${ms.targetDate}）`"
+              v-for="item in items"
+              :key="item.id"
+              class="kb-timeline-row-label"
+              :class="{ 'is-done': item.statusCategory === 'completed' }"
+              :data-testid="`timeline-row-${item.key}`"
+              tabindex="0"
+              role="button"
+              @click="emit('open', item)"
+              @keydown.enter.prevent="emit('open', item)"
             >
-              <span class="kb-timeline-diamond" />
-              <span class="kb-timeline-milestone-name">{{ ms.name }}</span>
-            </div>
-          </div>
-
-          <!-- Blocker dependency connector overlay -->
-          <svg
-            v-if="blockerPaths.length > 0"
-            class="kb-timeline-blockers-svg"
-            :width="canvasWidth"
-            :height="gridTotalHeight"
-            :viewBox="`0 0 ${canvasWidth} ${gridTotalHeight}`"
-            data-testid="timeline-blockers-svg"
-            aria-hidden="true"
-          >
-            <defs>
-              <marker
-                id="kb-blocker-arrow"
-                viewBox="0 0 10 10"
-                refX="8"
-                refY="5"
-                markerWidth="6"
-                markerHeight="6"
-                orient="auto-start-reverse"
+              <n-badge
+                v-if="showProjectBadge"
+                dot
+                :color="item.projectColor || '#39C5BB'"
+                :title="item.projectName"
+              />
+              <span class="kb-timeline-item-key">{{ item.key }}</span>
+              <n-ellipsis :line-clamp="1" tooltip class="kb-timeline-item-title">{{ item.title }}</n-ellipsis>
+              <n-tag
+                v-if="showBlockers && blockedKeySet.has(item.key)"
+                size="tiny"
+                type="error"
+                :bordered="false"
               >
-                <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--kb-danger, #E5484D)" />
-              </marker>
-            </defs>
-            <path
-              v-for="edge in blockerPaths"
-              :key="edge.key"
-              :d="edge.d"
-              class="kb-timeline-blocker-path"
-              marker-end="url(#kb-blocker-arrow)"
-            >
-              <title>{{ edge.label }}</title>
-            </path>
-          </svg>
+                阻塞
+              </n-tag>
+              <n-tooltip v-if="!itemBarSpan(item).scheduled">
+                <template #trigger>
+                  <n-button
+                    size="tiny"
+                    dashed
+                    type="primary"
+                    class="kb-timeline-quick-btn"
+                    :data-testid="`timeline-quick-schedule-${item.key}`"
+                    @click.stop="quickScheduleItem(item)"
+                  >
+                    <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>
+                    排期
+                  </n-button>
+                </template>
+                排期至今天起 5 天
+              </n-tooltip>
+              <n-button
+                v-if="canRemove && item.inclusionSource !== 'auto'"
+                size="tiny"
+                quaternary
+                class="kb-timeline-row-remove"
+                :aria-label="`将 ${item.key} 移出路线图`"
+                @click.stop="emit('remove', item)"
+              >
+                移出
+              </n-button>
+            </div>
+          </div>
 
-          <!-- Item rows with draggable Gantt bars -->
-          <div
-            v-for="item in items"
-            :key="`bar-${item.id}`"
-            class="kb-timeline-track-row"
-            :class="{ 'is-done': item.statusCategory === 'completed' }"
-          >
-            <template v-if="itemBarSpan(item).scheduled">
+          <!-- Right timeline grid (same vertical & horizontal scroll container) -->
+          <div class="kb-timeline-grid" :style="{ width: `${canvasWidth}px` }">
+            <!-- Top header tier (months / quarters) -->
+            <div class="kb-timeline-header-top">
               <div
-                class="kb-timeline-bar"
-                :class="{
-                  'is-dragging': dragState?.item.id === item.id,
-                  'is-done': item.statusCategory === 'completed',
-                  'is-short': itemBarSpan(item).width < 96,
-                }"
-                :data-testid="`timeline-bar-${item.key}`"
-                :style="{
-                  left: `${itemBarSpan(item).left}px`,
-                  width: `${itemBarSpan(item).width}px`,
-                  '--bar-color': barColorFor(item),
-                }"
-                :title="`${item.key} ${item.title}\n${itemBarSpan(item).startIso} → ${itemBarSpan(item).endIso}`"
-                @pointerdown="startDrag($event, item, 'move')"
+                v-for="seg in topSegments"
+                :key="seg.key"
+                class="kb-timeline-header-cell"
+                :style="{ left: `${seg.left}px`, width: `${seg.width}px` }"
               >
+                {{ seg.label }}
+              </div>
+              <n-tag
+                size="tiny"
+                round
+                type="error"
+                :bordered="false"
+                class="kb-timeline-today-badge"
+                data-testid="timeline-today-badge"
+                :style="{ left: `${todayOffsetPx}px` }"
+              >
+                今天
+              </n-tag>
+            </div>
+
+            <!-- Sub header tier (days / months) -->
+            <div class="kb-timeline-header-sub">
+              <div
+                v-for="seg in subSegments"
+                :key="seg.key"
+                class="kb-timeline-sub-cell"
+                :class="{ 'is-weekend': seg.isWeekend, 'is-today': seg.isToday }"
+                :style="{ left: `${seg.left}px`, width: `${seg.width}px` }"
+              >
+                {{ seg.label }}
+              </div>
+            </div>
+
+            <!-- Weekend background bands -->
+            <div class="kb-timeline-bg-layer" aria-hidden="true">
+              <div
+                v-for="band in weekendBands"
+                :key="band.key"
+                class="kb-timeline-weekend-band"
+                :style="{ left: `${band.left}px`, width: `${band.width}px` }"
+              />
+              <div
+                class="kb-timeline-today-line"
+                data-testid="timeline-today-line"
+                :style="{ left: `${todayOffsetPx}px` }"
+              />
+            </div>
+
+            <!-- Milestone diamond row (collision-stacked lanes) -->
+            <div
+              v-if="visibleMilestones.length > 0"
+              class="kb-timeline-milestone-track"
+              :style="{ height: `${milestoneTrackHeight}px` }"
+            >
+              <n-tooltip
+                v-for="ms in visibleMilestones"
+                :key="`${ms.projectName ?? ''}-${ms.id}`"
+              >
+                <template #trigger>
+                  <div
+                    class="kb-timeline-milestone-pin"
+                    :class="{ 'is-done': ms.done }"
+                    :style="{ left: `${ms.left}px`, top: `${ms.lane * TIMELINE_MILESTONE_LANE_HEIGHT + 5}px` }"
+                  >
+                    <span class="kb-timeline-diamond" />
+                    <n-tag size="tiny" :bordered="false" type="primary">{{ ms.name }}</n-tag>
+                  </div>
+                </template>
+                {{ ms.projectName ? `${ms.projectName} · ` : "" }}{{ ms.name }}（{{ ms.targetDate }}）
+              </n-tooltip>
+            </div>
+
+            <!-- Blocker dependency connector overlay -->
+            <svg
+              v-if="blockerPaths.length > 0"
+              class="kb-timeline-blockers-svg"
+              :width="canvasWidth"
+              :height="gridTotalHeight"
+              :viewBox="`0 0 ${canvasWidth} ${gridTotalHeight}`"
+              data-testid="timeline-blockers-svg"
+              aria-hidden="true"
+            >
+              <defs>
+                <marker
+                  id="kb-blocker-arrow"
+                  viewBox="0 0 10 10"
+                  refX="8"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
+                >
+                  <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="var(--kb-danger)" />
+                </marker>
+              </defs>
+              <path
+                v-for="edge in blockerPaths"
+                :key="edge.key"
+                :d="edge.d"
+                class="kb-timeline-blocker-path"
+                marker-end="url(#kb-blocker-arrow)"
+              >
+                <title>{{ edge.label }}</title>
+              </path>
+            </svg>
+
+            <!-- Item rows with draggable Gantt bars -->
+            <div
+              v-for="item in items"
+              :key="`bar-${item.id}`"
+              class="kb-timeline-track-row"
+              :class="{ 'is-done': item.statusCategory === 'completed' }"
+            >
+              <template v-if="itemBarSpan(item).scheduled">
                 <div
-                  class="kb-timeline-bar-progress"
-                  :style="{ width: `${progressPercent(item)}%` }"
-                />
+                  class="kb-timeline-bar"
+                  :class="{
+                    'is-dragging': dragState?.item.id === item.id,
+                    'is-done': item.statusCategory === 'completed',
+                    'is-short': itemBarSpan(item).width < 96,
+                  }"
+                  :data-testid="`timeline-bar-${item.key}`"
+                  :style="{
+                    left: `${itemBarSpan(item).left}px`,
+                    width: `${itemBarSpan(item).width}px`,
+                    '--bar-color': barColorFor(item),
+                  }"
+                  :title="`${item.key} ${item.title}\n${itemBarSpan(item).startIso} 至 ${itemBarSpan(item).endIso}`"
+                  @pointerdown="startDrag($event, item, 'move')"
+                >
+                  <div
+                    class="kb-timeline-bar-progress"
+                    :style="{ width: `${progressPercent(item)}%` }"
+                  />
+                  <span
+                    class="kb-timeline-handle kb-timeline-handle-left"
+                    title="拖拽调整开始日期"
+                    @pointerdown.stop="startDrag($event, item, 'resize-start')"
+                  />
+                  <span v-if="itemBarSpan(item).width >= 96" class="kb-timeline-bar-label">
+                    {{ item.title }}
+                  </span>
+                  <span
+                    class="kb-timeline-handle kb-timeline-handle-right"
+                    title="拖拽调整截止日期"
+                    @pointerdown.stop="startDrag($event, item, 'resize-end')"
+                  />
+                  <n-tag
+                    v-if="dragState?.item.id === item.id && dragState.moved"
+                    size="tiny"
+                    type="primary"
+                    class="kb-timeline-drag-tip"
+                  >
+                    {{ itemBarSpan(item).startIso }} 至 {{ itemBarSpan(item).endIso }}
+                  </n-tag>
+                </div>
                 <span
-                  class="kb-timeline-handle kb-timeline-handle-left"
-                  title="拖拽调整开始日期"
-                  @pointerdown.stop="startDrag($event, item, 'resize-start')"
-                />
-                <span v-if="itemBarSpan(item).width >= 96" class="kb-timeline-bar-label">
+                  v-if="itemBarSpan(item).width < 96"
+                  class="kb-timeline-bar-ext-label"
+                  :data-testid="`timeline-bar-ext-${item.key}`"
+                  :style="{ left: `${itemBarSpan(item).left + itemBarSpan(item).width + 8}px` }"
+                  :title="`${item.key} ${item.title}`"
+                  @click="emit('open', item)"
+                >
                   {{ item.title }}
                 </span>
-                <span
-                  class="kb-timeline-handle kb-timeline-handle-right"
-                  title="拖拽调整截止日期"
-                  @pointerdown.stop="startDrag($event, item, 'resize-end')"
-                />
-                <span
-                  v-if="dragState?.item.id === item.id && dragState.moved"
-                  class="kb-timeline-drag-tip"
+              </template>
+              <div v-else class="kb-timeline-unscheduled-row">
+                <n-button
+                  size="tiny"
+                  dashed
+                  class="kb-timeline-unscheduled-hint"
+                  :style="{ left: `${Math.max(16, todayOffsetPx + 12)}px` }"
+                  @click="quickScheduleItem(item)"
                 >
-                  {{ itemBarSpan(item).startIso }} → {{ itemBarSpan(item).endIso }}
-                </span>
+                  未排期 · 点击设为今日起 5 天
+                </n-button>
               </div>
-              <span
-                v-if="itemBarSpan(item).width < 96"
-                class="kb-timeline-bar-ext-label"
-                :data-testid="`timeline-bar-ext-${item.key}`"
-                :style="{ left: `${itemBarSpan(item).left + itemBarSpan(item).width + 8}px` }"
-                :title="`${item.key} ${item.title}`"
-                @click="emit('open', item)"
-              >
-                {{ item.title }}
-              </span>
-            </template>
-            <div v-else class="kb-timeline-unscheduled-row">
-              <span
-                class="kb-timeline-unscheduled-hint"
-                :style="{ left: `${Math.max(16, todayOffsetPx + 12)}px` }"
-                @click="quickScheduleItem(item)"
-              >
-                未排期 · 点击设为今日起 5 天
-              </span>
             </div>
           </div>
         </div>
-      </div>
+      </n-scrollbar>
     </div>
 
     <!-- Bottom-right floating toolbar (今天 / 缩放 / 全屏) -->
-    <div class="kb-timeline-float-controls" data-testid="timeline-float-controls">
-      <n-button size="tiny" secondary data-testid="timeline-btn-today" @click="scrollToToday(true)">
-        今天
-      </n-button>
-      <n-button-group size="tiny">
-        <n-button
-          secondary
-          :disabled="zoom === 'quarter'"
-          aria-label="缩小时间刻度"
-          @click="stepZoom(-1)"
-        >
-          −
+    <n-card
+      size="small"
+      class="kb-timeline-float-controls"
+      :content-style="{ padding: '4px 8px' }"
+      data-testid="timeline-float-controls"
+    >
+      <n-flex align="center" :size="6" :wrap="false">
+        <n-button size="tiny" secondary data-testid="timeline-btn-today" @click="scrollToToday(true)">
+          今天
         </n-button>
+        <n-button-group size="tiny">
+          <n-tooltip>
+            <template #trigger>
+              <n-button
+                secondary
+                :disabled="zoom === 'quarter'"
+                aria-label="缩小时间刻度"
+                @click="stepZoom(-1)"
+              >
+                <template #icon><KbIcon name="iconoven:minus" :size="16" /></template>
+              </n-button>
+            </template>
+            缩小时间刻度
+          </n-tooltip>
+          <n-tooltip>
+            <template #trigger>
+              <n-button
+                secondary
+                :disabled="zoom === 'week'"
+                aria-label="放大时间刻度"
+                @click="stepZoom(1)"
+              >
+                <template #icon><KbIcon name="iconoven:plus" :size="16" /></template>
+              </n-button>
+            </template>
+            放大时间刻度
+          </n-tooltip>
+        </n-button-group>
         <n-button
+          size="tiny"
           secondary
-          :disabled="zoom === 'week'"
-          aria-label="放大时间刻度"
-          @click="stepZoom(1)"
+          data-testid="timeline-btn-fullscreen"
+          @click="toggleFullscreen"
         >
-          +
+          <template #icon>
+            <KbIcon :name="fullscreen ? 'iconoven:minimize' : 'iconoven:maximize'" :size="16" />
+          </template>
+          {{ fullscreen ? "退出全屏" : "全屏" }}
         </n-button>
-      </n-button-group>
-      <n-button
-        size="tiny"
-        secondary
-        data-testid="timeline-btn-fullscreen"
-        @click="toggleFullscreen"
-      >
-        <template #icon>
-          <KbIcon :name="fullscreen ? 'iconoven:minimize' : 'iconoven:maximize'" :size="13" />
-        </template>
-        {{ fullscreen ? "退出全屏" : "全屏" }}
-      </n-button>
-    </div>
-  </div>
+      </n-flex>
+    </n-card>
+  </n-card>
 </template>

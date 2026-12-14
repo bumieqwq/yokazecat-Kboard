@@ -2,6 +2,7 @@
 import { computed, h, ref } from "vue";
 import { NButton, NSpace, NTag, type DataTableColumns } from "naive-ui";
 import type { GraphEdge, GraphNode } from "../../../api/types";
+import { useTablePagination } from "../../../composables/useTablePagination";
 
 const props = defineProps<{
   nodes: readonly GraphNode[];
@@ -14,6 +15,9 @@ const emit = defineEmits<{
   (event: "selectNode", node: GraphNode): void;
   (event: "deleteEdge", edge: GraphEdge): void;
 }>();
+
+const nodePagination = useTablePagination(15);
+const edgePagination = useTablePagination(15);
 
 const activeTab = ref<"nodes" | "edges">("nodes");
 
@@ -241,32 +245,42 @@ const edgeColumns: DataTableColumns<EdgeTableRow> = [
 
 <template>
   <div class="kb-graph-table-wrap" data-testid="graph-data-table">
-    <n-space justify="space-between" align="center" style="margin-bottom: 8px">
-      <n-text depth="3" style="font-size: 13px">
-        共 {{ rows.length }} 个节点、{{ edgeRows.length }} 条关联线（无障碍数据表视图）
-      </n-text>
-    </n-space>
-    <n-tabs v-model:value="activeTab" type="line" size="small">
-      <n-tab-pane name="nodes" :tab="`节点列表 (${rows.length})`">
-        <n-data-table
-          :columns="nodeColumns"
-          :data="rows"
-          :row-key="(r: NodeTableRow) => r.id"
-          :pagination="{ pageSize: 20 }"
-          size="small"
-        />
-      </n-tab-pane>
-      <n-tab-pane name="edges" :tab="`关系连线 (${edgeRows.length})`">
-        <div data-testid="graph-table-edges-pane">
+    <div class="kb-graph-table-inner">
+      <n-space justify="space-between" align="center" style="margin-bottom: 8px; flex: 0 0 auto">
+        <n-text depth="3" style="font-size: 13px">
+          共 {{ rows.length }} 个节点、{{ edgeRows.length }} 条关联线（无障碍数据表视图）
+        </n-text>
+      </n-space>
+      <n-tabs v-model:value="activeTab" type="line" size="small" class="kb-graph-table-tabs">
+        <n-tab-pane name="nodes" :tab="`节点列表 (${rows.length})`" class="kb-graph-table-pane">
           <n-data-table
-            :columns="edgeColumns"
-            :data="edgeRows"
-            :row-key="(r: EdgeTableRow) => r.id"
-            :pagination="{ pageSize: 20 }"
+            :columns="nodeColumns"
+            :data="rows"
+            :row-key="(r: NodeTableRow) => r.id"
+            :pagination="nodePagination"
+            :scroll-x="880"
+            flex-height
+            style="flex: 1 1 auto; min-height: 0"
+            :scrollbar-props="{ trigger: 'none' }"
             size="small"
           />
-        </div>
-      </n-tab-pane>
-    </n-tabs>
+        </n-tab-pane>
+        <n-tab-pane name="edges" :tab="`关系连线 (${edgeRows.length})`" class="kb-graph-table-pane">
+          <div data-testid="graph-table-edges-pane" style="flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column">
+            <n-data-table
+              :columns="edgeColumns"
+              :data="edgeRows"
+              :row-key="(r: EdgeTableRow) => r.id"
+              :pagination="edgePagination"
+              :scroll-x="820"
+              flex-height
+              style="flex: 1 1 auto; min-height: 0"
+              :scrollbar-props="{ trigger: 'none' }"
+              size="small"
+            />
+          </div>
+        </n-tab-pane>
+      </n-tabs>
+    </div>
   </div>
 </template>

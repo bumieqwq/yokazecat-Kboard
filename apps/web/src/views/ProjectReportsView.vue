@@ -60,7 +60,11 @@ const avgVelocityCount = computed(() =>
 const CHART_COLORS = ["#39C5BB", "#2D8CF0", "#F59E0B", "#EF4444", "#8B5CF6", "#10B981", "#64748B"];
 
 const velocityOptionBuilder = computed<(palette: ChartThemePalette) => EChartsCoreOption>(() => {
-  const rows = velocity.value;
+  const rows = [...velocity.value].sort((a, b) => {
+    const na = names.value[a.sprintId] ?? a.sprintId;
+    const nb = names.value[b.sprintId] ?? b.sprintId;
+    return na.localeCompare(nb, "zh-CN", { numeric: true });
+  });
   const usePoints = metric.value === "points";
   const unit = usePoints ? "点" : "条";
   const sprintNames = rows.map((r) => names.value[r.sprintId] ?? r.sprintId);
@@ -76,12 +80,18 @@ const velocityOptionBuilder = computed<(palette: ChartThemePalette) => EChartsCo
       textStyle: { color: palette.text, fontSize: 12 },
     },
     legend: { top: 0, right: 0, textStyle: { color: palette.muted, fontSize: 12 } },
-    grid: { left: 46, right: 16, top: 34, bottom: 28 },
+    grid: { left: 46, right: 16, top: 34, bottom: 32 },
     xAxis: {
       type: "category",
       data: sprintNames,
       axisLine: { lineStyle: { color: palette.grid } },
-      axisLabel: { color: palette.muted, fontSize: 11 },
+      axisLabel: {
+        color: palette.muted,
+        fontSize: 11,
+        interval: 0,
+        width: 96,
+        overflow: "truncate",
+      },
     },
     yAxis: {
       type: "value",
@@ -265,8 +275,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <n-layout-content class="kb-page-fluid">
-    <n-space vertical :size="16">
+  <KbPageShell>
+    <template #header>
       <n-page-header title="项目报表" subtitle="交付度量 · ECharts 可视化图表与数据表双视图">
         <template #extra>
           <n-flex align="center" :size="10" wrap>
@@ -290,7 +300,9 @@ onMounted(() => {
           </n-flex>
         </template>
       </n-page-header>
+    </template>
 
+    <n-space vertical :size="16">
       <n-alert v-if="error" type="error" :title="error">
         <n-button size="small" @click="load">重试</n-button>
       </n-alert>
@@ -405,5 +417,5 @@ onMounted(() => {
         </n-grid>
       </template>
     </n-space>
-  </n-layout-content>
+  </KbPageShell>
 </template>

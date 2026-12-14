@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref, watch } from "vue";
-import { NButton, NSelect, NTag, useMessage } from "naive-ui";
+import { NBadge, NButton, NFlex, NSelect, NTag, useMessage } from "naive-ui";
 import type { DataTableColumns } from "naive-ui";
 import { useRouter } from "vue-router";
 import { kbApi } from "../api";
 import type { InboxBug as InboxItem, InboxResponse, Project } from "../api/types";
 import { invalidateInboxSummary } from "../composables/useInboxSummary";
+import { useTablePagination } from "../composables/useTablePagination";
 import KbIcon from "../components/KbIcon.vue";
 import EmptyState from "../components/EmptyState.vue";
 
@@ -20,6 +21,7 @@ const state = ref<"open" | "overdue" | "all">("open");
 const severity = ref<string | null>(null);
 const projectId = ref<string | null>(null);
 const pendingRows = ref<Record<string, boolean>>({});
+const tablePagination = useTablePagination(15);
 let loadSeq = 0;
 
 const visibleItems = computed(() => items.value);
@@ -121,32 +123,35 @@ function open(item: InboxItem): void {
 }
 
 const columns: DataTableColumns<InboxItem> = [
-  { title: "项目", key: "projectName", width: 168, ellipsis: { tooltip: true } },
-  { title: "KEY", key: "key", width: 92, render: (item) => h("span", { class: "item-key" }, item.key) },
-  { title: "标题", key: "title", minWidth: 200, ellipsis: { tooltip: true } },
+  { title: "项目", key: "projectName", width: 148, ellipsis: { tooltip: true } },
+  { title: "KEY", key: "key", width: 82, render: (item) => h("span", { class: "item-key" }, item.key) },
+  { title: "标题", key: "title", minWidth: 180, ellipsis: { tooltip: true } },
   {
     title: "严重度",
     key: "severity",
-    width: 112,
+    width: 108,
     render: (item) =>
-      h("div", { style: "display:flex;align-items:center;gap:6px" }, [
-        h("span", {
-          style: `width:8px;height:8px;border-radius:50%;flex:0 0 8px;background:${item.severity === 1 ? "#E5484D" : item.severity === 2 ? "#E5A23B" : "#3B82F6"}`,
-        }),
-        h(NSelect, {
-          value: String(item.severity),
-          options: severityOptions,
-          size: "small",
-          consistentMenuWidth: false,
-          menuProps: { style: "min-width: 96px" },
-          disabled: Boolean(pendingRows.value[rowId(item)]),
-          "aria-label": `${item.key} 严重度`,
-          "data-testid": `inbox-severity-${item.key}`,
-          style: "width: 78px",
-          onClick: (event: MouseEvent) => event.stopPropagation(),
-          "onUpdate:value": (value: string) => { void setSeverity(item, value); },
-        }),
-      ]),
+      h(NFlex, { align: "center", size: 6, wrap: false }, {
+        default: () => [
+          h(NBadge, {
+            dot: true,
+            color: item.severity === 1 ? "#E5484D" : item.severity === 2 ? "#E5A23B" : "#3B82F6",
+          }),
+          h(NSelect, {
+            value: String(item.severity),
+            options: severityOptions,
+            size: "small",
+            consistentMenuWidth: false,
+            menuProps: { style: "min-width: 96px" },
+            disabled: Boolean(pendingRows.value[rowId(item)]),
+            "aria-label": `${item.key} 严重度`,
+            "data-testid": `inbox-severity-${item.key}`,
+            style: "width: 74px",
+            onClick: (event: MouseEvent) => event.stopPropagation(),
+            "onUpdate:value": (value: string) => { void setSeverity(item, value); },
+          }),
+        ],
+      }),
   },
   {
     title: "SLA 状态",
@@ -171,8 +176,8 @@ const columns: DataTableColumns<InboxItem> = [
         { default: () => stateLabel(item.state) },
       ),
   },
-  { title: "解决截止", key: "resolveDue", width: 162, render: (item) => dueDate(item.resolveDue) },
-  { title: "更新时间", key: "updatedAt", width: 162, render: (item) => dueDate(item.updatedAt) },
+  { title: "解决截止", key: "resolveDue", width: 132, ellipsis: { tooltip: true }, render: (item) => dueDate(item.resolveDue) },
+  { title: "更新时间", key: "updatedAt", width: 132, ellipsis: { tooltip: true }, render: (item) => dueDate(item.updatedAt) },
   {
     title: "分诊",
     key: "triage",
@@ -203,8 +208,8 @@ const rowProps = (item: InboxItem) => ({
 </script>
 
 <template>
-  <n-layout-content class="kb-page-fluid">
-    <n-space vertical :size="16">
+  <KbPageShell>
+    <template #header>
       <n-page-header aria-label="缺陷收件箱" title="缺陷收件箱" subtitle="集中查看并分诊各项目的缺陷">
         <template #extra>
           <n-tooltip>
@@ -217,7 +222,9 @@ const rowProps = (item: InboxItem) => ({
           </n-tooltip>
         </template>
       </n-page-header>
+    </template>
 
+    <n-space vertical :size="16">
       <n-card size="small">
         <n-space vertical :size="14">
           <n-tabs v-model:value="state" type="line" aria-label="缺陷状态">
@@ -267,8 +274,6 @@ const rowProps = (item: InboxItem) => ({
           <EmptyState
             v-else-if="!visibleItems.length && !error"
             description="当前筛选下没有缺陷"
-            :action-label="hasActiveFilters ? '清除筛选' : undefined"
-            @action="resetFilters"
           />
           <n-data-table
             v-else-if="visibleItems.length"
@@ -276,12 +281,14 @@ const rowProps = (item: InboxItem) => ({
             :columns="columns"
             :data="visibleItems"
             :loading="loading"
+            :pagination="tablePagination"
             :row-key="(item: InboxItem) => `${item.projectId}-${item.key}`"
             :row-props="rowProps"
-            :scroll-x="1028"
+            :scroll-x="920"
+            :scrollbar-props="{ trigger: 'none' }"
           />
         </n-space>
       </n-card>
     </n-space>
-  </n-layout-content>
+  </KbPageShell>
 </template>

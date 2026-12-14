@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import type { GraphEdge, GraphNode, ItemKind } from "../../../api/types";
 import { resolveNodeColor, type GraphColorBy } from "../graphEngine";
+import KbIcon from "../../../components/KbIcon.vue";
 
 export interface GraphHoverState {
   kind: "node" | "edge";
@@ -171,9 +172,14 @@ const cardStyle = computed(() => {
       </div>
       <div class="kb-holo-tooltip-title">{{ hover.node.name }}</div>
       <div class="kb-holo-tooltip-progress">
-        <div class="kb-holo-tooltip-progress-track">
-          <div class="kb-holo-tooltip-progress-fill" :style="{ width: `${projectProgressPct}%` }" />
-        </div>
+        <n-progress
+          type="line"
+          :percentage="projectProgressPct"
+          :height="4"
+          :color="accentColor"
+          :show-indicator="false"
+          style="flex: 1"
+        />
         <span class="kb-holo-tooltip-progress-pct">{{ projectProgressPct }}%</span>
       </div>
       <div class="kb-holo-tooltip-meta">
@@ -199,14 +205,14 @@ const cardStyle = computed(() => {
         <span>{{ KIND_LABELS[hover.node.kind] }}</span>
         <span>{{ PRIORITY_LABELS[hover.node.priority] ?? "常规" }}</span>
         <span v-if="hover.node.startDate || hover.node.dueDate">
-          排期：{{ hover.node.startDate ?? "—" }} → {{ hover.node.dueDate ?? "—" }}
+          排期：{{ hover.node.startDate ?? "—" }} 至 {{ hover.node.dueDate ?? "—" }}
         </span>
         <span v-if="hover.node.linkedDocCount">文档 {{ hover.node.linkedDocCount }}</span>
         <span v-if="hover.pinned" class="kb-holo-tooltip-pinned">坐标已固定</span>
       </div>
-      <div v-if="isBlockedItem" class="kb-holo-tooltip-alert">
+      <n-tag v-if="isBlockedItem" type="error" size="small" :bordered="false" class="kb-holo-tooltip-alert">
         当前存在未完成的前置阻塞
-      </div>
+      </n-tag>
     </template>
 
     <template v-else-if="hover.kind === 'node' && hover.node?.nodeType === 'doc'">
@@ -236,7 +242,7 @@ const cardStyle = computed(() => {
       </div>
       <div v-if="edgeEndpoints" class="kb-holo-tooltip-edge-flow">
         <span class="kb-holo-tooltip-edge-node">{{ edgeEndpoints.source }}</span>
-        <span class="kb-holo-tooltip-edge-arrow" aria-hidden="true">↓</span>
+        <KbIcon name="iconoven:chevron-down" :size="16" class="kb-holo-tooltip-edge-arrow" aria-hidden="true" />
         <span class="kb-holo-tooltip-edge-node">{{ edgeEndpoints.target }}</span>
       </div>
       <div v-if="hover.edge.note" class="kb-holo-tooltip-note">

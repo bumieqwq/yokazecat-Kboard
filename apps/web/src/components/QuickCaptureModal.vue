@@ -174,14 +174,18 @@ onBeforeUnmount(() => {
     preset="card"
     title="全局快速捕获（Alt+N）"
     class="create-dialog"
+    content-scrollable
+    style="max-height: 86vh"
+    :segmented="{ footer: 'soft' }"
     data-testid="quick-capture-modal"
     :mask-closable="!submitting"
     @update:show="$event ? (show = true) : close()"
   >
-    <n-space v-if="activeProjects.length === 0" vertical :size="12" align="center" style="padding: 12px 0">
-      <n-text depth="3">还没有活跃项目，请先创建一个项目。</n-text>
-      <n-button type="primary" size="small" @click="openProjectCreate">前往项目列表</n-button>
-    </n-space>
+    <n-empty v-if="activeProjects.length === 0" description="还没有活跃项目，请先创建一个项目" style="padding: 16px 0">
+      <template #extra>
+        <n-button type="primary" size="small" @click="openProjectCreate">前往项目列表</n-button>
+      </template>
+    </n-empty>
 
     <n-form v-else label-placement="top" @submit.prevent="submit">
       <n-form-item label="目标项目" required>
@@ -234,6 +238,7 @@ onBeforeUnmount(() => {
         <n-tree-select
           v-model:value="moduleId"
           clearable
+          :consistent-menu-width="false"
           placeholder="未归类"
           :options="moduleTreeOptions"
           :disabled="moduleTreeOptions.length === 0"
@@ -279,7 +284,9 @@ onBeforeUnmount(() => {
           @keydown.meta.enter.prevent="submit"
         />
       </n-form-item>
+    </n-form>
 
+    <template v-if="activeProjects.length > 0" #footer>
       <n-space justify="end" :size="10">
         <n-button :disabled="submitting" @click="close">取消</n-button>
         <n-button
@@ -292,6 +299,6 @@ onBeforeUnmount(() => {
           创建条目
         </n-button>
       </n-space>
-    </n-form>
+    </template>
   </n-modal>
 </template>

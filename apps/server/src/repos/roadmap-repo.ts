@@ -148,6 +148,8 @@ export class RoadmapRepo {
       const labelsByItem = this.loadLabelsByItem(database, itemIds);
       const subtasksByItem = this.loadSubtaskProgress(database, itemIds);
       const blockedByCount = this.loadBlockedCounts(database, itemIds);
+      const lastAgentByItem = this.loadAgentActors(database, itemIds);
+      const recurringByItem = this.loadRecurringRules(database, itemIds);
 
       const memberItems: RoadmapMemberItemDto[] = resolved.items.map((entry) => {
         const base = mapItem(entry.row);
@@ -158,6 +160,9 @@ export class RoadmapRepo {
           labels: labelsByItem.get(base.id) ?? [],
           ...(subtasks ? { subtaskProgress: subtasks } : {}),
           blockedByCount: blockedByCount.get(base.id) ?? 0,
+          modifiedByAgent: lastAgentByItem.has(base.id),
+          lastAgentActor: lastAgentByItem.get(base.id) ?? null,
+          recurringRuleId: recurringByItem.get(base.id) ?? null,
           inclusionSource: entry.source,
           position: entry.position,
           statusName: status?.name ?? base.statusId,
@@ -787,6 +792,49 @@ export class RoadmapRepo {
       } else {
         map.set(row.itemId, [label]);
       }
+    }
+    return map;
+  }
+
+  private loadAgentActors(
+    database: Database.Database,
+    itemIds: string[],
+  ): Map<string, string> {
+    const map = new Map<string, string>();
+    if (itemIds.length === 0) return map;
+    const placeholders = itemIds.map(() => "?").join(", ");
+    const rows = database
+      .prepare(
+        `SELECT item_id, actor_id
+         FROM agent_change_snapshots
+         WHERE item_id IN (${placeholders}) AND rolled_back_at IS NULL
+         ORDER BY created_at DESC, rowid DESC`,
+      )
+      .all(...itemIds) as Array<{ item_id: string; actor_id: string }>;
+    for (const row of rows) {
+      if (!map.has(row.item_id)) {
+        map.set(row.item_id, row.actor_id);
+      }
+    }
+    return map;
+  }
+
+  private loadRecurringRules(
+    database: Database.Database,
+    itemIds: string[],
+  ): Map<string, string> {
+    const map = new Map<string, string>();
+    if (itemIds.length === 0) return map;
+    const placeholders = itemIds.map(() => "?").join(", ");
+    const rows = database
+      .prepare(
+        `SELECT source_item_id, id
+         FROM recurring_rules
+         WHERE enabled = 1 AND source_item_id IN (${placeholders})`,
+      )
+      .all(...itemIds) as Array<{ source_item_id: string; id: string }>;
+    for (const row of rows) {
+      map.set(row.source_item_id, row.id);
     }
     return map;
   }

@@ -7,12 +7,14 @@ import { kbApi } from "../api";
 import type { McpTokenEntry as TokenEntry, McpTokenScope as Scope, Project } from "../api/types";
 import AgentChangesDrawer from "../components/AgentChangesDrawer.vue";
 import EmptyState from "../components/EmptyState.vue";
+import { useTablePagination } from "../composables/useTablePagination";
 import McpAuditPanel from "../components/McpAuditPanel.vue";
 import { renderOptionWithTooltip } from "../utils/selectHelpers";
 
 const router = useRouter();
 const message = useMessage();
 const activeTab = ref<"tokens" | "audit">("tokens");
+const tokenPagination = useTablePagination(15);
 const agentReviewOpen = ref(false);
 const reviewProjectId = ref<string | undefined>(undefined);
 const auditPanelRef = ref<InstanceType<typeof McpAuditPanel> | null>(null);
@@ -200,8 +202,8 @@ onMounted(() => { void load(); });
 </script>
 
 <template>
-  <n-layout-content class="kb-page-fluid">
-    <n-space vertical :size="16">
+  <KbPageShell>
+    <template #header>
       <n-page-header title="MCP 集成与审计" subtitle="管理 MCP 访问凭据、客户端接入配置与 Agent 工具调用审计流水。">
         <template #extra>
           <n-flex align="center" :size="10">
@@ -233,7 +235,9 @@ onMounted(() => { void load(); });
           </n-flex>
         </template>
       </n-page-header>
+    </template>
 
+    <n-space vertical :size="16">
       <n-alert v-if="loadError" type="error" :title="loadError">
         <n-button size="small" @click="load">重试</n-button>
       </n-alert>
@@ -262,6 +266,7 @@ onMounted(() => { void load(); });
                 :columns="tokenColumns"
                 :data="tokens"
                 :loading="loading"
+                :pagination="tokenPagination"
                 :row-key="(row: TokenEntry) => row.id"
                 :row-props="(row: TokenEntry) => ({ 'data-testid': `token-row-${row.name}` })"
                 :scroll-x="880"
@@ -285,23 +290,27 @@ onMounted(() => { void load(); });
                     </n-button>
                   </n-flex>
                   <n-text depth="3">在客户端 MCP 配置的 server 环境变量中设置 <code class="inline-code">MCP_TOKEN</code>，并运行本项目的 MCP stdio 入口：</n-text>
-                  <div class="code-block-shell">
-                    <n-code :code="stdioConfig" word-wrap data-testid="mcp-config-code" />
-                  </div>
+                  <n-card size="small" embedded>
+                    <n-scrollbar x-scrollable trigger="none">
+                      <n-code :code="stdioConfig" word-wrap data-testid="mcp-config-code" />
+                    </n-scrollbar>
+                  </n-card>
                 </n-space>
 
                 <n-space vertical :size="8">
                   <n-flex align="center" justify="space-between">
                     <n-text strong>HTTP（Streamable HTTP）</n-text>
                     <n-button size="tiny" secondary aria-label="复制 HTTP 请求头" @click="copySnippet('http', httpConfig)">
-                      <template #icon><KbIcon :name="copiedSnippet === 'http' ? 'iconoven:check' : 'iconoven:copy'" :size="14" /></template>
+                      <template #icon><KbIcon :name="copiedSnippet === 'http' ? 'iconoven:check' : 'iconoven:copy'" :size="16" /></template>
                       {{ copiedSnippet === "http" ? "已复制" : "复制" }}
                     </n-button>
                   </n-flex>
-                  <n-text depth="3">将 MCP endpoint 指向此服务的 <code class="inline-code">/mcp</code>，并在请求中携带 Bearer 令牌：</n-text>
-                  <div class="code-block-shell">
-                    <pre><code>{{ httpConfig }}</code></pre>
-                  </div>
+                  <n-text depth="3">将 MCP endpoint 指向此服务的 <n-text code>/mcp</n-text>，并在请求中携带 Bearer 令牌：</n-text>
+                  <n-card size="small" embedded>
+                    <n-scrollbar x-scrollable trigger="none">
+                      <n-code :code="httpConfig" word-wrap />
+                    </n-scrollbar>
+                  </n-card>
                 </n-space>
               </n-space>
             </n-card>
@@ -343,7 +352,9 @@ onMounted(() => { void load(); });
         <n-space vertical :size="12">
           <n-alert type="warning" title="令牌明文只显示一次">关闭此窗口后无法再次查看。请现在复制并安全保存。</n-alert>
           <n-text strong>{{ createdName }}</n-text>
-          <code data-testid="token-secret" class="token-secret">{{ createdSecret }}</code>
+          <n-card size="small" embedded>
+            <n-code :code="createdSecret" word-wrap data-testid="token-secret" />
+          </n-card>
           <n-space justify="end" :size="12">
             <n-button @click="closeSecret">已妥善保存，关闭</n-button>
             <n-button data-testid="token-copy-button" type="primary" aria-label="复制令牌" @click="copySecret">
@@ -371,5 +382,5 @@ onMounted(() => { void load(); });
         @open-item="(targetPid, key) => { agentReviewOpen = false; void router.push({ path: `/projects/${targetPid}/list`, query: { item: key } }); }"
       />
     </n-space>
-  </n-layout-content>
+  </KbPageShell>
 </template>

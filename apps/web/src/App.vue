@@ -2,6 +2,7 @@
   <n-config-provider
     :locale="zhCN"
     :date-locale="dateZhCN"
+    :hljs="plainHljs"
     :theme="isDark ? darkTheme : null"
     :theme-overrides="themeOverrides"
   >
@@ -16,6 +17,8 @@
               data-testid="app-sidebar"
               aria-label="应用侧栏"
               bordered
+              :native-scrollbar="false"
+              content-style="height: 100%"
               :width="240"
               :collapsed-width="64"
               show-trigger
@@ -33,13 +36,13 @@
               width="min(264px, 84vw)"
               data-testid="mobile-nav-drawer"
             >
-              <n-drawer-content body-content-style="padding: 0">
+              <n-drawer-content :native-scrollbar="false" body-content-style="padding: 0; height: 100%">
                 <AppSidebar :collapsed="false" />
               </n-drawer-content>
             </n-drawer>
             <n-layout class="app-content">
               <AppTopbar :is-mobile="isMobile" @open-mobile-nav="mobileNavOpen = true" />
-              <div class="app-main" :class="{ 'is-board': isBoardRoute, 'is-graph': isGraphRoute }">
+              <div class="app-main" :class="{ 'is-graph': isGraphRoute }">
                 <RouterView :key="String(route.params.pid ?? route.path)" />
               </div>
               <CommandPalette :project-id="effectiveProjectId" :in-project-route="Boolean(routeProjectId)" />
@@ -81,8 +84,19 @@ const effectiveProjectId = computed(() => {
     ? saved
     : "";
 });
-const isBoardRoute = computed(() => false);
 const isGraphRoute = computed(() => route.name === "workspace-graph");
+
+function escapeHtml(raw: string): string {
+  return raw.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+const plainHljs = {
+  highlight(code: string): { value: string } {
+    return { value: escapeHtml(code) };
+  },
+  getLanguage(): undefined {
+    return undefined;
+  },
+};
 
 watch(
   routeProjectId,
@@ -132,6 +146,11 @@ const themeOverrides = computed<GlobalThemeOverrides>(() => {
       primaryColorHover: "#4FD4CA",
       primaryColorPressed: "#2BA9A0",
       primaryColorSuppl: "#39C5BB",
+      scrollbarWidth: "6px",
+      scrollbarHeight: "6px",
+      scrollbarBorderRadius: "6px",
+      scrollbarColor: dark ? "rgba(255, 255, 255, 0.24)" : "rgba(15, 23, 42, 0.22)",
+      scrollbarColorHover: dark ? "rgba(255, 255, 255, 0.44)" : "rgba(15, 23, 42, 0.44)",
       ...(dark
         ? {
             bodyColor: "#0F1115",
@@ -193,7 +212,7 @@ const themeOverrides = computed<GlobalThemeOverrides>(() => {
       : {},
     Menu: dark
       ? {
-          itemHeight: "36px",
+          itemHeight: "32px",
           itemColorActive: "rgba(57, 197, 187, 0.16)",
           itemColorActiveHover: "rgba(57, 197, 187, 0.22)",
           itemTextColorActive: "#39C5BB",
@@ -203,7 +222,7 @@ const themeOverrides = computed<GlobalThemeOverrides>(() => {
           dividerColor: "rgba(255, 255, 255, 0.12)",
         }
       : {
-          itemHeight: "36px",
+          itemHeight: "32px",
           itemColorActive: "rgba(57, 197, 187, 0.14)",
           itemColorActiveHover: "rgba(57, 197, 187, 0.2)",
           itemTextColorActive: "#115E59",
@@ -211,6 +230,27 @@ const themeOverrides = computed<GlobalThemeOverrides>(() => {
           itemIconColorActive: "#39C5BB",
           itemIconColorActiveHover: "#2BA9A0",
           dividerColor: "#D8DEE9",
+        },
+    Scrollbar: dark
+      ? {
+          width: "6px",
+          height: "6px",
+          borderRadius: "6px",
+          color: "rgba(255, 255, 255, 0.24)",
+          colorHover: "rgba(255, 255, 255, 0.44)",
+          railColor: "transparent",
+          railInsetVerticalRight: "2px 3px 2px auto",
+          railInsetHorizontalBottom: "auto 2px 3px 2px",
+        }
+      : {
+          width: "6px",
+          height: "6px",
+          borderRadius: "6px",
+          color: "rgba(15, 23, 42, 0.22)",
+          colorHover: "rgba(15, 23, 42, 0.44)",
+          railColor: "transparent",
+          railInsetVerticalRight: "2px 3px 2px auto",
+          railInsetHorizontalBottom: "auto 2px 3px 2px",
         },
     Tabs: dark
       ? {}

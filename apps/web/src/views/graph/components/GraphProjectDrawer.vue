@@ -61,28 +61,34 @@ function handleAddLink(): void {
 <template>
   <n-space vertical :size="16" data-testid="graph-project-panel">
     <n-space align="center" :size="8">
-      <n-tag size="small" :bordered="false" :color="{ color: project.color, textColor: '#ffffff' }">
-        {{ project.keyPrefix }}
+      <n-tag size="small" :bordered="false">
+        <n-flex align="center" :size="5" :wrap="false">
+          <n-badge dot :color="project.color" />
+          <span>{{ project.keyPrefix }}</span>
+        </n-flex>
       </n-tag>
       <n-tag size="small" :type="project.archived ? 'default' : 'success'">
         {{ project.archived ? "已归档" : "活跃项目" }}
       </n-tag>
     </n-space>
 
-    <div class="kb-graph-project-stats">
-      <div class="kb-graph-stat-box">
-        <n-text depth="3" style="font-size: 12px">当前展示条目</n-text>
-        <n-text strong style="font-size: 18px">{{ project.itemCount }}</n-text>
-      </div>
-      <div class="kb-graph-stat-box">
-        <n-text depth="3" style="font-size: 12px">未完成</n-text>
-        <n-text strong style="font-size: 18px">{{ project.openCount }}</n-text>
-      </div>
-      <div class="kb-graph-stat-box">
-        <n-text depth="3" style="font-size: 12px">已完成</n-text>
-        <n-text strong style="font-size: 18px">{{ project.completedCount }}</n-text>
-      </div>
-    </div>
+    <n-grid :cols="3" :x-gap="8">
+      <n-grid-item>
+        <n-card size="small" embedded :content-style="{ padding: '8px 10px' }">
+          <n-statistic label="当前展示" :value="project.itemCount" tabular-nums />
+        </n-card>
+      </n-grid-item>
+      <n-grid-item>
+        <n-card size="small" embedded :content-style="{ padding: '8px 10px' }">
+          <n-statistic label="未完成" :value="project.openCount" tabular-nums />
+        </n-card>
+      </n-grid-item>
+      <n-grid-item>
+        <n-card size="small" embedded :content-style="{ padding: '8px 10px' }">
+          <n-statistic label="已完成" :value="project.completedCount" tabular-nums />
+        </n-card>
+      </n-grid-item>
+    </n-grid>
 
     <n-text v-if="project.archivedItemCount > 0" depth="3" style="font-size: 12px">
       该项目另有 {{ project.archivedItemCount }} 条已归档条目（可在工具栏开启「显示已归档」查看）。

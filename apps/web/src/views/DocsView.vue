@@ -12,6 +12,7 @@ import type {
   ProjectModule,
 } from "../api/types";
 import { useRealtime } from "../composables/useRealtime";
+import { useSplitSize } from "../composables/useSplitSize";
 import { buildModuleTreeOptions } from "../utils/moduleTree";
 import EmptyState from "../components/EmptyState.vue";
 import ItemDrawer from "../components/ItemDrawer.vue";
@@ -22,6 +23,7 @@ const router = useRouter();
 const message = useMessage();
 
 const pid = computed(() => String(route.params.pid));
+const docsSplitSize = useSplitSize("kb.split.docs", 0.25, 0.16, 0.4);
 
 const CATEGORY_OPTIONS: Array<{
   label: string;
@@ -435,7 +437,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <n-layout-content
+  <div
     class="list-page kb-page-fluid is-wide is-fill"
     data-testid="docs-page"
   >
@@ -464,9 +466,21 @@ onBeforeUnmount(() => {
         <n-button size="small" @click="loadDocs()">重试</n-button>
       </n-alert>
 
-      <div class="kb-docs-workspace" data-testid="docs-workspace">
-        <aside class="kb-docs-sidebar">
-          <n-card size="small" :content-style="{ padding: '12px' }">
+      <n-split
+        direction="horizontal"
+        v-model:size="docsSplitSize"
+        :min="0.16"
+        :max="0.4"
+        class="kb-workbench-split"
+        data-testid="docs-workspace"
+      >
+        <template #1>
+          <aside class="kb-split-pane kb-split-pane-left kb-docs-sidebar">
+            <n-card
+              size="small"
+              class="kb-docs-sidebar-card"
+              :content-style="{ padding: '12px', display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }"
+            >
             <n-space vertical :size="10">
               <n-input
                 v-model:value="filterQ"
@@ -506,6 +520,7 @@ onBeforeUnmount(() => {
                 v-model:value="filterModuleId"
                 size="small"
                 clearable
+                :consistent-menu-width="false"
                 placeholder="按所属模块筛选"
                 :options="moduleFilterOptions"
                 data-testid="docs-module-filter"
@@ -528,41 +543,52 @@ onBeforeUnmount(() => {
 
             <n-skeleton v-if="loadingList && !docs.length" text :repeat="4" style="margin-top: 12px" />
 
-            <div v-else-if="docs.length > 0" class="kb-docs-list" data-testid="docs-list">
-              <button
-                v-for="entry in docs"
-                :key="entry.id"
-                type="button"
-                class="kb-docs-list-item"
-                :class="{
-                  'is-active': activeDoc?.id === entry.id,
-                  'is-archived': Boolean(entry.archivedAt),
-                }"
-                :data-testid="`doc-list-item-${entry.id}`"
-                @click="openDoc(entry.id)"
-              >
-                <n-flex align="center" justify="space-between" :size="6" :wrap="false">
-                  <span class="kb-docs-item-title">{{ entry.title }}</span>
-                  <n-tag v-if="entry.pinned" size="tiny" type="primary" :bordered="false">置顶</n-tag>
-                </n-flex>
-                <div v-if="entry.excerpt" class="kb-docs-item-excerpt">{{ entry.excerpt }}</div>
-                <n-flex align="center" justify="space-between" :size="6" wrap>
-                  <n-flex align="center" :size="4" wrap>
-                    <n-tag size="tiny" :type="categoryTagType(entry.category)" :bordered="false">
-                      {{ CATEGORY_SHORT[entry.category] }}
-                    </n-tag>
-                    <n-tag v-if="entry.moduleName" size="tiny" :bordered="false">
-                      {{ entry.moduleName }}
-                    </n-tag>
-                    <n-tag v-if="entry.archivedAt" size="tiny" type="error" :bordered="false">已归档</n-tag>
-                  </n-flex>
-                  <n-text depth="3" style="font-size: 11px">
-                    <template v-if="entry.linkedItemCount > 0">关联 {{ entry.linkedItemCount }} · </template>
-                    {{ formatTime(entry.updatedAt) }}
-                  </n-text>
-                </n-flex>
-              </button>
-            </div>
+            <n-scrollbar v-else-if="docs.length > 0" class="kb-docs-list" data-testid="docs-list">
+              <n-list hoverable clickable bordered size="small">
+                <n-list-item
+                  v-for="entry in docs"
+                  :key="entry.id"
+                  class="kb-docs-list-item"
+                  :class="{
+                    'is-active': activeDoc?.id === entry.id,
+                    'is-archived': Boolean(entry.archivedAt),
+                  }"
+                  :data-testid="`doc-list-item-${entry.id}`"
+                  @click="openDoc(entry.id)"
+                >
+                  <n-thing content-style="margin-top: 4px">
+                    <template #header>
+                      <n-ellipsis :line-clamp="1">{{ entry.title }}</n-ellipsis>
+                    </template>
+                    <template #header-extra>
+                      <n-tag v-if="entry.pinned" size="tiny" type="primary" :bordered="false">置顶</n-tag>
+                    </template>
+                    <template v-if="entry.excerpt" #description>
+                      <n-ellipsis :line-clamp="2" :tooltip="false">
+                        <n-text depth="3" style="font-size: 12px">{{ entry.excerpt }}</n-text>
+                      </n-ellipsis>
+                    </template>
+                    <template #footer>
+                      <n-flex align="center" justify="space-between" :size="6" wrap>
+                        <n-flex align="center" :size="4" wrap>
+                          <n-tag size="tiny" :type="categoryTagType(entry.category)" :bordered="false">
+                            {{ CATEGORY_SHORT[entry.category] }}
+                          </n-tag>
+                          <n-tag v-if="entry.moduleName" size="tiny" :bordered="false">
+                            {{ entry.moduleName }}
+                          </n-tag>
+                          <n-tag v-if="entry.archivedAt" size="tiny" type="error" :bordered="false">已归档</n-tag>
+                        </n-flex>
+                        <n-text depth="3" style="font-size: 11px">
+                          <template v-if="entry.linkedItemCount > 0">关联 {{ entry.linkedItemCount }} · </template>
+                          {{ formatTime(entry.updatedAt) }}
+                        </n-text>
+                      </n-flex>
+                    </template>
+                  </n-thing>
+                </n-list-item>
+              </n-list>
+            </n-scrollbar>
 
             <div v-else style="padding: 18px 0">
               <EmptyState
@@ -573,16 +599,23 @@ onBeforeUnmount(() => {
               />
             </div>
           </n-card>
-        </aside>
+          </aside>
+        </template>
 
-        <section class="kb-docs-editor-shell">
-          <n-card v-if="loadingDoc && !activeDoc" size="small">
-            <n-skeleton text :repeat="8" />
-          </n-card>
+        <template #2>
+          <section class="kb-split-pane kb-split-pane-right kb-docs-editor-shell">
+            <n-card v-if="loadingDoc && !activeDoc" size="small" class="kb-docs-detail-card">
+              <n-skeleton text :repeat="8" />
+            </n-card>
 
-          <n-card v-else-if="activeDoc" size="small" data-testid="doc-detail-card">
-            <n-space vertical :size="12">
-              <n-flex align="center" :size="8" :wrap="false">
+            <n-card
+              v-else-if="activeDoc"
+              size="small"
+              class="kb-docs-detail-card"
+              :content-style="{ padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px', flex: '1 1 auto', minHeight: 0, overflow: 'hidden' }"
+              data-testid="doc-detail-card"
+            >
+              <n-flex align="center" :size="8" :wrap="false" style="flex: 0 0 auto">
                 <n-input
                   v-model:value="editTitle"
                   size="large"
@@ -626,6 +659,7 @@ onBeforeUnmount(() => {
                     v-model:value="editModuleId"
                     size="small"
                     clearable
+                    :consistent-menu-width="false"
                     placeholder="归属功能模块"
                     :options="moduleAssignOptions"
                     style="width: 176px"
@@ -675,6 +709,7 @@ onBeforeUnmount(() => {
                 :candidate-items="candidateItems"
                 :min-rows="14"
                 :default-mode="isNarrowViewport ? 'edit' : 'split'"
+                fill-height
                 test-id="doc-body-editor"
                 placeholder="使用 Markdown 编写架构决策（ADR）、规范或复盘笔记；输入 #KEY 关联任务，Ctrl+V 自动上传粘贴图片，Ctrl+S 保存"
                 @submit="saveDoc"
@@ -684,6 +719,7 @@ onBeforeUnmount(() => {
               <n-card
                 v-if="activeDoc.linkedItems.length > 0"
                 size="small"
+                class="kb-docs-linked-card"
                 data-testid="doc-linked-items"
               >
                 <template #header>
@@ -692,31 +728,34 @@ onBeforeUnmount(() => {
                     <span>本文档关联的工作项（{{ activeDoc.linkedItems.length }}）</span>
                   </n-flex>
                 </template>
-                <n-flex :size="6" wrap>
+                <n-flex :size="6" wrap style="min-width: 0">
                   <n-button
                     v-for="itemRef in activeDoc.linkedItems"
                     :key="itemRef.id"
                     size="tiny"
                     secondary
+                    style="max-width: 100%"
                     :data-testid="`doc-linked-item-${itemRef.key}`"
                     @click="openLinkedItem(itemRef.key)"
                   >
-                    #{{ itemRef.key }} · {{ itemRef.title }}（{{ itemRef.statusName }}）
+                    <n-ellipsis :line-clamp="1" tooltip style="max-width: min(360px, 60vw)">
+                      #{{ itemRef.key }} · {{ itemRef.title }}（{{ itemRef.statusName }}）
+                    </n-ellipsis>
                   </n-button>
                 </n-flex>
               </n-card>
-            </n-space>
-          </n-card>
+            </n-card>
 
-          <n-card v-else size="small">
-            <EmptyState
-              description="选择左侧一篇文档开始阅读，或新建架构决策（ADR）与项目笔记"
-              action-label="新建 ADR 架构决策"
-              @action="openCreateModal('adr')"
-            />
-          </n-card>
-        </section>
-      </div>
+            <n-card v-else size="small" class="kb-docs-detail-card">
+              <EmptyState
+                description="选择左侧一篇文档开始阅读，或新建架构决策（ADR）与项目笔记"
+                action-label="新建 ADR 架构决策"
+                @action="openCreateModal('adr')"
+              />
+            </n-card>
+          </section>
+        </template>
+      </n-split>
     </div>
 
     <n-modal
@@ -749,6 +788,7 @@ onBeforeUnmount(() => {
           <n-tree-select
             v-model:value="createModuleId"
             clearable
+            :consistent-menu-width="false"
             placeholder="不归属具体模块"
             :options="moduleAssignOptions"
             data-testid="doc-create-module"
@@ -782,5 +822,5 @@ onBeforeUnmount(() => {
       @changed="loadDocs(true)"
       @navigate="openLinkedItem"
     />
-  </n-layout-content>
+  </div>
 </template>

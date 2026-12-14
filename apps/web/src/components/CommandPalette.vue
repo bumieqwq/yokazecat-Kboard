@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { kbApi } from "../api";
 import type { WorkspaceSearchItem } from "../api/types";
@@ -151,6 +151,14 @@ function onShortcutEscape(): void {
   if (show.value) close();
 }
 
+const resultsHostRef = ref<HTMLElement | null>(null);
+watch(active, () => {
+  void nextTick(() => {
+    const el = resultsHostRef.value?.querySelector<HTMLElement>(".n-list-item.active");
+    el?.scrollIntoView({ block: "nearest" });
+  });
+});
+
 function onKey(event: KeyboardEvent): void {
   if (!show.value) return;
   if (event.key === "Escape") {
@@ -231,57 +239,61 @@ onBeforeUnmount(() => {
       </n-input>
     </n-space>
 
-    <div data-testid="command-palette" class="command-results">
-      <template v-if="inSearchMode">
-        <n-skeleton v-if="searching" text :repeat="3" />
-        <n-alert v-else-if="searchError" type="error" :title="searchError" />
-        <n-list v-else-if="results.length" hoverable clickable>
+    <div ref="resultsHostRef" data-testid="command-palette" style="margin-top: 12px">
+      <n-scrollbar style="max-height: 400px">
+        <template v-if="inSearchMode">
+          <n-skeleton v-if="searching" text :repeat="3" />
+          <n-alert v-else-if="searchError" type="error" :title="searchError" />
+          <n-list v-else-if="results.length" hoverable clickable class="command-results">
+            <n-list-item
+              v-for="(item, index) in results"
+              :key="`${item.projectId}-${item.key}`"
+              :data-testid="`command-item-${item.key}`"
+              :class="{ active: active === index }"
+              @mouseenter="active = index"
+              @click="open(item)"
+            >
+              <n-flex align="center" :size="8" :wrap="false" style="width: 100%; min-width: 0">
+                <n-tag size="tiny" :bordered="false" style="flex-shrink: 0">
+                  <n-flex align="center" :size="5" :wrap="false">
+                    <n-badge dot :color="item.projectColor" />
+                    <span>{{ item.projectName }}</span>
+                  </n-flex>
+                </n-tag>
+                <span class="command-key">{{ item.key }}</span>
+                <n-ellipsis :line-clamp="1" :tooltip="{ placement: 'right' }" style="flex: 1; min-width: 0">{{ item.title }}</n-ellipsis>
+              </n-flex>
+            </n-list-item>
+          </n-list>
+          <EmptyState v-else description="没有匹配的跨项目条目" action-label="清空搜索" size="small" @action="query = ''" />
+        </template>
+
+        <n-text v-else-if="trimmedQuery.length === 1" depth="3" style="display: block; padding: 16px 8px">
+          请至少输入 2 个字符开始跨项目搜索条目
+        </n-text>
+
+        <n-list v-else hoverable clickable class="command-results">
           <n-list-item
-            v-for="(item, index) in results"
-            :key="`${item.projectId}-${item.key}`"
-            :data-testid="`command-item-${item.key}`"
+            v-for="(action, index) in quickActions"
+            :key="action.label"
             :class="{ active: active === index }"
             @mouseenter="active = index"
-            @click="open(item)"
+            @click="runAction(index)"
           >
-            <n-flex align="center" :size="8" :wrap="false" style="width: 100%; min-width: 0">
-              <n-tag size="tiny" :bordered="false" style="flex-shrink: 0">
-                <n-flex align="center" :size="5" :wrap="false">
-                  <span class="kb-project-dot" :style="{ backgroundColor: item.projectColor }" />
-                  <span>{{ item.projectName }}</span>
-                </n-flex>
-              </n-tag>
-              <span class="command-key">{{ item.key }}</span>
-              <n-ellipsis :line-clamp="1" style="flex: 1; min-width: 0">{{ item.title }}</n-ellipsis>
+            <n-flex align="center" :size="10">
+              <KbIcon :name="action.icon" :size="16" />
+              <span>{{ action.label }}</span>
             </n-flex>
           </n-list-item>
         </n-list>
-        <EmptyState v-else description="没有匹配的跨项目条目" size="small" />
-      </template>
-
-      <n-text v-else-if="trimmedQuery.length === 1" depth="3" style="display: block; padding: 16px 8px">
-        请至少输入 2 个字符开始跨项目搜索条目
-      </n-text>
-
-      <n-list v-else hoverable clickable>
-        <n-list-item
-          v-for="(action, index) in quickActions"
-          :key="action.label"
-          :class="{ active: active === index }"
-          @mouseenter="active = index"
-          @click="runAction(index)"
-        >
-          <n-flex align="center" :size="10">
-            <KbIcon :name="action.icon" :size="16" />
-            <span>{{ action.label }}</span>
-          </n-flex>
-        </n-list-item>
-      </n-list>
+      </n-scrollbar>
     </div>
 
-    <n-flex justify="space-between" align="center" class="command-footer">
-      <span>↑↓ 选择 · Enter 确认 · Esc 关闭</span>
-      <span v-if="inSearchMode && !searching">共 {{ results.length }} 条匹配</span>
-    </n-flex>
+    <template #footer>
+      <n-flex justify="space-between" align="center" style="font-size: 12px">
+        <n-text depth="3">上下键选择 · Enter 确认 · Esc 关闭</n-text>
+        <n-text v-if="inSearchMode && !searching" depth="3">共 {{ results.length }} 条匹配</n-text>
+      </n-flex>
+    </template>
   </n-modal>
 </template>

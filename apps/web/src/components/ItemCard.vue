@@ -16,6 +16,7 @@ const props = defineProps<{
   statusOptions?: Array<{ id: string; name: string }> | undefined;
   selectMode?: boolean | undefined;
   selected?: boolean | undefined;
+  archiveLabel?: string | undefined;
 }>();
 const emit = defineEmits<{
   (event: "open", item: Item): void;
@@ -76,7 +77,7 @@ const quickMenuOptions = computed<DropdownOption[]>(() => {
     },
     { label: "复制编号", key: "copy" },
     { type: "divider", key: "div-archive" },
-    { label: "归档到回收站", key: "archive" },
+    { label: props.archiveLabel || "归档到回收站", key: "archive" },
   );
   return options;
 });
@@ -145,18 +146,23 @@ function labelColor(color: string): { color: string; borderColor: string; textCo
             placement="bottom-end"
             @select="handleMenuSelect"
           >
-            <n-button
-              quaternary
-              circle
-              size="tiny"
-              class="item-card-menu-btn"
-              :data-testid="`card-menu-${item.key}`"
-              aria-label="卡片快捷操作"
-              @click.stop
-              @keydown.stop
-            >
-              <template #icon><KbIcon name="iconoven:more-horizontal" :size="16" /></template>
-            </n-button>
+            <n-tooltip>
+              <template #trigger>
+                <n-button
+                  quaternary
+                  circle
+                  size="tiny"
+                  class="item-card-menu-btn"
+                  :data-testid="`card-menu-${item.key}`"
+                  aria-label="卡片快捷操作"
+                  @click.stop
+                  @keydown.stop
+                >
+                  <template #icon><KbIcon name="iconoven:more-horizontal" :size="16" /></template>
+                </n-button>
+              </template>
+              快捷操作
+            </n-tooltip>
           </n-dropdown>
         </n-flex>
       </n-flex>

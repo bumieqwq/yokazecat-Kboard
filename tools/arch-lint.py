@@ -13,6 +13,11 @@
   9. packages/shared 与 packages/api-client 禁止依赖运行框架（fastify/vue/naive-ui/better-sqlite3）
   10. 非测试源码禁止使用显式 any（: any / as any / <any>）
   11. Vue 组件禁止使用 <style scoped>
+  12. 前端 CSS 禁止使用原生滚动条（overflow / overflow-x / overflow-y: auto | scroll），统一使用 Naive UI <n-scrollbar>
+  13. Vue 模板禁止手写原生 <button>，统一使用 Naive UI <n-button>
+  14. <n-drawer-content> 与 <n-layout-sider> 必须显式配置 :native-scrollbar="false"
+  15. 前端 CSS/Vue 引用的 var(--kb-*) 变量必须有定义，禁止引用未定义变量
+  16. 前端 CSS 禁止误写 .n-card__content（Naive UI NCard 真实类名为 .n-card-content）
 
 用法：
   python tools/arch-lint.py
@@ -38,6 +43,11 @@ ANY_RE = re.compile(r"\b(?:as\s+any\b|<any>)|:\s*any\b")
 FETCH_RE = re.compile(r"\bfetch\s*\(")
 RAW_API_PATH_RE = re.compile(r"""["'`]/api/v1/""")
 SCOPED_STYLE_RE = re.compile(r"<style\b[^>]*\bscoped\b", re.IGNORECASE)
+NATIVE_OVERFLOW_RE = re.compile(r"\boverflow(?:-[xy])?\s*:\s*(?:auto|scroll)\b", re.IGNORECASE)
+RAW_BUTTON_RE = re.compile(r"<button\b", re.IGNORECASE)
+SCROLLBAR_COMP_TAG_RE = re.compile(r"<(n-drawer-content|n-layout-sider)\b([^>]*)>", re.IGNORECASE | re.DOTALL)
+KB_VAR_REF_RE = re.compile(r"var\(\s*(--kb-[a-z0-9-]+)")
+KB_VAR_DEF_RE = re.compile(r"(--kb-[a-z0-9-]+)\s*:")
 
 
 def is_test_file(path: Path) -> bool:
@@ -137,11 +147,59 @@ def check_web_rules(errors: list[str]) -> int:
                 if RAW_API_PATH_RE.search(line):
                     errors.append(f"{rel(p)}:{lineno}: 前端禁止手写 /api/v1/ 裸路径，请通过 @kboard/api-client 调用")
 
-        if p.suffix == ".vue" and SCOPED_STYLE_RE.search(text):
-            errors.append(f"{rel(p)}: 禁止在 Vue 组件中使用 <style scoped>")
+        if p.suffix == ".vue":
+            if SCOPED_STYLE_RE.search(text):
+                errors.append(f"{rel(p)}: 禁止在 Vue 组件中使用 <style scoped>")
+            for lineno, line in enumerate(text.splitlines(), 1):
+                if RAW_BUTTON_RE.search(line):
+                    errors.append(f"{rel(p)}:{lineno}: 禁止手写原生 <button>，请使用 Naive UI <n-button>")
+            for match in SCROLLBAR_COMP_TAG_RE.finditer(text):
+                tag_name, attrs = match.group(1), match.group(2)
+                if "native-scrollbar" not in attrs:
+                    lineno = text.count("\n", 0, match.start()) + 1
+                    errors.append(f"{rel(p)}:{lineno}: <{tag_name}> 必须显式配置 :native-scrollbar=\"false\"")
 
         check_any(p, text, errors)
     return count
+
+
+def check_web_css_and_tokens(errors: list[str]) -> int:
+    css_files = list(iter_source_files(WEB_SRC, (".css",)))
+    defined_vars: set[str] = set()
+    for p in list(iter_source_files(WEB_SRC, (".css", ".vue", ".ts"))):
+        text = p.read_text(encoding="utf-8")
+        for m in KB_VAR_DEF_RE.finditer(text):
+            defined_vars.add(m.group(1))
+        for m in re.finditer(r"""["'](--kb-[a-z0-9-]+)["']\s*:""", text):
+            defined_vars.add(m.group(1))
+
+    for p in css_files:
+        text = p.read_text(encoding="utf-8")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if "arch-lint-allow: native-scroll" in line:
+                continue
+            if NATIVE_OVERFLOW_RE.search(line):
+                errors.append(
+                    f"{rel(p)}:{lineno}: 禁止在 CSS 中使用原生滚动条 ({line.strip()[:80]})，请改用 Naive UI <n-scrollbar>"
+                )
+            if ".n-card__content" in line:
+                errors.append(
+                    f"{rel(p)}:{lineno}: 禁止误写 .n-card__content，Naive UI NCard 真实类名为 .n-card-content"
+                )
+            for m in KB_VAR_REF_RE.finditer(line):
+                var_name = m.group(1)
+                if var_name not in defined_vars:
+                    errors.append(f"{rel(p)}:{lineno}: 引用了未定义的 CSS 变量 {var_name}")
+
+    for p in iter_source_files(WEB_SRC, (".vue",)):
+        text = p.read_text(encoding="utf-8")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            for m in KB_VAR_REF_RE.finditer(line):
+                var_name = m.group(1)
+                if var_name not in defined_vars:
+                    errors.append(f"{rel(p)}:{lineno}: 引用了未定义的 CSS 变量 {var_name}")
+
+    return len(css_files)
 
 
 def check_pure_package_rules(base: Path, pkg_name: str, errors: list[str]) -> int:
@@ -171,6 +229,7 @@ def main() -> int:
     errors: list[str] = []
     server_count = check_server_layering(errors)
     web_count = check_web_rules(errors)
+    css_count = check_web_css_and_tokens(errors)
     shared_count = check_pure_package_rules(SHARED_SRC, "packages/shared", errors)
     api_client_count = check_pure_package_rules(API_CLIENT_SRC, "packages/api-client", errors)
 
@@ -180,10 +239,10 @@ def main() -> int:
             print("  -", item)
         return 1
 
-    total = server_count + web_count + shared_count + api_client_count
+    total = server_count + web_count + css_count + shared_count + api_client_count
     print(
         f"架构校验通过：扫描 {total} 个源码文件"
-        f"（server {server_count} / web {web_count} / shared {shared_count} / api-client {api_client_count}），0 违规。"
+        f"（server {server_count} / web {web_count} / css {css_count} / shared {shared_count} / api-client {api_client_count}），0 违规。"
     )
     return 0
 
