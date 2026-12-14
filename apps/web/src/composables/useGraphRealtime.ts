@@ -1,6 +1,6 @@
 import { onBeforeUnmount, ref } from "vue";
 import { createRealtimeConnection, resolveWebSocketUrl } from "@kboard/api-client";
-import { kbApi } from "../api";
+import { IS_DEMO_MODE, kbApi } from "../api";
 
 function isGraphRelevantEvent(payload: unknown): boolean {
   if (typeof payload !== "object" || payload === null || !("kind" in payload)) return false;
@@ -18,8 +18,11 @@ function isGraphRelevantEvent(payload: unknown): boolean {
 
 /** 订阅工作区通配频道 *，收到任意项目/任务变更后以 400ms 防抖静默刷新星图。 */
 export function useGraphRealtime(onSilentRefresh: () => Promise<void>) {
-  const connected = ref(false);
+  const connected = ref(IS_DEMO_MODE);
   const justSynced = ref(false);
+  if (IS_DEMO_MODE) {
+    return { connected, justSynced };
+  }
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let badgeTimer: ReturnType<typeof setTimeout> | null = null;
 

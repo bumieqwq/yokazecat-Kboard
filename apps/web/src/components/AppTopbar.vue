@@ -6,6 +6,7 @@ import { useTheme } from "../composables/useTheme";
 import { useTopbar } from "../composables/useTopbar";
 import { useInboxSummary } from "../composables/useInboxSummary";
 import { useNotifications } from "../composables/useNotifications";
+import { IS_DEMO_MODE } from "../api";
 import { webModules } from "../modules";
 
 const props = defineProps<{ isMobile?: boolean }>();
@@ -55,6 +56,15 @@ const themeIcon = computed<`${string}:${string}`>(() =>
   mode.value === "system" ? "iconoven:contrast" : mode.value === "dark" ? "iconoven:moon" : "iconoven:sun",
 );
 
+function resetDemoData(): void {
+  try {
+    window.localStorage.removeItem("kb.demo.state.v1");
+  } catch {
+    // ignore
+  }
+  window.location.reload();
+}
+
 function openCommandPalette(): void {
   window.dispatchEvent(new CustomEvent("kb:shortcut:command"));
 }
@@ -96,7 +106,25 @@ function openNotifications(): void {
           </n-breadcrumb-item>
         </n-breadcrumb>
         <n-tag
-          v-if="realtime.active && !props.isMobile"
+          v-if="IS_DEMO_MODE && !props.isMobile"
+          data-testid="demo-mode-badge"
+          size="small"
+          round
+          :bordered="false"
+          type="info"
+        >
+          在线演示 · 数据存于本地浏览器
+        </n-tag>
+        <n-popconfirm v-if="IS_DEMO_MODE" positive-text="确认重置" negative-text="取消" @positive-click="resetDemoData">
+          <template #trigger>
+            <n-button quaternary size="tiny" data-testid="demo-reset-button" aria-label="重置演示数据">
+              重置示例
+            </n-button>
+          </template>
+          确认恢复为初始示例数据？当前浏览器内的修改将被清空。
+        </n-popconfirm>
+        <n-tag
+          v-if="realtime.active && !props.isMobile && !IS_DEMO_MODE"
           data-testid="realtime-status"
           size="small"
           round

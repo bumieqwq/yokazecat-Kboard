@@ -1,5 +1,6 @@
 import { createApp } from "vue";
-import { createRouter, createWebHistory } from "vue-router";
+import { createRouter, createWebHashHistory, createWebHistory } from "vue-router";
+import { IS_DEMO_MODE } from "./api";
 import {
   NA,
   NAlert,
@@ -100,7 +101,10 @@ import "./styles/timeline-layout.css";
 import "./styles/calendar-layout.css";
 import "./theme.css";
 
-const router = createRouter({ history: createWebHistory(), routes });
+const router = createRouter({
+  history: IS_DEMO_MODE ? createWebHashHistory() : createWebHistory(),
+  routes,
+});
 router.beforeEach((to) => {
   const name = typeof to.name === "string" ? to.name : "";
   if (name && !webModules.isRouteEnabled(name)) {

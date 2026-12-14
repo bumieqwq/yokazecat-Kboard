@@ -1,10 +1,13 @@
 import { onBeforeUnmount, ref, toValue, watch, type MaybeRefOrGetter } from "vue";
 import { createRealtimeConnection, resolveWebSocketUrl } from "@kboard/api-client";
-import { kbApi } from "../api";
+import { IS_DEMO_MODE, kbApi } from "../api";
 
 export function useRealtime(projectId: MaybeRefOrGetter<string>, refresh: () => Promise<void>) {
-  const connected = ref(false);
+  const connected = ref(IS_DEMO_MODE);
   const lastSeq = ref(0);
+  if (IS_DEMO_MODE) {
+    return { connected, lastSeq };
+  }
   let activeConnection: ReturnType<typeof createRealtimeConnection> | null = null;
 
   function stopActive(): void {
